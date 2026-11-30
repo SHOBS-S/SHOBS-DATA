@@ -6,6 +6,7 @@ damaged file). data_bytes(header) is the size the primary data must have, from B
 from __future__ import annotations
 
 import os
+import re
 from datetime import datetime, timezone
 
 BLOCK = 2880
@@ -265,7 +266,6 @@ def precalibrated(h: dict) -> str:
     t = str(h.get("IMAGETYP") or h.get("FRAMETYP") or "").lower()
     if "master" in t or ("calibrated" in t and "uncalibrated" not in t):
         return f"IMAGETYP '{h.get('IMAGETYP') or h.get('FRAMETYP')}'"
-    import re
     for line in str(h.get("HISTORY") or "").lower().splitlines():
         if any(w in line for w in NOT_CAL):
             continue

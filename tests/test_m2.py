@@ -131,18 +131,15 @@ def test_untick_keeps_the_name(world):
     assert all(not f.new_obj for f in group(plan, "HD 219134 b").frames)
 
 
-def test_pointing_at_nothing_known_gets_its_own_row_and_keeps_object(world):
+def test_pointing_at_nothing_known_stays_under_its_name_with_a_warning(world):
+    """A carried name at a place with no known target: not moved (a mosaic or second field looks the same), a ⚠."""
     src, lib = world
     late = autorun(src, where=(83.63, 22.01))
     plan = ingest.scan(src, lib, ask_vsx=no_vsx)
-    fx = plan.fixes[0]
-    assert fx.new_obj == "" and fx.filed_as.startswith("RA 83.6") and fx.to_deg is None
-    row = group(plan, fx.filed_as)
-    assert {f.path for f in row.frames} == set(late)
-    res = ingest.run(plan, replace={g.label for g in plan.replacements()})
-    assert not res.failed
-    copy = os.path.join(row.folder, "Lights", os.path.basename(late[0]))
-    assert open(copy, "rb").read() == open(late[0], "rb").read()
+    assert plan.fixes == []
+    hd = group(plan, "HD 219134 b")
+    assert set(late) <= {f.path for f in hd.frames}
+    assert any(c[0] == "⚠ lights at another place" for c in hd.checks)
 
 
 def test_whole_night_misnamed_uses_the_library_position(tmp_path):
@@ -370,22 +367,17 @@ def test_review_s1_misnamed_majority_moves_not_the_real_minority(tmp_path):
     assert len(plan.fixes) == 1 and plan.fixes[0].filed_as == "WASP-99"
 
 
-def test_review_s3_never_rewrites_object_to_a_pointing_label(tmp_path):
+def test_review_s3_lights_without_object_are_not_a_target_to_rename_to(tmp_path):
     src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
     os.makedirs(lib)
     _lights(src, "StdStar", (100.0, 20.0), 6, T0, seed=10)
-    moved = _lights(src, "StdStar", (150.0, 40.0), 3, T0 + timedelta(hours=1), seed=20, sub="x")
-    for i in range(3):                                   # lights with no OBJECT at the same place: a pointing row
-        synth.frame(os.path.join(src, "noname", f"n{i}.fit"), "light", T0 + timedelta(hours=2, minutes=i), "",
+    moved = _lights(src, "StdStar", (150.0, 40.0), 3, T0 + timedelta(minutes=10), seed=20, sub="x")
+    for i in range(3):                                   # lights with no OBJECT at the same place
+        synth.frame(os.path.join(src, "noname", f"n{i}.fit"), "light", T0 + timedelta(minutes=20 + i), "",
                     150.0, 40.0, seed=60 + i)
     plan = ingest.scan(src, lib, ask_vsx=no_vsx)
-    fx = plan.fixes[0]
-    assert fx.filed_as.startswith("RA ") and fx.new_obj == ""
-    res = ingest.run(plan, replace=set())
-    row = group(plan, fx.filed_as)
-    copy = os.path.join(row.folder, "Lights", os.path.basename(moved[0]))
-    assert open(copy, "rb").read() == open(moved[0], "rb").read()
-    assert not res.failed
+    assert plan.fixes == []
+    assert set(moved) <= {f.path for f in group(plan, "StdStar").frames}
 
 
 def test_review_s4_one_radius_for_fix_and_library_folder(tmp_path):
@@ -721,8 +713,8 @@ def test_check2_n4_cut_short_only_scan_logged_once(tmp_path):
 def test_check2_n6_long_names_are_not_rewritten(world):
     src, lib = world
     long = "HD 219134 b " + "x" * 70
-    _lights(src, long, HD, 5, T0, seed=90, exptime=0.75, sub="home")   # the long name's own lights, at its home
-    late = autorun(src, obj=long)
+    _lights(src, long, (100.0, 20.0), 5, T0 + timedelta(minutes=4), seed=90, exptime=0.75, sub="home")
+    late = autorun(src, obj=long, start=T0 + timedelta(minutes=12))
     plan = ingest.scan(src, lib, ask_vsx=no_vsx)
     toi = group(plan, "TOI-2046 b")
     moved = [f for f in toi.frames if f.path in late]
@@ -931,6 +923,10 @@ def test_check4_new_object_too_long_for_a_card_is_not_written(world):
     import shutil
     toi_dir = os.path.join(lib, "Exoplanet", "TOI-2046b")
     shutil.move(toi_dir, os.path.join(lib, "Exoplanet", "B" + "é" * 3 + "telgeuse"))   # a non-ASCII folder name
+    for root, _d, files in os.walk(os.path.join(lib, "Exoplanet", "B" + "é" * 3 + "telgeuse")):
+        for n in files:                                  # its lights say another folder's name: not an alias
+            with fits.open(os.path.join(root, n), mode="update") as h:
+                h[0].header["OBJECT"] = "HD 219134 b"
     for p in [os.path.join(src, "Autorun", "Light", "TOI-2046 b", n) for n in
               os.listdir(os.path.join(src, "Autorun", "Light", "TOI-2046 b"))]:
         os.remove(p)
@@ -944,3 +940,59 @@ def test_check4_new_object_too_long_for_a_card_is_not_written(world):
 def test_check4_history_veto_words_are_whole_words():
     assert fitsinfo.precalibrated({"HISTORY": "Calibrated with master dark (amount 1.0)\n"})
     assert fitsinfo.precalibrated({"HISTORY": "Flux calibrated with standard star\n"}) == ""
+
+
+# ---- check 5 (Fable, 30 Nov 2026) ------------------------------------------------------------------------------------
+def test_check5_back_to_the_name_after_a_carry_is_not_moved(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    synth.library(lib)
+    a1 = _lights(src, "A", (100.0, 20.0), 8, T0, seed=10)
+    carried = _lights(src, "A", HD, 6, T0 + timedelta(minutes=10), seed=30, sub="c", exptime=0.75)
+    a2 = _lights(src, "A", (100.0, 20.0), 8, T0 + timedelta(minutes=20), seed=50, sub="back")
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert {f.path for f in group(plan, "A").frames} == set(a1) | set(a2)
+    assert set(carried) <= {f.path for f in group(plan, "HD 219134 b").frames}
+
+
+def test_check5_a_stray_frame_cannot_move_the_run_after_it(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    synth.library(lib)
+    a1 = _lights(src, "A", (100.0, 20.0), 8, T0, seed=10)
+    _lights(src, "A", HD, 1, T0 + timedelta(minutes=10), seed=30, sub="stray", exptime=0.75)
+    a2 = _lights(src, "A", (100.0, 20.0), 8, T0 + timedelta(minutes=12), seed=50, sub="back")
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert set(a1) | set(a2) <= {f.path for f in group(plan, "A").frames}
+
+
+def test_check5_a_carried_run_that_moves_on_a_little_is_fixed_whole(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    synth.library(lib)
+    _lights(src, "A", (100.0, 20.0), 8, T0, seed=10)
+    p1 = _lights(src, "A", HD, 5, T0 + timedelta(minutes=10), seed=30, sub="c1", exptime=0.75)
+    p2 = _lights(src, "A", (HD[0], HD[1] + 0.7), 5, T0 + timedelta(minutes=16), seed=50, sub="c2", exptime=0.75)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert set(p1) | set(p2) <= {f.path for f in group(plan, "HD 219134 b").frames}
+
+
+def test_check5_night_starts_on_hd219134_under_a_new_name_then_the_real_target(tmp_path):
+    """A is new; the night starts with A-named lights on HD 219134 (last session's carry), then A itself: the real A
+    lights are never moved; the first ones stay too (no library A), with a ⚠ to check them."""
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    synth.library(lib)
+    first = _lights(src, "A", HD, 6, T0, seed=10, exptime=0.75)
+    real = _lights(src, "A", (100.0, 20.0), 8, T0 + timedelta(minutes=10), seed=30, sub="real")
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    g = group(plan, "A")
+    assert set(real) <= {f.path for f in g.frames}
+    assert all(not f.new_obj for f in g.frames)
+    assert any(c[0].startswith("⚠") for c in g.checks)
+
+
+def test_check5_same_frame_survives_a_header_repair(tmp_path):
+    p = synth.frame(str(tmp_path / "a.fit"), "light", T0, "X", *HD)
+    q = str(tmp_path / "b.fit")
+    data = open(p, "rb").read()
+    open(q, "wb").write(fitsinfo.set_object(data, "Y", "X"))                    # header changed, pixels the same
+    assert ingest._same_frame(p, q)
+    r = synth.frame(str(tmp_path / "c.fit"), "light", T0 + timedelta(seconds=1), "X", *HD)
+    assert not ingest._same_frame(p, r)
