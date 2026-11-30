@@ -1059,7 +1059,7 @@ def test_check6_return_after_a_long_pause_is_not_carried(tmp_path):
 def test_check6_old_copies_check_reports_progress_and_cancels(world):
     import threading
     src, lib = world
-    autorun(src)
+    autorun(src, n=25)
     said = []
     plan = ingest.scan(src, lib, ask_vsx=no_vsx, step=said.append)
     assert any(t.startswith("Looking for earlier copies under the old name") for t in said)
@@ -1069,4 +1069,5 @@ def test_check6_old_copies_check_reports_progress_and_cancels(world):
         if t.startswith("Looking for earlier copies"):
             cancel.set()
     plan = ingest.scan(src, lib, ask_vsx=no_vsx, step=stop_on_it, cancel=cancel)
-    assert "Scan called off." in plan.notes
+    assert "Scan called off." in plan.notes and plan.fixes == []
+    assert any(t == "Looking for earlier copies under the old name: 10 of 25" for t in said)

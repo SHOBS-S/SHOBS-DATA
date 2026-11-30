@@ -118,7 +118,8 @@ order they were taken, by name and by place (the plate solution, else RA/DEC):
 
    With **no known target** at that place, nothing is moved: a mosaic, or a second field of the same target, looks
    the same. The lights stay under their name with one ⚠ for that name: *⚠ 12 lights named HAT-P-23 b were shot more
-   than 1° (up to 51.0°) from HAT-P-23 b's place tonight, right after HAT-P-23 b, with no known target there: the
+   than 1° (up to 51.0°) from where HAT-P-23 b was shot before (or your library has it), within the hour, with no
+   known target there: the
    ASIAIR may have kept the last target's name (or it is a second field or a mosaic of HAT-P-23 b). They stay under
    HAT-P-23 b: check them.*
 2. **The night's first run under the last session's name.** Moved only onto a target in your library under another

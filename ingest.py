@@ -524,6 +524,7 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
                 g.old_set = old_set(g.folder, g, step, cancel)
     except Cancelled:
         plan.groups.clear()
+        plan.fixes.clear()
         plan.notes.append("Scan called off.")
         return plan
     if plan.cut_short:
@@ -721,18 +722,29 @@ def _name_fixes(plan: Plan, rows: dict, keep: set) -> None:
             return any(not _is_name(t, a, plan.targets) and t.ra is not None and t.dec is not None
                        and sep_deg(cen[i][0], cen[i][1], t.ra, t.dec) <= FIX_MATCH_DEG for t in plan.targets)
 
+        def other_here(i):                            # a known target of another name at segment i's place
+            a = norm_name(segs[i][0].obj)
+            return on_other_target(i) or any(
+                norm_name(x[0].obj) != a and sep_deg(cen[i][0], cen[i][1], cen[j][0], cen[j][1]) <= FIX_MATCH_DEG
+                for j, x in enumerate(segs))
+
         carried: dict = {}                            # segment index → (how far from the name's places, kind)
         places: dict = {}                             # name → [(ra, dec)] its places so far tonight (anchors)
         seen: dict = {}                               # name → [(ra, dec)] every earlier run of it tonight (not carried)
+        early: dict = {}
+        skip_seen: set = set()
         last_seen: dict = {}                          # name → index of its latest segment
         for i, sg in enumerate(segs):
             a = norm_name(sg[0].obj)
             prev = last_seen.get(a)
             last_seen[a] = i
             known = places.get(a)
-            if not known:                             # no run of its own tonight yet: the library's folder of it
-                lib0 = _lib_for(sg[0].obj, plan.targets)
-                known = [(lib0.ra, lib0.dec)] if lib0 else []
+            own = bool(known)
+            if not known:                             # no run of its own tonight yet: the library's folder of it,
+                lib0 = _lib_for(sg[0].obj, plan.targets)   # when tonight's earlier runs agree or are plainly mis-named
+                ok = lib0 and all(sep_deg(r, d, lib0.ra, lib0.dec) <= SPLIT_DEG or oth
+                                  for (r, d), oth in early.get(a, []))
+                known = [(lib0.ra, lib0.dec)] if ok else []
             if prev is not None and known and \
                     (sg[0].when - segs[prev][-1].when).total_seconds() <= CARRY_GAP_MIN * 60:
                 off = min(sep_deg(cen[i][0], cen[i][1], r, d) for r, d in known)
@@ -745,7 +757,14 @@ def _name_fixes(plan: Plan, rows: dict, keep: set) -> None:
                     if not here:
                         carried[i] = (off, "carry")
                         continue
-            seen.setdefault(a, []).append(cen[i])
+            early.setdefault(a, []).append((cen[i], other_here(i)))
+            # a run on another known target, far from the name's own places tonight, is no place of the name
+            lib1 = _lib_for(sg[0].obj, plan.targets)
+            first_like = (i == 0 and lib1 is not None and on_other_target(i)
+                          and sep_deg(cen[i][0], cen[i][1], lib1.ra, lib1.dec) > SPLIT_DEG)
+            if not (first_like or (own and other_here(i) and min(
+                    sep_deg(cen[i][0], cen[i][1], r, d) for r, d in known) > SPLIT_DEG)):
+                seen.setdefault(a, []).append(cen[i])
             if len(sg) >= ANCHOR_MIN and not on_other_target(i):
                 places.setdefault(a, []).append(cen[i])
         # the night's first segment: a name carried over from the last session (library only)
@@ -780,7 +799,8 @@ def _name_fixes(plan: Plan, rows: dict, keep: set) -> None:
                 one = n == 1
                 g.checks.append(("⚠ lights at another place",
                                  f"⚠ {nof(n, 'light')} named {name} {'was' if one else 'were'} shot more than "
-                                 f"{SPLIT_DEG:g}° (up to {far:.1f}°) from {name}'s place tonight, right after {name}, "
+                                 f"{SPLIT_DEG:g}° (up to {far:.1f}°) from where {name} was shot before (or your "
+                                 f"library has it), within the hour, "
                                  "with no known target there: the ASIAIR may have kept the last target's name (or it "
                                  f"is a second field or a mosaic of {name}). {'It stays' if one else 'They stay'} "
                                  f"under {name}: check {'it' if one else 'them'}."))
@@ -795,8 +815,14 @@ def _name_fixes(plan: Plan, rows: dict, keep: set) -> None:
             if hit is None:
                 continue
             lib = _lib_for(sg[0].obj, plan.targets)
-            far = [sep_deg(cen[i][0], cen[i][1], cen[j][0], cen[j][1]) for j, x in enumerate(segs)
-                   if j != i and j not in carried and norm_name(x[0].obj) == a and len(x) >= ANCHOR_MIN]
+            lib_far = lib is not None and sep_deg(cen[i][0], cen[i][1], lib.ra, lib.dec) > SPLIT_DEG
+            mine = [j for j, x in enumerate(segs) if j != i and j not in carried and norm_name(x[0].obj) == a
+                    and not (lib_far and sep_deg(cen[i][0], cen[i][1], cen[j][0], cen[j][1]) <= SPLIT_DEG and
+                             _known_target_at(plan, cen[j][0], cen[j][1], a, segs, cen, set(carried), label_of))]
+            far = [sep_deg(cen[i][0], cen[i][1], cen[j][0], cen[j][1]) for j in mine if len(segs[j]) >= ANCHOR_MIN]
+            if not far and lib is None:               # a short run of the name just before counts when nothing else does
+                far = [sep_deg(cen[i][0], cen[i][1], cen[j][0], cen[j][1]) for j in mine if j < i and
+                       (sg[0].when - segs[j][-1].when).total_seconds() <= CARRY_GAP_MIN * 60]
             lib_d = sep_deg(cen[i][0], cen[i][1], lib.ra, lib.dec) if lib else None
             # tonight's own runs of the name decide; the library only when there are none (it may be polluted)
             if far:
@@ -922,8 +948,8 @@ def _old_copies_note(plan: Plan, step=None, cancel=None) -> None:
             same = False
             if folder:
                 stem, ext = os.path.splitext(safe_name(os.path.basename(f.path)))
-                for k in range(1, 10):                 # also the "name (2).fit" an earlier ingest may have used
-                    there = os.path.join(folder, "Lights", f"{stem}{ext}" if k == 1 else f"{stem} ({k}){ext}")
+                for j in range(1, 10):                 # also the "name (2).fit" an earlier ingest may have used
+                    there = os.path.join(folder, "Lights", f"{stem}{ext}" if j == 1 else f"{stem} ({j}){ext}")
                     if _same_frame(there, f.path):
                         same = there
                         break
