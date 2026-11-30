@@ -125,7 +125,8 @@ def s3_ingest():
 
 
 def s3m2_fix():
-    """M2: lights filed by pointing (OBJECT fixed in the copy, ORIGOBJ kept), flats by focus, the dark check."""
+    """M2: lights filed by pointing (OBJECT fixed in the copy, ORIGOBJ kept), the dark check, flats by focus,
+    pre-calibrated frames and a frame cut short on the source."""
     from datetime import datetime, timedelta
     import fitsinfo
     import ingest
@@ -141,7 +142,7 @@ def s3m2_fix():
     check("Autorun lights named HD 219134 b but pointing at TOI-2046 b are filed with TOI-2046 b",
           len(plan.fixes) == 1 and set(late) <= {f.path for f in toi.frames})
     check("the dark check: TOI-2046 b's 60 s lights calibrate with the bias and the 120 s darks scaled",
-          any(c[0] == "✔ bias + 120 s darks" for c in toi.checks), "; ".join(c[0] for c in toi.checks))
+          any(c[0] == "✔ bias + 120 s darks" for c in toi.all_checks()), "; ".join(c[0] for c in toi.all_checks()))
     res = ingest.run(plan, replace={g.label for g in plan.replacements()})
     copy = os.path.join(toi.folder, "Lights", os.path.basename(late[0]))
     h = fitsinfo.read_header(copy) if os.path.exists(copy) else {}
@@ -151,6 +152,35 @@ def s3m2_fix():
     check("the fixed copies are proven, so their originals may be deleted",
           not res.failed and set(late) <= set(res.verified_sources))
     check("a '.75 Sec' darks folder is read as 0.75 s", ingest._exp_of_folder(".75 Sec") == 0.75)
+    # flats by focus, pre-calibrated and a header cut short
+    src3, lib3 = os.path.join(TMP, "ssd3"), os.path.join(TMP, "W3")
+    synth.library(lib3)
+    t = datetime(2026, 11, 30, 1, 0)
+    for i in range(2):
+        synth.frame(os.path.join(src3, "L", f"hd{i}.fit"), "light", t + timedelta(minutes=i), "HD 219134 b",
+                    348.47, 57.23, exptime=0.75, extra={"FOCUSPOS": 3125}, seed=i)
+        synth.frame(os.path.join(src3, "L", f"toi{i}.fit"), "light", t - timedelta(hours=2, minutes=-i), "TOI-2046 b",
+                    21.07, 74.12, exptime=60, extra={"FOCUSPOS": 3000}, seed=10 + i)
+        synth.frame(os.path.join(src3, "F", f"fd{i}.fit"), "flat", t + timedelta(hours=4, seconds=i), exptime=0.001,
+                    extra={"FOCUSPOS": 3130}, seed=20 + i)
+        synth.frame(os.path.join(src3, "F", f"ff{i}.fit"), "flat", t + timedelta(hours=4, seconds=9 + i),
+                    exptime=0.001, extra={"FOCUSPOS": 2995}, seed=30 + i)
+    synth.frame(os.path.join(src3, "P", "cal.fit"), "light", t, "HD 219134 b", 348.47, 57.23, exptime=0.75,
+                extra={"CALSTAT": "BDF"}, seed=40)
+    cut = synth.frame(os.path.join(src3, "L", "cut.fit"), "light", t, "HD 219134 b", 348.47, 57.23, seed=41)
+    head = open(cut, "rb").read()[:400]
+    with open(cut, "wb") as fh:
+        fh.write(head)
+    plan3 = ingest.scan(src3, lib3, ask_vsx=lambda _n: None)
+    hd3 = next(g for g in plan3.groups if g.label == "HD 219134 b")
+    toi3 = next(g for g in plan3.groups if g.label == "TOI-2046 b")
+    check("flats go with the lights at their focus (defocused with HD 219134 b, in focus with TOI-2046 b)",
+          sorted(os.path.basename(f.path) for f in hd3.flats) == ["fd0.fit", "fd1.fit"]
+          and sorted(os.path.basename(f.path) for f in toi3.flats) == ["ff0.fit", "ff1.fit"])
+    check("pre-calibrated frames go to Unsorted, apart from the raw lights",
+          any(g.kind == "precal" and len(g.frames) == 1 for g in plan3.groups))
+    check("a frame whose header is cut short is found at the scan and stays on the source",
+          [p for p, _w in plan3.cut_short] == [cut])
 
 
 def s4_window():

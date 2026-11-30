@@ -546,8 +546,24 @@ class NameFixDialog:
                              "ASIAIR Autorun started a new target before it changed the name. Each group is filed by "
                              "where it points; untick one to file it by its name instead.",
                   style="Card.TLabel", wraplength=px(app, 820), justify=tk.LEFT).pack(anchor="w", fill=tk.X)
-        grid = ttk.Frame(body, style="Card.TFrame")
-        grid.pack(fill=tk.X, pady=(px(app, 12), px(app, 8)))
+        holder = ttk.Frame(body, style="Card.TFrame")
+        holder.pack(fill=tk.BOTH, expand=True, pady=(px(app, 12), px(app, 8)))
+        canvas = tk.Canvas(holder, background=style.CARD, highlightthickness=0, borderwidth=0)
+        grid = ttk.Frame(canvas, style="Card.TFrame")
+        win_id = canvas.create_window(0, 0, window=grid, anchor="nw")
+        if len(plan.fixes) > 6:                           # a long list scrolls instead of running off the screen
+            sb = ttk.Scrollbar(holder, orient=tk.VERTICAL, command=canvas.yview)
+            canvas.configure(yscrollcommand=sb.set)
+            sb.pack(side=tk.RIGHT, fill=tk.Y)
+        canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+        def sized(_e=None):
+            grid.update_idletasks()
+            w_, h_ = grid.winfo_reqwidth(), grid.winfo_reqheight()
+            canvas.configure(scrollregion=(0, 0, w_, h_), width=w_,
+                             height=min(h_, px(app, 360)) if len(plan.fixes) > 6 else h_)
+            canvas.itemconfigure(win_id, width=w_)
+        grid.bind("<Configure>", sized)
         heads = ("Fix", "Frames", "Named", "Points at", "How far", "Filed as")
         for c, t in enumerate(heads):
             ttk.Label(grid, text=t, style="Bold.TLabel").grid(row=0, column=c, sticky="w", padx=px(app, 6),
@@ -566,7 +582,8 @@ class NameFixDialog:
                      fx.shot_as,
                      ra_dec_words(fx.ra, fx.dec),
                      (f"{fx.to_deg:.2f}° from {fx.filed_as}" if fx.to_deg is not None else
-                      "no target here or in the library within 0.25°") + f"\n{fx.off_deg:.0f}° from {fx.shot_as}",
+                      f"no target here or in the library within {ingest.FIX_MATCH_DEG:g}°")
+                     + f"\n{fx.off_deg:.1f}° from {fx.shot_as}",
                      fx.filed_as + ("" if fx.new_obj else "\n(OBJECT left as shot)"))
             for c, t in enumerate(cells, start=1):
                 ttk.Label(grid, text=t, style="Card.TLabel", justify=tk.LEFT).grid(row=r, column=c, sticky="nw",
@@ -767,7 +784,7 @@ class IngestPage:
             return
         self.plan = plan
         for g in plan.groups:                            # the user's Work choices survive a rescan (Name fixes…)
-            w = self.work_choice.get(g.label)
+            w = self.work_choice.get((g.label, g.night))
             if w and g.kind == "target" and w != g.work:
                 plan.set_work(g, w)
         n = plan.unique_files
@@ -776,7 +793,7 @@ class IngestPage:
             copies = (f" ({plan.files} copies: flats that suit two targets go to both)" if plan.files != n else "")
             self.scanned.set(f"{src}: {n} FITS files to copy{copies}, {human_bytes(plan.total_bytes)}. Nights by local "
                              "date at the start of the night (noon to noon).")
-            warns = sum(1 for g in plan.groups for c in g.checks if c[1].startswith("⚠")) + \
+            warns = sum(1 for g in plan.groups for c in g.all_checks() if c[1].startswith("⚠")) + \
                 sum(1 for g in plan.groups if g.note.startswith("⚠")) + \
                 sum(1 for n_ in plan.notes if n_.startswith("⚠"))
             fixed = sum(len(x.paths) for x in plan.fixes if x.on)
@@ -789,6 +806,9 @@ class IngestPage:
             self.app.set_status("Scan called off.")
         else:
             self.scanned.set(f"{src}: no frames to copy.")
+            if plan.cut_short:
+                ingest.log_scan_only(plan)
+                self.app.log_page.refresh()
             bad = next((n for n in plan.notes if n.startswith("✖")), "")
             self.app.set_status(bad or f"No FITS frames to copy in {src}.")
         self.fill()
@@ -813,7 +833,7 @@ class IngestPage:
             vals = {"night": night, "target": target, "work": work,
                     "lights": g.count("light") or "—", "flats": g.count("flat") or "—",
                     "darks": g.count("dark") or "—", "bias": g.count("bias") or "—", "dest": dest,
-                    "checks": "; ".join(c[0] for c in g.checks),
+                    "checks": "; ".join(c[0] for c in g.all_checks()),
                     "state": self.state_words(g)}
             self.tree.insert("", tk.END, iid=str(i), values=[vals[c] for c in COLS])
 
@@ -824,7 +844,7 @@ class IngestPage:
             return g.state if g.state != "Ready" else "Waiting"
         if g.kind in ("darks", "bias") and g.old_set:
             return "Replaces the old set"
-        warn = g.note.startswith("⚠") or any(c[1].startswith("⚠") for c in g.checks)
+        warn = g.note.startswith("⚠") or any(c[1].startswith("⚠") for c in g.all_checks())
         return "Ready (see the note below)" if warn else "Ready"
 
     def show_notes(self):
@@ -837,7 +857,7 @@ class IngestPage:
                     lines.append(f"{g.note} ({g.label})")
                 elif g.note and g.kind == "target":
                     lines.append(f"{g.label}: {g.note}")
-                for _short, long in g.checks:
+                for _short, long in g.all_checks():
                     if long.startswith("✔"):
                         continue
                     lines.append(f"{long} ({g.label})" if long.startswith("⚠") else f"{g.label}: {long}")
@@ -882,7 +902,7 @@ class IngestPage:
             self.close_work_box()
             if v != g.work:
                 self.plan.set_work(g, v)
-                self.work_choice[g.label] = v
+                self.work_choice[(g.label, g.night)] = v
                 self.fill()
                 self.show_notes()
                 self.app.set_status(f"{g.label} goes to {g.folder}.")
@@ -918,10 +938,23 @@ class IngestPage:
         NameFixDialog(self.app, self.plan, self.fixes_chosen)
 
     def fixes_chosen(self, keep: set):
-        """keep: source paths to file by their name. A change rescans (flats and darks follow the new rows)."""
-        if keep == self.keep_names:
+        """keep: source paths to file by their name. A change rescans the same source (flats and darks follow the new
+        rows). If the source cannot be read again now, nothing changes, and the status says so."""
+        plan = self.plan
+        if plan is None:
             return
-        self.keep_names = keep
+        now = {p for fx in plan.fixes if not fx.on for p in fx.paths}
+        if keep == now:
+            return
+        self.source.set(plan.source)
+        self.app.probe.now(plan.source)
+        self.app.probe._answer(("problem", plan.source, self.app.prefs.get("library") or ""),
+                               lambda: ingest.source_problem(plan.source, self.app.prefs.get("library") or ""))
+        why = self.scan_why()
+        if why:
+            self.app.set_status(f"✖ The source could not be read again, so the name fixes are as they were: {why}")
+            return
+        self.keep_names = set(keep)
         self.scan(keep_choices=True)
 
     # -- copying
@@ -1024,11 +1057,20 @@ class IngestPage:
             else:
                 self.app.set_status(f"✖ {ingest.nof(ok, 'file')} verified ({size}), but a set was not moved in: "
                                     "see below.")
+        elif p.cut_short:
+            extra = f" ({ingest.nof(res.already, 'copy', 'copies')} already there)" if res.already else ""
+            self.app.set_status(f"⚠ Done: {ingest.nof(ok, 'file')} copied and verified{extra} ({size}, "
+                                f"{human_time(res.seconds)}); {ingest.nof(len(p.cut_short), 'file')} cut short on the "
+                                "source could not be copied (see below).")
         else:
             extra = f" ({ingest.nof(res.already, 'copy', 'copies')} already there)" if res.already else ""
             self.app.set_status(f"✔ Done: {'the 1 file' if ok == 1 else f'all {ok} files'} copied and verified"
                                 f"{extra} ({size}, {human_time(res.seconds)}).")
-        lines = []
+        lines = [n for n in p.notes if "cut short on the source" in n]
+        for g in p.groups:                               # the dark check, redone if a set was kept out or failed
+            for _short, long in g.dark_checks:
+                if long.startswith("⚠"):
+                    lines.append(f"{long} ({g.label})")
         for a, b, where in res.replaced:
             if where == ingest.RECYCLE_BIN:
                 lines.append(f"{a}: replaced {b}. The old set is in the Recycle Bin (unless Windows asked to delete it "
@@ -1068,6 +1110,11 @@ class IngestPage:
         stay = self.plan.unique_files - n
         if stay > 0:
             text += (f"\n\nThe other {stay} (any that did not verify, or a set you kept out) stay where they are.")
+        cut = len(self.plan.cut_short)
+        if cut:
+            text += (f"\n\n{ingest.nof(cut, 'file')} cut short on the source {'was' if cut == 1 else 'were'} never "
+                     f"copied and {'stays' if cut == 1 else 'stay'} there too: {'it is' if cut == 1 else 'they are'} "
+                     "listed on the Ingest log page.")
         text += "\n\nDeleting can't be undone."
         key = ask(self.app, f"Delete the originals from {src}?", text,
                   [("keep", "Keep them"), ("delete", "Delete the original" if n == 1 else f"Delete the {n} originals")],
@@ -1170,6 +1217,13 @@ class LogPage:
             for g in e.get("groups", []):
                 out.append(f"  {g.get('night', ''):12s} {g.get('label', '')[:34]:34s} {g.get('verified', 0):>4}/"
                            f"{g.get('files', 0):<4} {g.get('state', '')[:30]:30s} {g.get('folder', '')}")
+            for x in e.get("name_fixes", []):
+                how = "filed by pointing" if x.get("on") else "kept under its name (unticked)"
+                obj = f", OBJECT now '{x.get('object')}'" if x.get("on") and x.get("object") else ""
+                out.append(f"Name fix {x.get('night', '')}: {x.get('frames')} light(s) named '{x.get('shot_as')}' "
+                           f"point at {x.get('filed_as')}: {how}{obj}")
+            for line in e.get("left_on_source", []):
+                out.append(f"⚠ Left on the source: {line}")
             self.detail.insert("1.0", "\n".join(out))
         self.detail.configure(state="disabled")
         self.app.refresh_gates()

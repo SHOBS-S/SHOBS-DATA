@@ -255,7 +255,7 @@ def test_m2_checks_column_and_name_fixes_round_trip(app, tmp_path):
     # untick the fix: a rescan files them by their name again; a Work choice made before survives the rescan
     hd = ip.plan.groups[int(rows["HD 219134 b → HD219134"])]
     ip.plan.set_work(hd, "Discovery")
-    ip.work_choice[hd.label] = "Discovery"
+    ip.work_choice[(hd.label, hd.night)] = "Discovery"
     dlg = data_app.NameFixDialog(app, ip.plan, ip.fixes_chosen)
     dlg.vars[0][0].set(False)
     dlg.ok()
@@ -278,3 +278,30 @@ def test_m2_name_fixes_greyed_without_fixes(app, tmp_path):
     ip = _ready(app, src, lib)
     app.refresh_gates()
     assert ip.fixes_button.instate(["disabled"]) and "No name fixes" in ip.fixes_why()
+
+
+def test_m2_untick_when_the_source_is_gone_changes_nothing_and_says_so(app, tmp_path):
+    from datetime import datetime, timedelta
+    import shutil
+    import data_app
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    synth.ssd(src)
+    synth.library(lib)
+    late = [synth.frame(os.path.join(src, "Autorun", "Light", "HD 219134 b", f"Light_late_{i}.fit"), "light",
+                        datetime(2026, 11, 30, 3, 0) + timedelta(minutes=i), "HD 219134 b", 21.07, 74.12,
+                        exptime=0.75, seed=300 + i) for i in range(3)]
+    ip = _ready(app, src, lib)
+    shutil.move(src, src + "_away")                   # the SSD unplugged while the window was open
+    dlg = data_app.NameFixDialog(app, ip.plan, ip.fixes_chosen)
+    dlg.vars[0][0].set(False)
+    dlg.ok()
+    app.update()
+    assert not app.jobs.busy
+    assert app.status_var.get().startswith("✖ The source could not be read again")
+    assert ip.plan.fixes[0].on and ip.keep_names == set()
+    shutil.move(src + "_away", src)                   # back: the same untick now works
+    dlg = data_app.NameFixDialog(app, ip.plan, ip.fixes_chosen)
+    dlg.vars[0][0].set(False)
+    dlg.ok()
+    assert app.jobs.wait(30)
+    assert not ip.plan.fixes[0].on and set(late) <= ip.keep_names

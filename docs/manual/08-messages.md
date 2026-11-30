@@ -26,6 +26,7 @@ only to tell you off afterwards.
 | Copy and verify | *Pick the source first…* · *There is nothing to copy from this source.* · *The scan was called off: press Scan to read the source again.* · *Not enough room in the library: it needs … and … is free.* · *The library … cannot be reached.* · *Looking at the library…* · *Done. Scan again to copy more.* |
 | Open the library | *Choose your library first (Settings).* · *Looking for the library…* · *The library folder is not there (Settings).* |
 | Cancel | *Nothing is running.* |
+| Name fixes… | *No name fixes in this scan: every light points where its OBJECT name says.* · *Done. Scan again to see the next source's name fixes.* · *Wait for the running job to finish.* |
 | Use this library / Save | *Pick the library folder first.* · *That folder does not exist…* · *Nothing has changed.* |
 | Open this folder (Ingest log) | *Select an ingest above.* · *Looking for its folders…* · *Select an ingest above. (None of its folders is there any more.)* |
 | Any of them | *Wait for the running job to finish.* · *Looking for that folder…* (for a second or two after you type a path: SHOBS-DATA looks at drives away from the window so a sleeping drive never freezes it) |
@@ -36,7 +37,7 @@ only to tell you off afterwards.
 
 | Message | What it means, and what to do |
 |---|---|
-| *Ready: 5 rows found. Check the table, then press Copy and verify.* | The scan worked. Check the **Goes to** folders and each new target's **Work**. |
+| *Ready: 5 rows found. Check the table, then press Copy and verify.* | The scan worked. Check the **Goes to** folders and each new target's **Work**. With M2 it may add *⚠ 2 to look at (notes below).* and *Name fixes: 12 frames.* |
 | *Preview and live-stack folders are not copied: Preview.* | Information only. |
 | *No FITS frames to copy in E:\  (ASISSD).* | The source holds no frames to bring in (only Preview or Live ones, or nothing). |
 | *… is new to the library: Variables (a VSX star). Click its Work to change it.* | A new target and its Work guess (chapter 4). |
@@ -51,13 +52,20 @@ only to tell you off afterwards.
 | ⚠ *Its flats are at another camera angle than its lights.* | The night's only flats do not match its lights' ROTATOR. Check before using them. |
 | ⚠ *This set mixes gains / temperatures / binnings.* | A dark or bias set that is not one setup (chapter 5). |
 | *N lights named for one target but pointing at another are filed by where they point (Name fixes… to see or undo).* | Chapter 4, *The checks*. Look at **Name fixes…** if you want to file any of them by their name. |
-| *…: N lights named … point here: filed with … (OBJECT fixed in the library copy, the old name kept as ORIGOBJ).* | The same, on the target's row. |
-| ⚠ *N files are cut short on the source itself, so no copy can be whole: …* | The capture did not finish writing them. They stay on the source and are listed in the ingest log. |
+| *…: N lights named … point here, so they are filed with … (OBJECT fixed in the library copy, the old name kept as ORIGOBJ).* | The same, on the target's row. |
+| *…: N lights named … point here, so they are filed with RA … Dec …: no target is known there, so OBJECT is left as shot.* | Lights pointing at a place with no known target: a row of their own, named by the pointing. |
+| *… (OBJECT left as shot: the file carries a CHECKSUM card).* | Filed by pointing, but the copy stays byte for byte so the file's own checksum stays true. |
+| ⚠ *N lights now filed by their pointing are already in … under … (from an earlier ingest). …* | An earlier ingest (0.1.0, or with the fix unticked) put them under the wrong name. That copy is left as it is: remove it by hand so that target's reduction does not use the wrong frames. |
+| ✖ *The source could not be read again, so the name fixes are as they were: …* | You changed **Name fixes…** but the source is not there now (SSD unplugged?). Plug it back in and untick again. |
+| ⚠ *N files are cut short on the source itself, so no copy can be whole: …* | The capture did not finish writing them. They stay on the source and are listed on the Ingest log page (*Left on the source*). |
+| ⚠ *Done: N files copied and verified (…); M files cut short on the source could not be copied (see below).* | Everything else is in the library and proven; the cut-short ones never could be. |
 | ⚠ *Nothing to calibrate the 180 s lights right: …* | No darks at that gain and offset, or none to scale and no bias. Shoot or ingest a matching set before reducing the night. |
 | *The 120 s lights are at -5 °C; the library 120 s darks are at -10 °C.* | Information: the darks are a few degrees off. |
 | ⚠ *Its flats are at another focus than its lights (more than 100 steps).* | The night's only flats at that angle were shot at another focus: check before using them. |
-| *Flats of 29Nov26: … at focus 3,125 and … at focus 3,000; …* | One night's flats were split by focus. |
-| *No lights that night, and the lights of the night next to it (…) are at another focus: …* | Dawn flats kept in Unsorted, not given to the wrong target. |
+| *Flats of 29Nov26: … at focus 3,000 and … at focus 3,125; each set went with the lights within 100 steps of its focus.* | One night's flats were split by focus. |
+| *No lights that night, and N flats at focus … are more than 100 steps from … (its lights are at …). Kept in Unsorted.* | Dawn flats kept in Unsorted, not given to the wrong target. |
+| *The flats of … at focus … are more than 100 steps from these lights, so they were not used (kept in Unsorted).* | The same, on the target's row. |
+| *Its lights have no exposure time in the header (EXPTIME), so the darks could not be checked.* | Information: check the darks yourself. |
 | *No flats for this night in this source.* | Information: bring the night's flats in with another source, or reduce without. |
 | *Already calibrated (…), so not filed as raw frames: kept in Unsorted.* | Pre-calibrated frames (chapter 4). |
 | ✔ *Done: all N files copied and verified (…).* | Everything is in the library and proven. |

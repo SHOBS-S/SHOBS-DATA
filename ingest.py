@@ -46,7 +46,8 @@ MATCH_DEG = 0.3                                       # same target: pointing wi
 # M2 (John, 30 Nov 2026): lights whose pointing is far from the rest of their OBJECT name's lights are filed by where
 # they point (ASIAIR Autorun starting a target under the last one's name)
 SPLIT_DEG = 1.0                                       # this far from the name's median pointing: not that target
-FIX_MATCH_DEG = 0.25                                  # and this close to another target: that target
+FIX_MATCH_DEG = MATCH_DEG                             # and this close to another target: that target (the same
+                                                      # radius that finds a library folder, so the two never disagree)
 FLAT_FOCUS_STEPS = 100                                # flats go with lights within this many focuser steps
 DARK_TEMP_NOTE = 2.0                                  # darks this many °C off the lights': a plain note
 CHUNK = 8 * 1024 * 1024
@@ -174,6 +175,8 @@ class Frame:
     precal: str = ""             # why it looks already calibrated ("" = raw)
     shot_as: str = ""            # M2: OBJECT as shot, when the pointing says it is another target
     new_obj: str = ""            # M2: the OBJECT its library copy gets ("" = unchanged)
+    fixed_from: str = ""         # M2: the row (name) it was moved from
+    checksum: bool = False       # a CHECKSUM card: its copy stays byte for byte (OBJECT not rewritten)
 
 
 def frame_from_header(path: str, h: dict, size: int) -> Frame | None:
@@ -190,7 +193,7 @@ def frame_from_header(path: str, h: dict, size: int) -> Frame | None:
                  temp=fitsinfo.num(h, "SET-TEMP", "CCD-TEMP"), binning=int(b) if b else 1, ra=ra, dec=dec,
                  rotator=fitsinfo.num(h, "ROTATOR", "ROTANG", "POSANGLE"), filter=str(h.get("FILTER") or "").strip(),
                  offset=fitsinfo.num(h, "OFFSET", "BLKLEVEL"), focus=fitsinfo.num(h, "FOCUSPOS", "FOCPOS"),
-                 precal=fitsinfo.precalibrated(h))
+                 precal=fitsinfo.precalibrated(h), checksum="CHECKSUM" in h)
 
 
 # ---- the library as it is -------------------------------------------------------------------------------------------
@@ -201,6 +204,7 @@ class Target:
     path: str
     ra: float | None = None
     dec: float | None = None
+    obj: str = ""        # the OBJECT on its lights (how its frames spell it), when known
 
 
 def _first_light(folder: str, depth: int = 4) -> str | None:
@@ -259,18 +263,21 @@ def library_targets(library: str, step=None, cancel=None) -> list[Target]:
         except OSError:
             stamp = 0
         got = cache.get(p)
-        if isinstance(got, dict) and got.get("mtime") == stamp:
-            ra, dec = got.get("ra"), got.get("dec")
+        if isinstance(got, dict) and got.get("mtime") == stamp and "obj" in got:
+            ra, dec, obj = got.get("ra"), got.get("dec"), got.get("obj") or ""
         else:
             ra = dec = None
+            obj = ""
             lp = _first_light(p)
             if lp:
                 try:
-                    ra, dec = fitsinfo.ra_dec(fitsinfo.read_header(lp))
+                    h = fitsinfo.read_header(lp)
+                    ra, dec = fitsinfo.ra_dec(h)
+                    obj = str(h.get("OBJECT") or "").strip()
                 except (OSError, fitsinfo.BadFits):
                     pass
-        fresh[p] = {"mtime": stamp, "ra": ra, "dec": dec}
-        out.append(Target(work, n, p, ra, dec))
+        fresh[p] = {"mtime": stamp, "ra": ra, "dec": dec, "obj": obj}
+        out.append(Target(work, n, p, ra, dec, obj))
     try:
         settings.write_json(cache_path, fresh)
     except OSError:
@@ -298,7 +305,7 @@ def match_target(name: str, ra, dec, targets: list[Target]) -> Target | None:
 class Group:
     """One row of the Ingest table: a target's night (lights + its flats), a dark set, the bias set, or flats with
     no lights. dest maps each frame kind to the folder its frames go to."""
-    kind: str                    # "target" | "darks" | "bias" | "flats"
+    kind: str                    # "target" | "darks" | "bias" | "flats" | "precal"
     label: str
     night: date | None = None
     work: str = ""               # target rows: Exoplanet / Variables / Discovery
@@ -312,6 +319,10 @@ class Group:
     names: dict = field(default_factory=dict)            # source path → file name in the library (unique per folder)
     note: str = ""
     checks: list = field(default_factory=list)           # M2: (short words for the table, the full sentence)
+    dark_checks: list = field(default_factory=list)      # M2: the same, for the dark check (redone after a run)
+
+    def all_checks(self) -> list:
+        return self.checks + self.dark_checks
     state: str = "Ready"
     copied: int = 0
     verified: int = 0
@@ -462,11 +473,11 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
             size = os.path.getsize(p)
             h, hlen = fitsinfo.read_header_info(p)
             need = hlen + fitsinfo.data_bytes(h)
+        except fitsinfo.CutShort:
+            plan.cut_short.append((p, "the header has no END card"))
+            continue
         except fitsinfo.BadFits as exc:
-            if "cut short" in str(exc):
-                plan.cut_short.append((p, "the header has no END card"))
-            else:
-                plan.skipped.append((p, f"unreadable: {exc}"))
+            plan.skipped.append((p, f"unreadable: {exc}"))
             continue
         except OSError as exc:
             plan.skipped.append((p, f"unreadable: {exc}"))
@@ -498,6 +509,7 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
         plan.notes.append("Scan called off.")
         return plan
     _name_files(plan)
+    _old_copies_note(plan)
     try:
         for g in plan.groups:
             if g.kind in ("darks", "bias"):
@@ -512,7 +524,7 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
         one = len(plan.cut_short) == 1
         be, stay = ("is", "It stays") if one else ("are", "They stay")
         plan.notes.append(f"⚠ {nof(len(plan.cut_short), 'file')} {be} cut short on the source itself, so no copy "
-                          f"can be whole: {names}{more}. {stay} on the source and {be} listed in the ingest log.")
+                          f"can be whole: {names}{more}. {stay} on the source and {be} listed on the Ingest log page.")
     if plan.fixes:
         n = sum(len(x.paths) for x in plan.fixes if x.on)
         if n:
@@ -569,82 +581,166 @@ def pointing_label(ra: float, dec: float) -> str:
     return f"RA {ra:.2f} Dec {dec:+.2f}"
 
 
+def row_key(label: str) -> str:
+    """Rows of one night merge by this: the name without spaces, hyphens and case, except a pointing label, which
+    keeps its sign ("RA 100.00 Dec +20.00" and "… -20.00" are two places)."""
+    return label if label.startswith("RA ") else norm_name(label)
+
+
+def _clusters(frames: list) -> list[list]:
+    """The frames' pointings in groups: a frame joins the first group whose first frame is within SPLIT_DEG / 2."""
+    out: list[list] = []
+    for f in sorted(frames, key=lambda x: (x.when is None, x.when or datetime.min)):
+        for c in out:
+            if sep_deg(f.ra, f.dec, c[0].ra, c[0].dec) <= SPLIT_DEG / 2:
+                c.append(f)
+                break
+        else:
+            out.append([f])
+    return out
+
+
 def _name_fixes(plan: Plan, rows: dict, keep: set) -> None:
-    """Lights far (SPLIT_DEG) from where their OBJECT name points go to the target they do point at: another row of
-    that night or a library target within FIX_MATCH_DEG, else a row named by their pointing. The name's position is
-    the library's target of that name when it has one, else the median pointing of the name's lights that night."""
-    for key, g in list(rows.items()):
+    """Lights filed by where they point when their OBJECT name is wrong (ASIAIR Autorun starting a target under the
+    last one's name). Each night's lights of one name are grouped by pointing. A group within FIX_MATCH_DEG of
+    ANOTHER target (another name's lights that night, or a library target of another name) is that target's. Of the
+    groups that match nothing else, the one nearest the library's target of that name (within SPLIT_DEG), else the
+    biggest, is the name's own; any other more than SPLIT_DEG from it gets a row of its own named by its pointing.
+    So a night all in one place is never moved just because the library's stored position for the name differs
+    (a comet, or a folder whose first light came from elsewhere): only when it lands on another known target."""
+    homes: dict = {}                                  # row key → [cluster centres of that row]
+    cl_of: dict = {}
+    for key, g in rows.items():
+        pos = [f for f in g.frames if f.ra is not None and f.dec is not None]
+        cl_of[key] = _clusters(pos)
+        homes[key] = [_center(c) for c in cl_of[key]]
+    for key in list(rows):
+        g = rows.get(key)
+        if g is None or g.label.startswith("RA ") or not norm_name(g.label) or len(cl_of.get(key, [])) == 0:
+            continue
         named = norm_name(g.label)
-        if g.label.startswith("RA ") or not named:
-            continue
-        lib = next((t for t in plan.targets if norm_name(t.name) == named and t.ra is not None), None)
-        ref = (lib.ra, lib.dec) if lib else _center(g.frames)
-        if ref[0] is None:
-            continue
-        far = [f for f in g.frames if f.ra is not None and f.dec is not None
-               and sep_deg(f.ra, f.dec, ref[0], ref[1]) > SPLIT_DEG]
-        if not far or (not lib and len(far) * 2 >= len(g.frames)):
-            continue                                  # no majority to say where the name points
-        clusters: list[list] = []
-        for f in sorted(far, key=lambda x: (x.when is None, x.when or datetime.min)):
-            for c in clusters:
-                if sep_deg(f.ra, f.dec, c[0].ra, c[0].dec) <= SPLIT_DEG / 2:
-                    c.append(f)
-                    break
-            else:
-                clusters.append([f])
+        lib = next((t for t in plan.targets if t.ra is not None and t.dec is not None
+                    and (norm_name(t.name) == named or (t.obj and norm_name(t.obj) == named))), None)
+        clusters = cl_of[key]
+
+        def other_target(cra, cdec):
+            best = None
+            for k2, g2 in rows.items():
+                if k2 == key or g2.night != g.night or not g2.frames:
+                    continue
+                for hra, hdec in homes.get(k2, []):
+                    if hra is None:
+                        continue
+                    d = sep_deg(cra, cdec, hra, hdec)
+                    if d <= FIX_MATCH_DEG and (best is None or d < best[0]):
+                        best = (d, g2.label, None)
+            for t in plan.targets:
+                if t.ra is None or t.dec is None or t is lib:
+                    continue
+                if norm_name(t.name) == named or (t.obj and norm_name(t.obj) == named):
+                    continue
+                d = sep_deg(cra, cdec, t.ra, t.dec)
+                if d <= FIX_MATCH_DEG and (best is None or d < best[0]):
+                    best = (d, t.obj or t.name, t)
+            return best
+
+        info = []
         for c in clusters:
             cra, cdec = _center(c)
-            others = []
-            for k2, g2 in rows.items():
-                if k2 == key or g2.night != g.night:
+            info.append((c, cra, cdec, other_target(cra, cdec)))
+        free = [x for x in info if x[3] is None]
+        moves = []                                    # (cluster, ra, dec, (deg, label, target) | None, off_deg)
+        if free:
+            near_lib = [x for x in free if lib and sep_deg(x[1], x[2], lib.ra, lib.dec) <= SPLIT_DEG]
+            home = (min(near_lib, key=lambda x: sep_deg(x[1], x[2], lib.ra, lib.dec)) if near_lib
+                    else max(free, key=lambda x: len(x[0])))
+            for x in info:
+                if x is home:
                     continue
-                ora, odec = _center([x for x in g2.frames if x not in far])
-                if ora is not None:
-                    d = sep_deg(cra, cdec, ora, odec)
-                    if d <= FIX_MATCH_DEG:
-                        others.append((d, g2.label))
-            to_deg, filed, new_obj = None, "", ""
-            if others:
-                to_deg, filed = min(others)
-                new_obj = filed
+                off = sep_deg(x[1], x[2], home[1], home[2])
+                if off <= SPLIT_DEG:
+                    continue                          # a neighbouring pointing of the same field: stays
+                moves.append((x[0], x[1], x[2], x[3], off))
+        elif lib:
+            # every group of this name lands on another target: moved only when the library's own target of this
+            # name is somewhere else (else two names at one place: left as named)
+            for x in info:
+                off = sep_deg(x[1], x[2], lib.ra, lib.dec)
+                if off > SPLIT_DEG:
+                    moves.append((x[0], x[1], x[2], x[3], off))
+        for c, cra, cdec, hit, off in moves:
+            if hit is not None:
+                to_deg, filed, _t = hit
+                new_obj = "" if filed.startswith("RA ") else filed
             else:
-                near = [(sep_deg(cra, cdec, t.ra, t.dec), t) for t in plan.targets
-                        if t.ra is not None and t.dec is not None]
-                near = [x for x in near if x[0] <= FIX_MATCH_DEG]
-                if near:
-                    to_deg, t = min(near, key=lambda x: x[0])
-                    filed = new_obj = t.name
-                else:
-                    filed = pointing_label(cra, cdec)
+                to_deg, filed, new_obj = None, pointing_label(cra, cdec), ""
             whens = [f.when for f in c if f.when is not None]
-            fix = NameFix(paths=[f.path for f in c], night=g.night, shot_as=g.label, filed_as=filed, new_obj=new_obj,
-                          ra=cra, dec=cdec, off_deg=sep_deg(cra, cdec, ref[0], ref[1]), to_deg=to_deg,
+            fix = NameFix(paths=[f.path for f in c], night=g.night, shot_as=g.label, filed_as=filed,
+                          new_obj=new_obj, ra=cra, dec=cdec, off_deg=off, to_deg=to_deg,
                           first=min(whens) if whens else None, last=max(whens) if whens else None,
                           on=not any(f.path in keep for f in c),
                           night_lon=next((f.sitelong for f in c if f.sitelong is not None), None))
             plan.fixes.append(fix)
             if not fix.on:
                 continue
+            ids = {id(f) for f in c}
+            g.frames = [f for f in g.frames if id(f) not in ids]
             for f in c:
-                g.frames.remove(f)
-                f.shot_as, f.new_obj = g.label, new_obj
-            k2 = (g.night, norm_name(filed))
+                f.shot_as = f.obj                     # the frame's own OBJECT, exactly as shot
+                f.new_obj = "" if f.checksum else new_obj
+                f.fixed_from = g.label
+            k2 = (g.night, row_key(filed))
             dest = rows.get(k2)
             if dest is None:
                 dest = rows[k2] = Group(kind="target", label=filed, night=g.night)
+                homes[k2] = [(cra, cdec)]
             dest.frames.extend(c)
         if not g.frames:
             del rows[key]
     for g in rows.values():
-        n = sum(1 for f in g.frames if f.shot_as)
-        if n:
-            names = sorted({f.shot_as for f in g.frames if f.shot_as})
-            g.checks.append((f"{n} name{'s' if n > 1 else ''} fixed",
-                             f"{nof(n, 'light')} named {', '.join(names)} point here: filed with {g.label}"
-                             + (" (OBJECT fixed in the library copy, the old name kept as ORIGOBJ)."
-                                if any(f.new_obj for f in g.frames) else
-                                " by its pointing (no target known there, so OBJECT is left as shot).")))
+        moved = [f for f in g.frames if f.fixed_from]
+        if not moved:
+            continue
+        n = len(moved)
+        names = ", ".join(sorted({f.fixed_from for f in moved}))
+        one = n == 1
+        if any(f.new_obj for f in moved):
+            how = " (OBJECT fixed in the library copy, the old name kept as ORIGOBJ)."
+            if any(f.checksum for f in moved):
+                how = (" (OBJECT fixed in the library copy, the old name kept as ORIGOBJ; frames with a CHECKSUM card "
+                       "keep their OBJECT, so the checksum stays true).")
+        elif g.label.startswith("RA "):
+            how = ": no target is known there, so OBJECT is left as shot."
+        else:
+            how = " (OBJECT left as shot: the file carries a CHECKSUM card)."
+        g.checks.append((f"{n} name{'' if one else 's'} fixed",
+                         f"{nof(n, 'light')} named {names} {'points' if one else 'point'} here, so "
+                         f"{'it is' if one else 'they are'} filed with {g.label}{how}"))
+
+
+def _old_copies_note(plan: Plan) -> None:
+    """A light now filed by its pointing may already be in the library under its old name (ingested before M2, or
+    with the fix unticked): that copy stays where it is, so a ⚠ says so (it would join that target's reduction)."""
+    by_label = {(g.night, row_key(g.label)): g for g in plan.groups if g.kind == "target"}
+    found: dict = {}
+    for g in plan.groups:
+        for f in g.frames:
+            if not f.fixed_from:
+                continue
+            old = by_label.get((g.night, row_key(f.fixed_from)))
+            folder = old.folder if old else ""
+            if not folder:
+                t = match_target(f.fixed_from, None, None, plan.targets)
+                if t is not None:
+                    folder = os.path.join(t.path, _night_folder(t.path, g.night, plan.style))
+            if folder and os.path.exists(os.path.join(folder, "Lights", safe_name(os.path.basename(f.path)))):
+                found.setdefault((f.fixed_from, folder), []).append(f)
+    for (name, folder), fl in found.items():
+        one = len(fl) == 1
+        plan.notes.append(f"⚠ {nof(len(fl), 'light')} now filed by {'its' if one else 'their'} pointing "
+                          f"{'is' if one else 'are'} already in {folder} under {name} (from an earlier ingest). That "
+                          f"copy is left as it is: remove {'it' if one else 'them'} by hand so {name}'s reduction "
+                          "does not use the wrong frames.")
 
 
 def _focus_ok(a, b) -> bool:
@@ -671,8 +767,8 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
     # lights: one row per (night, target); a target is its OBJECT name, else its pointing
     rows: dict[tuple, Group] = {}
     for f in lights:
-        key_name = f.obj or (f"RA {f.ra:.2f} Dec {f.dec:+.2f}" if f.ra is not None else "Unnamed target")
-        key = (f.night, norm_name(key_name))
+        key_name = f.obj or (pointing_label(f.ra, f.dec) if f.ra is not None else "Unnamed target")
+        key = (f.night, row_key(key_name))
         g = rows.get(key)
         if g is None:
             g = Group(kind="target", label=key_name, night=f.night)
@@ -729,27 +825,38 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
             g.note = "⚠ Its flats are at another camera angle than its lights."
         elif id(g) in off_focus:
             g.note = f"⚠ Its flats are at another focus than its lights (more than {FLAT_FOCUS_STEPS} steps)."
-    _focus_note(plan, flats)
     # flats from a night with no lights (shot at dawn after a session, or in daylight before the next): with the
     # targets at the same camera angle the night before, else the night after, in this source
-    focus_off: dict = {}                              # night → targets at the flats' angle but another focus
+    # each focus set of such flats on its own (an in-focus and a defocused set the next afternoon both find their
+    # lights)
+    left: dict = {}                                   # night → [(flats of one focus set, targets at its angle only)]
     for night, fl in list(loose.items()):
         if night is None or by_night.get(night):
             continue
-        for other in (night - timedelta(days=1), night + timedelta(days=1)):
-            near = [g for g in by_night.get(other, []) if all(any(  # at the flats' angle, whatever the focus
-                f.rotator is None or x.rotator is None or _angle_close(x.rotator, f.rotator) for x in g.frames)
-                for f in fl)]
-            if near:
-                focus_off.setdefault(night, []).extend(near)
-            cands = [g for g in by_night.get(other, []) if all(any(_suits(f, x) for x in g.frames) for f in fl)]
-            if cands:
-                for g in cands:
-                    g.flats.extend(fl)
-                    g.note = g.note or (f"Its flats are from the night of {night_name(night, plan.style)} "
-                                        "(no lights that night).")
-                del loose[night]
-                break
+        rest = []
+        for part in _focus_sets(fl):
+            joined = False
+            near_all = []
+            for other in (night - timedelta(days=1), night + timedelta(days=1)):
+                near = [g for g in by_night.get(other, []) if all(any(
+                    f.rotator is None or x.rotator is None or _angle_close(x.rotator, f.rotator) for x in g.frames)
+                    for f in part)]           # at the flats' angle, whatever the focus
+                near_all.extend(near)
+                cands = [g for g in near if all(any(_suits(f, x) for x in g.frames) for f in part)]
+                if cands:
+                    for g in cands:
+                        g.flats.extend(part)
+                        g.note = g.note or (f"Its flats are from the night of {night_name(night, plan.style)} "
+                                            "(no lights that night).")
+                    joined = True
+                    break
+            if not joined:
+                rest.append((part, near_all))
+        if rest:
+            loose[night] = [f for part, _n in rest for f in part]
+            left[night] = rest
+        else:
+            del loose[night]
     targets = sorted(rows.values(), key=lambda g: (g.night or date.min, g.label.lower()))
     for g in targets:
         shared = [f for f in g.flats if sum(f in o.flats for o in targets) > 1]
@@ -759,22 +866,27 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
     for night, fl in sorted(loose.items(), key=lambda x: x[0] or date.min):
         folder = os.path.join(plan.library, "Unsorted", night_name(night, plan.style) if night else "Undated")
         note = "No lights that night: kept in Unsorted."
-        off = [g for g in focus_off.get(night, []) if not any(f in g.flats for f in fl)]
-        foc = [f.focus for f in fl if f.focus is not None]
-        if off and foc:
-            mid = round(sorted(foc)[len(foc) // 2])
-            lf = [x.focus for g in off for x in g.frames if x.focus is not None]
-            at = f" (the lights are at {round(sorted(lf)[len(lf) // 2]):,})" if lf else ""
-            names = ", ".join(dict.fromkeys(g.label for g in off))
-            note = (f"No lights that night, and the lights of the night next to it ({names}) are at another focus: these "
-                    f"flats are at {mid:,}{at}, more than {FLAT_FOCUS_STEPS} steps off. Kept in Unsorted.")
+        said = []
+        for part, near in left.get(night, []):
+            foc = [f.focus for f in part if f.focus is not None]
+            off = list({id(g): g for g in near}.values())
+            if not (off and foc):
+                continue
+            mid = round(_median(foc))
             for g in off:
+                lf = [x.focus for x in g.frames if x.focus is not None]
+                at = f" (its lights are at {round(_median(lf)):,})" if lf else ""
+                said.append(f"{nof(len(part), 'flat')} at focus {mid:,} {'is' if len(part) == 1 else 'are'} more "
+                            f"than {FLAT_FOCUS_STEPS} steps from {g.label}{at}")
                 g.checks.append(("flats at another focus",
-                                 f"The flats of {night_name(night, plan.style)} are at focus {mid:,}, more than "
+                                 f"The flats of {night_name(night, plan.style)} at focus {mid:,} are more than "
                                  f"{FLAT_FOCUS_STEPS} steps from these lights, so they were not used (kept in "
                                  "Unsorted)."))
+        if said:
+            note = "No lights that night, and " + "; ".join(dict.fromkeys(said)) + ". Kept in Unsorted."
         plan.groups.append(Group(kind="flats", label="Flats with no lights that night", night=night, frames=fl,
                                  folder=folder, note=note))
+    _focus_note(plan, targets)
     for g in targets:
         if not g.flats and not any(c[0] == "flats at another focus" for c in g.checks):
             g.checks.insert(0, ("no flats", "No flats for this night in this source."))
@@ -807,24 +919,40 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
     _dark_checks(plan)
 
 
-def _focus_note(plan: Plan, flats: list) -> None:
-    """A plain note when one night's flats were shot at two or more focus settings (they were split by focus)."""
+def _median(vals):
+    v = sorted(vals)
+    return v[len(v) // 2]
+
+
+def _focus_sets(flats: list) -> list[list]:
+    """Flats split where their focus jumps by more than FLAT_FOCUS_STEPS (flats with no FOCUSPOS: a set of their
+    own)."""
+    known = sorted((f for f in flats if f.focus is not None), key=lambda f: f.focus)
+    sets: list[list] = []
+    for f in known:
+        if sets and f.focus - sets[-1][-1].focus <= FLAT_FOCUS_STEPS:
+            sets[-1].append(f)
+        else:
+            sets.append([f])
+    none = [f for f in flats if f.focus is None]
+    return sets + ([none] if none else [])
+
+
+def _focus_note(plan: Plan, targets: list) -> None:
+    """A plain note when one night's flats were shot at two or more focus settings and went to lights at each
+    (from where they really went)."""
     by_night: dict = {}
-    for f in flats:
-        if f.focus is not None:
-            by_night.setdefault(f.night, []).append(f.focus)
-    for night, fs in sorted(by_night.items(), key=lambda x: x[0] or date.min):
-        fs = sorted(fs)
-        sets = [[fs[0]]]
-        for v in fs[1:]:
-            if v - sets[-1][-1] > FLAT_FOCUS_STEPS:
-                sets.append([v])
-            else:
-                sets[-1].append(v)
-        if len(sets) > 1:
-            words = " and ".join(f"{nof(len(x), 'flat')} at focus {round(sum(x) / len(x)):,}" for x in sets)
-            plan.notes.append(f"Flats of {night_name(night, plan.style) if night else 'an undated night'}: {words}; "
-                              f"each went with the lights within {FLAT_FOCUS_STEPS} steps of its focus.")
+    for g in targets:
+        for f in g.flats:
+            if f.focus is not None:
+                by_night.setdefault(f.night, {})[id(f)] = f
+    for night, d in sorted(by_night.items(), key=lambda x: x[0] or date.min):
+        sets = _focus_sets(list(d.values()))
+        if len(sets) < 2:
+            continue
+        words = " and ".join(f"{nof(len(x), 'flat')} at focus {round(_median([f.focus for f in x])):,}" for x in sets)
+        plan.notes.append(f"Flats of {night_name(night, plan.style) if night else 'an undated night'}: {words}; "
+                          f"each set went with the lights within {FLAT_FOCUS_STEPS} steps of its focus.")
 
 
 def _first_frame(folder: str) -> Frame | None:
@@ -843,14 +971,21 @@ def _first_frame(folder: str) -> Frame | None:
     return None
 
 
-def _dark_sets(plan: Plan) -> list:
-    """Every dark set the lights could be calibrated with: [(exposure, "new" | "library", a frame describing it)].
-    This ingest's new set of an exposure stands in for the library's (it replaces it)."""
+def _dark_sets(plan: Plan, exclude: set | None = None) -> list:
+    """Every dark set the lights could be calibrated with: [(exposure, "new" | "library", a frame describing it)],
+    one entry per camera setup in a set (a set that mixes gains is judged by the frames that match, not its first).
+    This ingest's new set of an exposure stands in for the library's (it replaces it), unless it is in exclude
+    (kept out or failed: then the library's set is what there is)."""
     out, have = [], set()
     for g in plan.groups:
-        if g.kind == "darks" and g.frames and g.frames[0].exptime is not None:
+        if g.kind == "darks" and g.frames and g.frames[0].exptime is not None and id(g) not in (exclude or set()):
             e = round(g.frames[0].exptime, 3)
-            out.append((e, "new", g.frames[0]))
+            seen = set()
+            for f in g.frames:
+                k = (f.gain, f.offset, f.binning)
+                if k not in seen:
+                    seen.add(k)
+                    out.append((e, "new", f))
             have.add(e)
     base = os.path.join(plan.library, "Darks") if plan.library else ""
     try:
@@ -867,12 +1002,19 @@ def _dark_sets(plan: Plan) -> list:
     return out
 
 
-def _bias_info(plan: Plan) -> tuple[str, Frame | None]:
+def _bias_info(plan: Plan, exclude: set | None = None) -> list:
+    """The bias frames the lights could use: [("new" | "library", a frame)], one per camera setup."""
     for g in plan.groups:
-        if g.kind == "bias" and g.frames:
-            return "new", g.frames[0]
+        if g.kind == "bias" and g.frames and id(g) not in (exclude or set()):
+            out, seen = [], set()
+            for f in g.frames:
+                k = (f.gain, f.offset, f.binning)
+                if k not in seen:
+                    seen.add(k)
+                    out.append(("new", f))
+            return out
     fr = _first_frame(os.path.join(plan.library, "Bias")) if plan.library else None
-    return ("library", fr) if fr is not None else ("", None)
+    return [("library", fr)] if fr is not None else []
 
 
 def _same_setup(a: Frame, b: Frame) -> list:
@@ -884,7 +1026,7 @@ def _num_words(v) -> str:
     return "?" if v is None else f"{v:g}"
 
 
-def _dark_checks(plan: Plan) -> None:
+def _dark_checks(plan: Plan, exclude: set | None = None) -> None:
     """M2: can each target's lights be calibrated? SHOBS-P takes the bias off and scales a dark from another exposure
     (L − B − (D − B)·tL/tD), so darks at the lights' own exposure are not needed: a dark set at the same gain, offset
     and binning plus a matching bias set is enough. A ⚠ only when nothing can calibrate them right; a temperature
@@ -894,18 +1036,21 @@ def _dark_checks(plan: Plan) -> None:
     for g in plan.groups:
         if g.kind != "target":
             continue
+        g.dark_checks = []
         combos = {}
         for f in g.frames:
             if f.exptime is not None:
                 combos.setdefault((round(f.exptime, 3), f.gain, f.offset, f.binning), f)
+        if g.frames and not combos:
+            g.dark_checks.append(("darks not checked", "Its lights have no exposure time in the header (EXPTIME), so "
+                                                        "the darks could not be checked."))
         for (exp, gain, offset, binning), lf in sorted(combos.items(), key=lambda x: x[0][0]):
             if sets is None:
-                sets, bias = _dark_sets(plan), _bias_info(plan)
+                sets, bias = _dark_sets(plan, exclude), _bias_info(plan, exclude)
             e = f"{exp:g} s"
             fits_ = [(x, w, d) for x, w, d in sets if not _same_setup(lf, d)]
             exact = next(((x, w, d) for x, w, d in fits_ if abs(x - exp) < 1e-6), None)
-            bwhere, bfr = bias
-            bias_ok = bfr is not None and not _same_setup(lf, bfr)
+            bias_ok = any(not _same_setup(lf, bfr) for _w, bfr in bias)
             if exact:
                 _x, where, d = exact
                 used, short = f"{'the new' if where == 'new' else 'the library'} {e} darks", f"✔ {e} darks"
@@ -925,14 +1070,14 @@ def _dark_checks(plan: Plan) -> None:
                 else:
                     why.append(f"no {e} darks, and no bias at gain {_num_words(gain)}, offset {_num_words(offset)} "
                                "to scale another exposure's")
-                g.checks.append((f"⚠ no darks to calibrate", f"⚠ Nothing to calibrate the {e} lights right: "
+                g.dark_checks.append((f"⚠ no darks to calibrate", f"⚠ Nothing to calibrate the {e} lights right: "
                                  f"{why[0]}. Shoot or ingest a matching set before reducing this night."))
                 continue
             if lf.temp is not None and d.temp is not None and abs(lf.temp - d.temp) > DARK_TEMP_NOTE:
-                g.checks.append((f"darks {abs(lf.temp - d.temp):.0f} °C off",
+                g.dark_checks.append((f"darks {abs(lf.temp - d.temp):.0f} °C off",
                                  f"The {e} lights are at {lf.temp:g} °C; {used} are at {d.temp:g} °C."))
             else:
-                g.checks.append((short, f"✔ The {e} lights calibrate with {used}."))
+                g.dark_checks.append((short, f"✔ The {e} lights calibrate with {used}."))
 
 
 def _angle_close(a: float, b: float, tol: float = 2.0) -> bool:
@@ -1132,6 +1277,30 @@ def fixed_bytes(src: str, new_obj: str, old_obj: str, cancel=None) -> tuple[byte
     _h2, hlen2 = fitsinfo.parse_header_bytes(out)
     if out[hlen2:] != data[hlen:]:
         raise OSError("fixing OBJECT would change the pixel data (not done)")
+    # the header too: every card but OBJECT (and a long OBJECT's CONTINUE cards) and the new ORIGOBJ is unchanged
+    def rest(cards):
+        keep, skip = [], False
+        for c in cards:
+            k = c[:8].strip().upper()
+            if k == "OBJECT":
+                skip = True
+                continue
+            if skip and k == "CONTINUE":
+                continue
+            skip = False
+            if k != "ORIGOBJ":
+                keep.append(c)
+        return keep
+    before, after = fitsinfo.header_cards(data), fitsinfo.header_cards(out)
+    if rest(after) != rest(before):
+        raise OSError("fixing OBJECT would change other header cards (not done)")
+    orig_b = [c for c in before if c[:8].strip().upper() == "ORIGOBJ"]
+    orig_a = [c for c in after if c[:8].strip().upper() == "ORIGOBJ"]
+    if (orig_b and orig_a != orig_b) or (not orig_b and len(orig_a) != 1):
+        raise OSError("the ORIGOBJ card did not come out right (not done)")
+    want_obj = fitsinfo._value(fitsinfo._card("OBJECT", new_obj).decode("ascii")[10:])
+    if fitsinfo.parse_header_bytes(out)[0].get("OBJECT") != want_obj:
+        raise OSError("the fixed OBJECT did not read back (not done)")
     return out, hashlib.sha256(data).hexdigest()
 
 
@@ -1410,6 +1579,13 @@ def run(plan: Plan, step=None, cancel=None, replace: set | None = None, group_do
         res.files_ok = len(res.verified_sources)
         res.files_failed = len(bad)
         res.seconds = time.time() - t0
+        # a dark or bias set kept out or not moved in: the dark check says what the library really has now
+        out = {id(g) for g in plan.groups if g.kind in ("darks", "bias") and not g.state.startswith("✔")}
+        if out:
+            try:
+                _dark_checks(plan, out)
+            except Exception as exc:                  # never lose the logs over a re-check
+                settings.log(f"dark re-check: {exc!r}")
         _write_logs(plan, res)
     return res
 
@@ -1508,7 +1684,7 @@ def _write_logs(plan: Plan, res: Result) -> None:
                 extra = (f"  (OBJECT was '{f.shot_as}', fixed to '{f.new_obj}' from the pointing; ORIGOBJ kept)"
                          if f.new_obj else f"  (OBJECT '{f.shot_as}' kept, but it points elsewhere)")
             lines.append(f"    {f.kind:8s} {g.names.get(f.path) or os.path.basename(f.path)}{extra}")
-        for _short, long in g.checks:
+        for _short, long in g.all_checks():
             lines.append(f"  check: {long}")
         try:
             os.makedirs(g.folder, exist_ok=True)
@@ -1541,6 +1717,14 @@ def _where_words(where: str) -> str:
     if where.startswith(RECYCLE_BIN + " and "):
         return f" (part to {where.split(' and ', 1)[1]}; the rest to the Recycle Bin{caveat})"
     return f" (to {where})"
+
+
+def log_scan_only(plan: Plan) -> None:
+    """A scan that found nothing to copy but frames cut short on the source: logged, so they are on record."""
+    append_ingest_log({"when": time.strftime("%Y-%m-%d %H:%M:%S"), "source": plan.source, "library": plan.library,
+                       "files": 0, "copies": 0, "copied": 0, "already": 0, "verified": 0, "failed": 0,
+                       "cancelled": False, "replaced": [], "seconds": 0, "groups": [], "deleted_originals": 0,
+                       "name_fixes": [], "left_on_source": [f"{p}: cut short ({w})" for p, w in plan.cut_short]})
 
 
 def append_ingest_log(entry: dict) -> None:

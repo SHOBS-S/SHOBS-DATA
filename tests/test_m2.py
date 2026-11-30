@@ -93,7 +93,7 @@ def test_autorun_lights_filed_with_the_target_they_point_at(world):
     hd = group(plan, "HD 219134 b")
     assert {f.path for f in toi.frames} >= set(late)
     assert not {f.path for f in hd.frames} & set(late)
-    assert any("3 names fixed" == c[0] for c in toi.checks)
+    assert any("3 names fixed" == c[0] for c in toi.all_checks())
     assert any("Name fixes" in n for n in plan.notes)
     res = ingest.run(plan, replace={g.label for g in plan.replacements()})
     assert not res.failed
@@ -213,7 +213,7 @@ def test_dawn_flats_at_another_focus_are_held_back_and_said(tmp_path):
     assert not mp.flats
     assert [c[0] for c in mp.checks][0] == "flats at another focus"
     assert "no flats" not in [c[0] for c in mp.checks]
-    assert "6,303" in loose.note and "6,181" in loose.note and "MP UMa" in loose.note
+    assert "6,303" in loose.note and "6,181" in loose.note and "MP UMa" in loose.note, loose.note
     # within ±100 steps the same dawn flats join as in M1
     synth.frame(os.path.join(src, "F", "flat.fit"), "flat", datetime(2026, 11, 15, 12, 40), exptime=0.0167,
                 rotator=211, extra={"FOCUSPOS": 6250})
@@ -226,7 +226,7 @@ def test_no_flats_is_a_plain_note(tmp_path):
     synth.library(lib)
     synth.frame(os.path.join(src, "a.fit"), "light", T0, "HD 219134 b", *HD, exptime=120)
     plan = ingest.scan(src, lib, ask_vsx=no_vsx)
-    assert [c[0] for c in group(plan, "HD 219134 b").checks] == ["no flats", "✔ 120 s darks"]
+    assert [c[0] for c in group(plan, "HD 219134 b").all_checks()] == ["no flats", "✔ 120 s darks"]
 
 
 # ---- the dark check --------------------------------------------------------------------------------------------------
@@ -238,13 +238,13 @@ def test_dark_check(tmp_path):
     synth.frame(os.path.join(src, "c.fit"), "light", T0, "WASP-12 b", 97.64, 29.67, exptime=120, gain=0)
     synth.frame(os.path.join(src, "d.fit"), "light", T0, "Qatar-1 b", 303.38, 65.16, exptime=120, temp=-5)
     plan = ingest.scan(src, lib, ask_vsx=no_vsx)
-    short = {g.label: [c[0] for c in g.checks] for g in plan.groups if g.kind == "target"}
+    short = {g.label: [c[0] for c in g.all_checks()] for g in plan.groups if g.kind == "target"}
     short = {k: [x for x in v if x != "no flats"] for k, v in short.items()}
     assert short["HD 219134 b"] == ["✔ 120 s darks"]
     assert short["TOI-2046 b"] == ["✔ bias + 120 s darks"]       # SHOBS-P scales: no ⚠ every short-exposure night
     assert short["WASP-12 b"] == ["⚠ no darks to calibrate"]
     assert short["Qatar-1 b"] == ["darks 5 °C off"]
-    assert any("no darks at gain 0" in c[1] for c in group(plan, "WASP-12 b").checks)
+    assert any("no darks at gain 0" in c[1] for c in group(plan, "WASP-12 b").all_checks())
 
 
 def test_dark_check_needs_bias_to_scale(tmp_path):
@@ -254,7 +254,7 @@ def test_dark_check_needs_bias_to_scale(tmp_path):
     synth.frame(os.path.join(src, "b.fit"), "light", T0, "TOI-2046 b", *TOI, exptime=180)
     plan = ingest.scan(src, lib, ask_vsx=no_vsx)
     g = group(plan, "TOI-2046 b")
-    assert [c[0] for c in g.checks] == ["no flats", "⚠ no darks to calibrate"] and "no bias" in g.checks[1][1]
+    assert [c[0] for c in g.all_checks()] == ["no flats", "⚠ no darks to calibrate"] and "no bias" in g.all_checks()[1][1]
 
 
 def test_dark_check_no_darks_at_all(tmp_path):
@@ -262,14 +262,14 @@ def test_dark_check_no_darks_at_all(tmp_path):
     os.makedirs(lib)
     synth.frame(os.path.join(src, "b.fit"), "light", T0, "TOI-2046 b", *TOI, exptime=180)
     plan = ingest.scan(src, lib, ask_vsx=no_vsx)
-    assert "no darks in the library" in group(plan, "TOI-2046 b").checks[1][1]
+    assert "no darks in the library" in group(plan, "TOI-2046 b").all_checks()[1][1]
 
 
 def test_dark_check_uses_the_new_set(world):
     src, lib = world                                    # the SSD has 120 s darks; its lights are 0.75 s and 60 s
     synth.frame(os.path.join(src, "x.fit"), "light", T0, "Qatar-1 b", 303.38, 65.16, exptime=120)
     plan = ingest.scan(src, lib, ask_vsx=no_vsx)
-    assert any("with the new 120 s darks" in c[1] for c in group(plan, "Qatar-1 b").checks)
+    assert any("with the new 120 s darks" in c[1] for c in group(plan, "Qatar-1 b").all_checks())
 
 
 # ---- bad source files ------------------------------------------------------------------------------------------------
@@ -324,3 +324,249 @@ def test_dot_75_sec_folder_is_the_0_75_s_darks(tmp_path):
     plan = ingest.scan(src, lib, ask_vsx=no_vsx)
     dk = next(g for g in plan.groups if g.kind == "darks")
     assert dk.folder == os.path.join(lib, "Darks", ".75 Sec")
+
+
+# ---- review findings (Fable, 30 Nov 2026) ----------------------------------------------------------------------------
+def _lights(src, name, where, n, start, seed=500, exptime=60, sub=None, extra=None):
+    return [synth.frame(os.path.join(src, sub or name, f"{name}_{seed + i}.fit"), "light",
+                        start + timedelta(minutes=i), name, where[0], where[1], exptime=exptime, seed=seed + i,
+                        extra=extra) for i in range(n)]
+
+
+def test_review_m1_comet_with_old_library_position_stays_put(tmp_path):
+    """A comet's library folder points where it was last month: tonight's correctly named lights stay under it."""
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    synth.library(lib)
+    synth.frame(os.path.join(lib, "Discovery", "C2025 A6", "20Oct26", "Lights", "old.fit"), "light",
+                datetime(2026, 10, 21, 3), "C2025 A6", 200.0, 30.0)
+    tonight = _lights(src, "C2025 A6", (205.0, 31.0), 8, T0)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert plan.fixes == []
+    g = group(plan, "C2025 A6")
+    assert {f.path for f in g.frames} == set(tonight) and "C2025 A6" in g.folder
+
+
+def test_review_m1_wrong_first_light_in_library_folder_does_not_move_a_good_night(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    os.makedirs(lib)
+    # the folder's first light is someone else's with RA in hours: its stored position is far off
+    synth.frame(os.path.join(lib, "Exoplanet", "TOI-2046b", "15Nov26 MOBS", "Lights", "a.fit"), "light",
+                datetime(2026, 11, 16, 3), "TOI-2046b", 1.4, 74.12)
+    tonight = _lights(src, "TOI-2046 b", TOI, 8, T0)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert plan.fixes == []
+    assert {f.path for f in group(plan, "TOI-2046 b").frames} == set(tonight)
+
+
+def test_review_s1_misnamed_majority_moves_not_the_real_minority(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    os.makedirs(lib)
+    real = _lights(src, "StdStar", (100.0, 20.0), 3, T0, seed=10)
+    wrong = _lights(src, "StdStar", (150.0, 40.0), 8, T0 + timedelta(hours=1), seed=20, sub="StdStar2")
+    _lights(src, "WASP-99", (150.0, 40.0), 5, T0 + timedelta(hours=2), seed=40)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert {f.path for f in group(plan, "StdStar").frames} == set(real)
+    assert set(wrong) <= {f.path for f in group(plan, "WASP-99").frames}
+    assert len(plan.fixes) == 1 and plan.fixes[0].filed_as == "WASP-99"
+
+
+def test_review_s3_never_rewrites_object_to_a_pointing_label(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    os.makedirs(lib)
+    _lights(src, "StdStar", (100.0, 20.0), 6, T0, seed=10)
+    moved = _lights(src, "StdStar", (150.0, 40.0), 3, T0 + timedelta(hours=1), seed=20, sub="x")
+    for i in range(3):                                   # lights with no OBJECT at the same place: a pointing row
+        synth.frame(os.path.join(src, "noname", f"n{i}.fit"), "light", T0 + timedelta(hours=2, minutes=i), "",
+                    150.0, 40.0, seed=60 + i)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    fx = plan.fixes[0]
+    assert fx.filed_as.startswith("RA ") and fx.new_obj == ""
+    res = ingest.run(plan, replace=set())
+    row = group(plan, fx.filed_as)
+    copy = os.path.join(row.folder, "Lights", os.path.basename(moved[0]))
+    assert open(copy, "rb").read() == open(moved[0], "rb").read()
+    assert not res.failed
+
+
+def test_review_s4_one_radius_for_fix_and_library_folder(tmp_path):
+    """A group 0.27° from a library target: the fix and the folder agree (both the library target)."""
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    synth.library(lib)
+    _lights(src, "HD 219134 b", HD, 6, T0, seed=10, exptime=0.75)
+    _lights(src, "HD 219134 b", (TOI[0], TOI[1] + 0.27), 3, T0 + timedelta(hours=1), seed=20, sub="x",
+            exptime=0.75)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    fx = plan.fixes[0]
+    assert fx.filed_as == "TOI-2046b" and fx.new_obj == "TOI-2046b"
+    row = group(plan, "TOI-2046b")
+    assert row.existing is not None and row.existing.name == "TOI-2046b"
+
+
+def test_review_s5_origobj_is_the_frames_own_spelling(world):
+    src, lib = world
+    late = autorun(src, obj="HD219134b")
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    toi = group(plan, "TOI-2046 b")
+    ingest.run(plan, replace={g.label for g in plan.replacements()})
+    h = fitsinfo.read_header(os.path.join(toi.folder, "Lights", os.path.basename(late[0])))
+    assert h["ORIGOBJ"] == "HD219134b"
+
+
+def test_review_s6_next_day_flats_in_two_focus_sets_each_find_their_lights(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    synth.library(lib)
+    _lights(src, "HD 219134 b", HD, 3, T0, seed=10, exptime=0.75, extra={"FOCUSPOS": 12000})
+    _lights(src, "TOI-2046 b", TOI, 3, T0 + timedelta(hours=1), seed=20, extra={"FOCUSPOS": 10000})
+    day = datetime(2026, 11, 30, 19, 0)                  # next afternoon local: the night of 30 Nov, no lights
+    for i in range(3):
+        synth.frame(os.path.join(src, "F", f"d{i}.fit"), "flat", day + timedelta(seconds=i), exptime=0.01,
+                    extra={"FOCUSPOS": 12010}, seed=70 + i)
+        synth.frame(os.path.join(src, "F", f"f{i}.fit"), "flat", day + timedelta(seconds=10 + i), exptime=0.01,
+                    extra={"FOCUSPOS": 10005}, seed=80 + i)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert sorted(os.path.basename(f.path) for f in group(plan, "HD 219134 b").flats) == ["d0.fit", "d1.fit", "d2.fit"]
+    assert sorted(os.path.basename(f.path) for f in group(plan, "TOI-2046 b").flats) == ["f0.fit", "f1.fit", "f2.fit"]
+    assert not any(g.kind == "flats" for g in plan.groups)
+    note = next(n for n in plan.notes if n.startswith("Flats of"))
+    assert "3 flats at focus 10,005 and 3 flats at focus 12,010" in note
+
+
+def test_review_s7_cut_short_only_source_is_logged(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    os.makedirs(lib)
+    p = synth.frame(os.path.join(src, "a.fit"), "light", T0, "HD 219134 b", *HD)
+    data = open(p, "rb").read()
+    open(p, "wb").write(data[:-3000])
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert not plan.groups and plan.cut_short
+    ingest.log_scan_only(plan)
+    assert p in ingest.read_ingest_log()[-1]["left_on_source"][0]
+
+
+def test_review_s8_dark_check_redone_when_the_new_set_is_kept_out(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    os.makedirs(lib)
+    synth.frame(os.path.join(lib, "Darks", "60 Sec", "old.fit"), "dark", T0, exptime=60, gain=300)
+    synth.frame(os.path.join(src, "a.fit"), "light", T0, "TOI-2046 b", *TOI, exptime=60, gain=100)
+    synth.frame(os.path.join(src, "d.fit"), "dark", T0, exptime=60, gain=100)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    g = group(plan, "TOI-2046 b")
+    assert [c[0] for c in g.dark_checks] == ["✔ 60 s darks"]
+    ingest.run(plan, replace=set())                      # "Keep the old sets": the new 60 s set is not copied
+    assert [c[0] for c in g.dark_checks] == ["⚠ no darks to calibrate"]
+    log = open(os.path.join(g.folder, "ingest_log.txt"), encoding="utf-8").read()
+    assert "Nothing to calibrate" in log
+
+
+def test_review_s8_mixed_gain_set_judged_by_its_matching_frames(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    os.makedirs(lib)
+    synth.frame(os.path.join(src, "a.fit"), "light", T0, "TOI-2046 b", *TOI, exptime=60, gain=100)
+    synth.frame(os.path.join(src, "d0.fit"), "dark", T0, exptime=60, gain=300, seed=1)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert [c[0] for c in group(plan, "TOI-2046 b").dark_checks] == ["⚠ no darks to calibrate"]
+    synth.frame(os.path.join(src, "d1.fit"), "dark", T0, exptime=60, gain=100, seed=2)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert [c[0] for c in group(plan, "TOI-2046 b").dark_checks] == ["✔ 60 s darks"]
+
+
+def test_review_s9_history_that_is_not_calibration_stays_raw():
+    for line in ("Uncalibrated frame from ASIAIR", "Astrometric calibration by ASTAP", "not calibrated",
+                 "Photometric calibration (zero point) 21.3", "WCS added by plate solving"):
+        assert fitsinfo.precalibrated({"HISTORY": line + "\n"}) == "", line
+    for line in ("ImageCalibration: dark subtracted", "Flat fielded with master flat", "Calibrated with master dark"):
+        assert fitsinfo.precalibrated({"HISTORY": line + "\n"}), line
+    assert fitsinfo.precalibrated({"IMAGETYP": "Master Dark"})
+    assert fitsinfo.precalibrated({"IMAGETYP": "Light Frame"}) == ""
+
+
+def test_review_s10_checksum_frames_keep_their_object_and_stay_byte_identical(world):
+    src, lib = world
+    late = autorun(src)
+    for p in late:                                       # another program wrote CHECKSUM/DATASUM
+        with fits.open(p, mode="update") as h:
+            h[0].add_checksum()
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    toi = group(plan, "TOI-2046 b")
+    assert set(late) <= {f.path for f in toi.frames}
+    assert all(not f.new_obj for f in toi.frames if f.path in late)
+    res = ingest.run(plan, replace={g.label for g in plan.replacements()})
+    copy = os.path.join(toi.folder, "Lights", os.path.basename(late[0]))
+    assert open(copy, "rb").read() == open(late[0], "rb").read() and not res.failed
+
+
+def test_review_s10_fixed_header_changes_only_object_and_origobj(world):
+    src, lib = world
+    late = autorun(src)
+    out, _sum = ingest.fixed_bytes(late[0], "TOI-2046 b", "HD 219134 b")
+    a = [c for c in fitsinfo.header_cards(open(late[0], "rb").read()) if not c.startswith("OBJECT")]
+    b = [c for c in fitsinfo.header_cards(out) if not c.startswith(("OBJECT", "ORIGOBJ"))]
+    assert a == b
+
+
+def test_review_n1_pointing_rows_keep_their_sign(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    os.makedirs(lib)
+    synth.frame(os.path.join(src, "a.fit"), "light", T0, "", 100.0, 20.0)
+    synth.frame(os.path.join(src, "b.fit"), "light", T0, "", 100.0, -20.0)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert len([g for g in plan.groups if g.kind == "target"]) == 2
+
+
+def test_review_n2_card_edges():
+    card = fitsinfo._card("OBJECT", "'" * 40)
+    assert len(card) == 80 and fitsinfo._value(card.decode()[10:]) == "'" * 33
+    assert fitsinfo._card("OBJECT", "Ångström").decode().startswith("OBJECT  = '?ngstr")
+
+
+def test_review_n2_continue_cards_go_with_the_old_name(tmp_path):
+    p = str(tmp_path / "long.fit")
+    h = fits.Header()
+    h["IMAGETYP"] = "Light"
+    h["OBJECT"] = "L" * 100                             # astropy writes CONTINUE cards
+    fits.PrimaryHDU(None, h).writeto(p)
+    out = fitsinfo.set_object(open(p, "rb").read(), "Short", "L" * 100)
+    import io
+    with fits.open(io.BytesIO(out)) as hd:
+        assert hd[0].header["OBJECT"] == "Short"
+
+
+def test_review_n9_old_copy_under_the_wrong_name_is_flagged(world):
+    src, lib = world
+    late = autorun(src)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx, keep_names=set(late))   # as 0.1.0 would: by name
+    ingest.run(plan, replace={g.label for g in plan.replacements()})
+    plan2 = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert any(n.startswith("⚠ 3 lights now filed by their pointing are already in") for n in plan2.notes)
+
+
+def test_review_n10_lights_without_exptime_say_so(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    synth.library(lib)
+    p = synth.frame(os.path.join(src, "a.fit"), "light", T0, "HD 219134 b", *HD)
+    with fits.open(p, mode="update") as h:
+        del h[0].header["EXPTIME"]
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert [c[0] for c in group(plan, "HD 219134 b").dark_checks] == ["darks not checked"]
+
+
+def test_review_ra_wrap_and_pole_are_one_place(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    os.makedirs(lib)
+    for i, ra in enumerate((359.95, 0.05, 359.9, 0.1, 359.97)):
+        synth.frame(os.path.join(src, f"w{i}.fit"), "light", T0 + timedelta(minutes=i), "Wrap", ra, 10.0, seed=i)
+    for i, ra in enumerate((0, 90, 180, 270)):
+        synth.frame(os.path.join(src, f"p{i}.fit"), "light", T0 + timedelta(minutes=i), "Polaris", ra, 89.9,
+                    seed=20 + i)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert plan.fixes == []
+
+
+def test_review_grown_copy_without_sizes_is_kept(world):
+    """Fail-safe: a fixed copy is bigger than its original; without the proven sizes the original is kept."""
+    src, lib = world
+    p = os.path.join(src, "Autorun", "Light", "HD 219134 b", "Light_HD 219134 b_0.75s_0000.fit")
+    grown = str(world[1]) + "/grown.fit"
+    open(grown, "wb").write(open(p, "rb").read() + b" " * 2880)
+    n, kept = ingest.delete_originals([p], {p: [grown]})
+    assert n == 0 and kept and os.path.exists(p)

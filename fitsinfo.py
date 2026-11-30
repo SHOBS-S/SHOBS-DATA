@@ -16,6 +16,10 @@ class BadFits(Exception):
     pass
 
 
+class CutShort(BadFits):
+    """The header has no END card: the file stops before its header does (cut short or damaged)."""
+
+
 def _value(raw: str):
     raw = raw.strip()
     if not raw:
@@ -65,7 +69,7 @@ def parse_header_bytes(data: bytes) -> tuple[dict, int]:
                 cards[key] = _value(card[10:])
             elif key == "HISTORY":
                 cards["HISTORY"] = (cards.get("HISTORY") or "") + card[8:].strip() + "\n"
-    raise BadFits("no END card in the header (the file is cut short or damaged)")
+    raise CutShort("no END card in the header (the file is cut short or damaged)")
 
 
 def read_header(path: str) -> dict:
@@ -234,23 +238,51 @@ def ra_dec(h: dict) -> tuple[float | None, float | None]:
     return None, None
 
 
+CAL_WORDS = ("imagecalibration", "dark subtract", "dark-subtract", "darksubtract", "flat field", "flat-field",
+             "flatfield", "flat correct", "flat-correct", "flat divid", "bias subtract", "bias-subtract",
+             "master dark", "master flat", "master bias", "calibrated with", "calibrated using", "calibrated by",
+             "ccdproc")
+NOT_CAL = ("uncalibrat", "not calibrat", "non-calibrat", "astrometr", "photometric calibration", "wcs", "plate solv",
+           "zero point", "zeropoint")
+
+
 def precalibrated(h: dict) -> str:
-    """Why a frame looks already calibrated (dark/flat applied or a master), or "" for a raw frame."""
+    """Why a frame looks already calibrated (dark/flat applied or a master), or "" for a raw frame. HISTORY counts
+    only for a calibration program's own words (ImageCalibration, "dark subtracted", "flat fielded", "master
+    dark"…), never "uncalibrated" or an astrometric / photometric calibration of a raw frame."""
     if str(h.get("CALSTAT") or "").strip():
         return f"CALSTAT '{str(h.get('CALSTAT')).strip()}' in the header"
     t = str(h.get("IMAGETYP") or h.get("FRAMETYP") or "").lower()
-    if "master" in t or "calibrated" in t:
+    if "master" in t or ("calibrated" in t and "uncalibrated" not in t):
         return f"IMAGETYP '{h.get('IMAGETYP') or h.get('FRAMETYP')}'"
-    hist = str(h.get("HISTORY") or "").lower()
-    if "calibrat" in hist or "master dark" in hist or "master flat" in hist:
-        return "a calibration HISTORY line in the header"
+    for line in str(h.get("HISTORY") or "").lower().splitlines():
+        if any(w in line for w in NOT_CAL):
+            continue
+        if any(w in line for w in CAL_WORDS):
+            return "a calibration HISTORY line in the header"
     return ""
+
+
+def header_cards(data: bytes) -> list[str]:
+    """The header's cards in order, up to END (END and blank cards left out)."""
+    _h, hlen = parse_header_bytes(data)
+    out = []
+    for i in range(0, hlen, 80):
+        c = data[i:i + 80].decode("ascii", "replace")
+        if c[:8].strip().upper() == "END":
+            break
+        if c.strip():
+            out.append(c)
+    return out
 
 
 # ---- rewriting a header card (the library copy only; never the original) ---------------------------------------
 def _card(key: str, value: str, comment: str = "") -> bytes:
     """One 80-character card holding a string value."""
-    v = value.replace("'", "''")[:66]
+    v = value.encode("ascii", "replace").decode("ascii")[:66]
+    while len(v.replace("'", "''")) > 66:             # cut whole characters until the doubled quotes fit the card
+        v = v[:-1]
+    v = v.replace("'", "''")
     sval = "'" + v.ljust(8) + "'"
     text = f"{key.upper():<8}= {sval:<20}"
     if comment and len(text) + 3 < 80:
@@ -280,6 +312,10 @@ def set_object(data: bytes, new: str, old: str) -> bytes:
     add = []
     if obj_at is not None:
         hdr[obj_at:obj_at + 80] = new_card
+        j = obj_at + 80                               # a long OBJECT's CONTINUE cards belong to the old name
+        while j < end_at and hdr[j:j + 8].decode("ascii", "replace").strip().upper() == "CONTINUE":
+            hdr[j:j + 80] = b" " * 80
+            j += 80
     else:
         add.append(new_card)
     if not has_orig:
