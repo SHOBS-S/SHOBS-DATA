@@ -140,7 +140,7 @@ def exposure_folder_name(seconds: float) -> str:
 
 
 def _exp_of_folder(name: str) -> float | None:
-    m = re.match(r"^\s*(\d+(?:\.\d+)?)\s*(s|sec|secs|seconds?)?\s*$", name, re.I)
+    m = re.match(r"^\s*(\d+(?:\.\d*)?|\.\d+)\s*(s|sec|secs|seconds?)?\s*$", name, re.I)   # ".75 Sec" too
     return float(m[1]) if m else None
 
 

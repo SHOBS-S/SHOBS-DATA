@@ -310,3 +310,17 @@ def test_precalibrated_frames_go_to_unsorted(world):
     res = ingest.run(plan, replace={x.label for x in plan.replacements()})
     assert not res.failed
     assert os.path.exists(os.path.join(g.folder, "cal_0001.fit"))
+
+
+def test_dot_75_sec_folder_is_the_0_75_s_darks(tmp_path):
+    """John's W:\\Darks\\.75 Sec: read as 0.75 s (new 0.75 s darks go there, not to a second '0.75 Sec')."""
+    assert ingest._exp_of_folder(".75 Sec") == 0.75 and ingest._exp_of_folder("0.75 sec") == 0.75
+    assert ingest._exp_of_folder("120 Sec") == 120 and ingest._exp_of_folder("5. s") == 5
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    synth.library(lib)
+    synth.frame(os.path.join(lib, "Darks", ".75 Sec", "Dark_old.fit"), "dark", T0, exptime=0.75)
+    synth.frame(os.path.join(src, "a.fit"), "light", T0, "HD 219134 b", *HD, exptime=0.75)
+    synth.frame(os.path.join(src, "d.fit"), "dark", T0, exptime=0.75)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    dk = next(g for g in plan.groups if g.kind == "darks")
+    assert dk.folder == os.path.join(lib, "Darks", ".75 Sec")
