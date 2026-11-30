@@ -92,11 +92,13 @@ class Probe:
     so typing a path key by key never buries the one that matters."""
 
     KEEP_S = 4.0
+    FORGET_S = 600.0
 
     def __init__(self, sync: bool = False):
         self.sync = sync                      # tests: answer at once on the asking thread
         self.asked: dict = {}                 # key → (when asked, function)
         self.answers: dict = {}
+        self.stamp: dict = {}                 # key → when it was answered
         self._logged: set = set()
         self.lock = threading.Lock()
         self.wake = threading.Event()
@@ -114,11 +116,16 @@ class Probe:
             self.wake.set()
         return ans
 
-    def is_dir(self, path: str):
-        """True / False, or None while not yet known."""
+    def is_dir(self, path: str, since: float = 0.0):
+        """True / False, or None while not yet known (or, with since, known only from before that time)."""
         if not path:
             return False
-        return self.value(("dir", path), lambda: os.path.isdir(path))
+        ans = self.value(("dir", path), lambda: os.path.isdir(path))
+        if since:
+            with self.lock:
+                if self.stamp.get(("dir", path), 0.0) < since:
+                    return None
+        return ans
 
     def room(self, path: str):
         def free():                           # -1: cannot be reached (None means: not known yet)
@@ -154,8 +161,10 @@ class Probe:
                 self._logged.add(key)
                 settings.log(f"probe {key!r}: {exc!r}")
             ans = {"dir": False, "problem": "", "free": -1}.get(key[0])
+        import time
         with self.lock:
             self.answers[key] = ans
+            self.stamp[key] = time.time()
 
     def _loop(self):
         import time
@@ -163,8 +172,10 @@ class Probe:
             now = time.time()
             with self.lock:
                 for k in [k for k, (t, _f) in self.asked.items() if now - t > self.KEEP_S]:
-                    del self.asked[k]
-                    self.answers.pop(k, None)     # an old answer is not kept: the next ask gets a fresh one
+                    del self.asked[k]             # not looked at again until asked again (its answer is kept)
+                for k in [k for k, t in self.stamp.items() if now - t > self.FORGET_S]:
+                    self.answers.pop(k, None)     # a long-unused answer is forgotten
+                    self.stamp.pop(k, None)
                 todo = sorted(self.asked.items(), key=lambda kv: -kv[1][0])
             for key, (_t, fn) in todo:
                 if self.wake.is_set():            # a new question came in: start again, newest first
@@ -378,6 +389,8 @@ class SettingsPage:
     def __init__(self, app: "App", parent):
         self.app = app
         self._hint_job = None
+        self._opened = 0.0
+        self._lines_for = None
         f = self.frame = ttk.Frame(parent, style="Card.TFrame")
         self.intro = tk.StringVar()
         ttk.Label(f, textvariable=self.intro, style="Card.TLabel", wraplength=px(f, 760), justify=tk.LEFT).pack(
@@ -416,6 +429,8 @@ class SettingsPage:
         return not self.app.prefs.get("library")
 
     def refresh(self):
+        import time
+        self._opened = time.time() - 30.0          # answers from the last half minute are fresh enough
         if self.first_run:
             self.intro.set("Welcome. Pick the folder SHOBS-DATA copies every night's frames into: your library. It can "
                            "be any drive or folder; SHOBS-DATA never assumes one.")
@@ -452,11 +467,14 @@ class SettingsPage:
 
     def update_hint(self):
         p = self.library.get().strip()
-        there = self.app.probe.is_dir(p) if p else False
-        subs = [self.app.probe.is_dir(os.path.join(p, w)) for w in ingest.WORK_DIRS] if there else []
-        if there is None or None in subs:          # answers on their way: look again shortly (never a wrong line)
-            self.hint.set("")
-            self.where.set("")
+        since = self._opened
+        there = self.app.probe.is_dir(p, since) if p else False
+        subs = [self.app.probe.is_dir(os.path.join(p, w), since) for w in ingest.WORK_DIRS] if there else []
+        if there is None or None in subs:          # fresh answers on their way: look again shortly
+            if self._lines_for != p:               # lines made for another path: never leave them under this one
+                self.hint.set("")
+                self.where.set("")
+                self._lines_for = None
             if self._hint_job is None:
                 self._hint_job = self.frame.after(250, self._hint_again)
             return
@@ -475,6 +493,7 @@ class SettingsPage:
         else:
             self.hint.set("")
             self.where.set("")
+        self._lines_for = p
         self.app.refresh_gates()
 
     def _hint_again(self):
@@ -873,6 +892,9 @@ class IngestPage:
             if where == ingest.RECYCLE_BIN:
                 lines.append(f"{a}: replaced {b}. The old set is in the Recycle Bin (unless Windows asked to delete it "
                              "for good and you said Yes).")
+            elif ingest.RECYCLE_BIN in where:
+                lines.append(f"{a}: replaced {b} (now in {where}; what went to the Recycle Bin is there unless Windows "
+                             "asked to delete it for good and you said Yes).")
             else:
                 lines.append(f"{a}: replaced {b}" + (f" (now in {where})." if where else "."))
         for a, b in res.replace_problems:

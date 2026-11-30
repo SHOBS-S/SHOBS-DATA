@@ -1106,7 +1106,7 @@ def _write_logs(plan: Plan, res: Result) -> None:
     entry = {"when": stamp, "source": plan.source, "library": plan.library, "files": plan.unique_files,
              "copies": plan.files, "copied": res.copied, "already": res.already, "verified": res.files_ok,
              "failed": res.files_failed, "cancelled": res.cancelled,
-             "replaced": [f"{a}: {b}" + (f" (to {c})" if c else "") for a, b, c in res.replaced]
+             "replaced": [f"{a}: {b}" + (f" (to {c}{' unless Windows asked to delete it for good and you said Yes' if RECYCLE_BIN in c else ''})" if c else "") for a, b, c in res.replaced]
              + [f"✖ {a}: {b}" for a, b in res.replace_problems], "seconds": round(res.seconds, 1),
              "groups": [{"label": g.label, "night": night_name(g.night, plan.style) if g.night else "",
                          "work": g.work, "folder": g.folder, "files": g.files, "verified": g.verified,

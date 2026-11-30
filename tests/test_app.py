@@ -178,19 +178,19 @@ def test_settings_hint_with_the_real_probe(tmp_path, monkeypatch):
         a.destroy()
 
 
-def test_probe_forgets_expired_answers(tmp_path):
-    """Check 4, S1: an answer not asked for a while is dropped, so a folder made since is seen."""
+def test_probe_fresh_answers_since(tmp_path):
+    """Check 4 S1 / check 5 S1: an answer from before a moment is not taken as fresh, so a folder made since is seen;
+    the gates keep their answers (no blinking)."""
     import time
     import data_app
     pr = data_app.Probe()
-    pr.KEEP_S = 0.3
     p = str(tmp_path / "Exoplanet")
     pr.now(p)
     assert pr.is_dir(p) is False
     os.makedirs(p)
-    time.sleep(1.6)                                    # expired and dropped by the loop
-    assert pr.is_dir(p) is None                        # asked afresh
+    since = time.time()
+    assert pr.is_dir(p, since) is None                 # the old answer is from before: asked afresh
     t0 = time.time()
-    while pr.is_dir(p) is None and time.time() - t0 < 5:
+    while pr.is_dir(p, since) is None and time.time() - t0 < 5:
         time.sleep(0.05)
-    assert pr.is_dir(p) is True
+    assert pr.is_dir(p, since) is True
