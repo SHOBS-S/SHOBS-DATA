@@ -418,6 +418,22 @@ class SettingsPage:
         ttk.Label(box, text="A night runs noon to noon in local time, so frames from 04:00 on 30 Nov file under 29 Nov. "
                             "A night folder already there is used whatever its style.",
                   style="Hint.TLabel", wraplength=px(f, 720), justify=tk.LEFT).pack(anchor="w", pady=(px(f, 6), 0))
+        fbox = ttk.LabelFrame(f, text="Flats", style="Group.TLabelframe", padding=px(f, 12))
+        fbox.pack(anchor="w", fill=tk.X, pady=(0, px(f, 12)))
+        frow = ttk.Frame(fbox, style="Card.TFrame")
+        frow.pack(anchor="w")
+        ttk.Label(frow, text="Flats go with lights within", style="Card.TLabel").pack(side=tk.LEFT)
+        self.flat_focus = tk.StringVar(value=str(app.prefs.get("flat_focus_steps", settings.FLAT_FOCUS_DEFAULT)))
+        fe = ttk.Entry(frow, textvariable=self.flat_focus, width=8, justify=tk.RIGHT)
+        fe.pack(side=tk.LEFT, padx=px(f, 6))
+        fe.bind("<KeyRelease>", lambda _e: self.app.refresh_gates())
+        ttk.Label(frow, text="focuser steps (FOCUSPOS) of their focus, as well as at their camera angle.",
+                  style="Card.TLabel").pack(side=tk.LEFT)
+        ttk.Label(fbox, text="Dust shows up as donuts whose size depends on how far the dusty surface sits in front of "
+                             "the sensor, and only a little on focus. A good window is about a tenth of that distance, "
+                             "in focuser steps: for a camera window 10 mm above the sensor and 260 steps per mm, "
+                             "about 250. Chapter 7 of the manual has the details.",
+                  style="Hint.TLabel", wraplength=px(f, 720), justify=tk.LEFT).pack(anchor="w", pady=(px(f, 6), 0))
         self.where = tk.StringVar()
         ttk.Label(f, textvariable=self.where, style="Card.TLabel", wraplength=px(f, 760), justify=tk.LEFT).pack(
             anchor="w", pady=(0, px(f, 16)))
@@ -462,10 +478,19 @@ class SettingsPage:
             return "Looking for that folder…"
         if not there:
             return "That folder does not exist. Pick one that does (or make it first)."
+        n = self.flat_focus_value()
+        if n is None:
+            return "The flat focus window must be a whole number of steps, 1 or more."
         if (p == (self.app.prefs.get("library") or "") and self.night_style.get() == self.app.prefs.get("night_style")
-                and not self.first_run):
+                and n == self.app.prefs.get("flat_focus_steps") and not self.first_run):
             return "Nothing has changed."
         return ""
+
+    def flat_focus_value(self):
+        t = self.flat_focus.get().strip().replace(",", "")
+        if not t.isdigit() or not 1 <= int(t) <= 1_000_000:
+            return None
+        return int(t)
 
     def update_hint(self):
         p = self.library.get().strip()
@@ -508,16 +533,19 @@ class SettingsPage:
             return
         first = self.first_run
         changed = (os.path.normpath(self.library.get().strip()) != (self.app.prefs.get("library") or "")
-                   or self.night_style.get() != self.app.prefs.get("night_style"))
+                   or self.night_style.get() != self.app.prefs.get("night_style")
+                   or self.flat_focus_value() != self.app.prefs.get("flat_focus_steps"))
         self.app.prefs["library"] = os.path.normpath(self.library.get().strip())
         self.app.prefs["night_style"] = self.night_style.get()
+        self.app.prefs["flat_focus_steps"] = self.flat_focus_value()
         if settings.save(self.app.prefs):
             self.app.set_status(f"Library: {self.app.prefs['library']}")
         else:
             self.app.set_status(f"✖ The settings could not be saved in {settings.settings_path()}.")
-        settings.log(f"library {self.app.prefs['library']}, night style {self.app.prefs['night_style']}")
+        settings.log(f"library {self.app.prefs['library']}, night style {self.app.prefs['night_style']}, "
+                     f"flat focus window {self.app.prefs['flat_focus_steps']} steps")
         if changed:
-            self.app.ingest_page.reset("Library or night names changed: scan the source again.")
+            self.app.ingest_page.reset("Settings changed: scan the source again.")
         self.app.refresh_steps()
         if first:
             self.app.show_page(0)
@@ -782,10 +810,11 @@ class IngestPage:
         self.notes.set("")
         self.fill()
         lib, style_ = self.app.prefs["library"], self.app.prefs.get("night_style", "start")
+        focus_tol = settings.flat_focus_steps(self.app.prefs.get("flat_focus_steps"))
         ask_vsx = getattr(self.app, "ask_vsx", None)
         keep = set(self.keep_names)
         self.app.jobs.run(lambda step, cancel: ingest.scan(src, lib, style_, step, ask_vsx=ask_vsx, cancel=cancel,
-                                                           keep_names=keep),
+                                                           keep_names=keep, flat_focus=focus_tol),
                           self.scanned_done, f"Scanning {src}")
 
     def scanned_done(self, plan, exc):

@@ -158,11 +158,11 @@ def s3m2_fix():
     t = datetime(2026, 11, 30, 1, 0)
     for i in range(2):
         synth.frame(os.path.join(src3, "L", f"hd{i}.fit"), "light", t + timedelta(minutes=i), "HD 219134 b",
-                    348.47, 57.23, exptime=0.75, extra={"FOCUSPOS": 3125}, seed=i)
+                    348.47, 57.23, exptime=0.75, extra={"FOCUSPOS": 3600}, seed=i)
         synth.frame(os.path.join(src3, "L", f"toi{i}.fit"), "light", t - timedelta(hours=2, minutes=-i), "TOI-2046 b",
                     21.07, 74.12, exptime=60, extra={"FOCUSPOS": 3000}, seed=10 + i)
         synth.frame(os.path.join(src3, "F", f"fd{i}.fit"), "flat", t + timedelta(hours=4, seconds=i), exptime=0.001,
-                    extra={"FOCUSPOS": 3130}, seed=20 + i)
+                    extra={"FOCUSPOS": 3605}, seed=20 + i)
         synth.frame(os.path.join(src3, "F", f"ff{i}.fit"), "flat", t + timedelta(hours=4, seconds=9 + i),
                     exptime=0.001, extra={"FOCUSPOS": 2995}, seed=30 + i)
     synth.frame(os.path.join(src3, "P", "cal.fit"), "light", t, "HD 219134 b", 348.47, 57.23, exptime=0.75,
@@ -174,7 +174,8 @@ def s3m2_fix():
     plan3 = ingest.scan(src3, lib3, ask_vsx=lambda _n: None)
     hd3 = next(g for g in plan3.groups if g.label == "HD 219134 b")
     toi3 = next(g for g in plan3.groups if g.label == "TOI-2046 b")
-    check("flats go with the lights at their focus (defocused with HD 219134 b, in focus with TOI-2046 b)",
+    check("flats go with the lights at their focus (600 steps apart: defocused with HD 219134 b, in focus with "
+          "TOI-2046 b; the window is 250 steps)",
           sorted(os.path.basename(f.path) for f in hd3.flats) == ["fd0.fit", "fd1.fit"]
           and sorted(os.path.basename(f.path) for f in toi3.flats) == ["ff0.fit", "ff1.fit"])
     check("pre-calibrated frames go to Unsorted, apart from the raw lights",

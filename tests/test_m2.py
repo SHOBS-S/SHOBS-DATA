@@ -176,11 +176,11 @@ def test_flats_split_by_focus(tmp_path):
                     exptime=0.001, extra={"FOCUSPOS": 3130}, seed=20 + i)
         synth.frame(os.path.join(src, "F", f"flat_foc_{i}.fit"), "flat", T0 + timedelta(hours=4, seconds=10 + i),
                     exptime=0.001, extra={"FOCUSPOS": 2995}, seed=30 + i)
-    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx, flat_focus=100)
     hd, toi = group(plan, "HD 219134 b"), group(plan, "TOI-2046 b")
     assert sorted(os.path.basename(f.path) for f in hd.flats) == ["flat_def_0.fit", "flat_def_1.fit"]
     assert sorted(os.path.basename(f.path) for f in toi.flats) == ["flat_foc_0.fit", "flat_foc_1.fit"]
-    assert any("focus 3,130" in n and "focus 2,995" in n for n in plan.notes)
+    assert any("focus 3,130" in n and "focus 2,995" in n and "within 100 steps" in n for n in plan.notes)
 
 
 def test_flats_at_another_focus_are_flagged(tmp_path):
@@ -190,7 +190,7 @@ def test_flats_at_another_focus_are_flagged(tmp_path):
                 extra={"FOCUSPOS": 3125})
     synth.frame(os.path.join(src, "F", "flat.fit"), "flat", T0 + timedelta(hours=4), exptime=0.001,
                 extra={"FOCUSPOS": 2900})
-    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx, flat_focus=100)
     hd = group(plan, "HD 219134 b")
     assert len(hd.flats) == 1 and "another focus" in hd.note and hd.note.startswith("⚠")
 
@@ -204,7 +204,7 @@ def test_dawn_flats_at_another_focus_are_held_back_and_said(tmp_path):
                 rotator=211, extra={"FOCUSPOS": 6303})
     synth.frame(os.path.join(src, "L", "mp.fit"), "light", datetime(2026, 11, 16, 9, 38), "MP UMa", 166.0, 60.0,
                 exptime=120, rotator=30, extra={"FOCUSPOS": 6181})
-    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx, flat_focus=100)
     mp = group(plan, "MP UMa")
     loose = next(g for g in plan.groups if g.kind == "flats")
     assert not mp.flats
@@ -214,7 +214,7 @@ def test_dawn_flats_at_another_focus_are_held_back_and_said(tmp_path):
     # within ±100 steps the same dawn flats join as in M1
     synth.frame(os.path.join(src, "F", "flat.fit"), "flat", datetime(2026, 11, 15, 12, 40), exptime=0.0167,
                 rotator=211, extra={"FOCUSPOS": 6250})
-    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx, flat_focus=100)
     assert len(group(plan, "MP UMa").flats) == 1
 
 
@@ -684,7 +684,7 @@ def test_check2_n2_dawn_flats_in_small_focus_steps_each_find_their_lights(tmp_pa
     for i, foc in enumerate((10000, 10090, 10180, 10270)):
         synth.frame(os.path.join(src, "F", f"f{i}.fit"), "flat", day + timedelta(seconds=i), exptime=0.01,
                     extra={"FOCUSPOS": foc}, seed=70 + i)
-    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx, flat_focus=100)
     assert sorted(os.path.basename(f.path) for f in group(plan, "TOI-2046 b").flats) == ["f0.fit", "f1.fit"]
     loose = next(g for g in plan.groups if g.kind == "flats")
     assert sorted(os.path.basename(f.path) for f in loose.frames) == ["f2.fit", "f3.fit"]
@@ -1071,3 +1071,27 @@ def test_check6_old_copies_check_reports_progress_and_cancels(world):
     plan = ingest.scan(src, lib, ask_vsx=no_vsx, step=stop_on_it, cancel=cancel)
     assert "Scan called off." in plan.notes and plan.fixes == []
     assert any(t == "Looking for earlier copies under the old name: 10 of 25" for t in said)
+
+
+
+# ---- the flat focus window as a setting (John, 30 Nov 2026: option 1, default 250 steps) -------------------------------
+def test_default_window_takes_the_real_mp_uma_dawn_flats(tmp_path):
+    """122 steps (≈ 0.47 mm, a ≈ 5 % change in the dust donuts) is well inside the default window."""
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    synth.library(lib)
+    synth.frame(os.path.join(src, "F", "flat.fit"), "flat", datetime(2026, 11, 15, 12, 40), exptime=0.0167,
+                rotator=211, extra={"FOCUSPOS": 6303})
+    synth.frame(os.path.join(src, "L", "mp.fit"), "light", datetime(2026, 11, 16, 9, 38), "MP UMa", 166.0, 60.0,
+                exptime=120, rotator=30, extra={"FOCUSPOS": 6181})
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert plan.flat_focus == 250
+    assert len(group(plan, "MP UMa").flats) == 1
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx, flat_focus=100)
+    assert len(group(plan, "MP UMa").flats) == 0
+
+
+def test_flat_focus_setting_is_checked_on_load(tmp_path, monkeypatch):
+    import settings
+    assert settings.flat_focus_steps("300") == 300 and settings.flat_focus_steps(None) == 250
+    assert settings.flat_focus_steps(0) == 250 and settings.flat_focus_steps("x") == 250
+    assert settings.flat_focus_steps(-5) == 250 and settings.load()["flat_focus_steps"] >= 1

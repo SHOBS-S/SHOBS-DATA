@@ -48,7 +48,8 @@ MATCH_DEG = 0.3                                       # same target: pointing wi
 SPLIT_DEG = 1.0                                       # this far from the name's median pointing: not that target
 FIX_MATCH_DEG = MATCH_DEG                             # and this close to another target: that target (the same
                                                       # radius that finds a library folder, so the two never disagree)
-FLAT_FOCUS_STEPS = 100                                # flats go with lights within this many focuser steps
+FLAT_FOCUS_STEPS = 250                                # flats go with lights within this many focuser steps (the
+                                                      # default; a setting: Settings › Flats, plan.flat_focus)
 DARK_TEMP_NOTE = 2.0                                  # darks this many °C off the lights': a plain note
 CHUNK = 8 * 1024 * 1024
 STAGING = "_staging_SHOBS-DATA"
@@ -355,6 +356,7 @@ class Plan:
     targets: list = field(default_factory=list)
     total_bytes: int = 0
     fixes: list = field(default_factory=list)            # M2: NameFix, the lights filed by pointing
+    flat_focus: float = FLAT_FOCUS_STEPS                 # M2: flats go with lights within this many focuser steps
     cut_short: list = field(default_factory=list)        # M2: (path, why) cut short on the source: stay there
 
     @property
@@ -458,11 +460,12 @@ def list_fits(source: str, library: str = "") -> tuple[list[str], list[tuple[str
 
 
 def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=None, cancel=None,
-         keep_names: set | None = None) -> Plan:
+         keep_names: set | None = None, flat_focus: float | None = None) -> Plan:
     """Read every frame's header in source and sort them into groups with their destinations. keep_names: source
     paths of lights the user wants filed by their OBJECT name even where the pointing says otherwise."""
     step = step or (lambda _t: None)
-    plan = Plan(source=source, library=library, style=style)
+    plan = Plan(source=source, library=library, style=style,
+                flat_focus=float(flat_focus) if flat_focus else FLAT_FOCUS_STEPS)
     why = source_problem(source, library)
     if why:
         plan.notes.append("✖ " + why)
@@ -964,13 +967,13 @@ def _old_copies_note(plan: Plan, step=None, cancel=None) -> None:
                           f"by hand so {name}'s reduction does not use the wrong frames.")
 
 
-def _focus_ok(a, b) -> bool:
-    return a.focus is None or b.focus is None or abs(a.focus - b.focus) <= FLAT_FOCUS_STEPS
+def _focus_ok(a, b, tol: float = FLAT_FOCUS_STEPS) -> bool:
+    return a.focus is None or b.focus is None or abs(a.focus - b.focus) <= tol
 
 
-def _suits(flat, light) -> bool:
+def _suits(flat, light, tol: float = FLAT_FOCUS_STEPS) -> bool:
     return (flat.rotator is None or light.rotator is None or _angle_close(light.rotator, flat.rotator)) \
-        and _focus_ok(flat, light)
+        and _focus_ok(flat, light, tol)
 
 
 def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: set | None = None) -> None:
@@ -1031,7 +1034,7 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
             else:
                 off_angle.update(id(g) for g in cands)    # no target that night at the flats' angle
         if f.focus is not None and cands:               # M2: and at the lights' focus (a defocused campaign's own)
-            same = [g for g in cands if any(_suits(f, x) for x in g.frames)]
+            same = [g for g in cands if any(_suits(f, x, plan.flat_focus) for x in g.frames)]
             if same:
                 cands = same
             elif not any(id(g) in off_angle for g in cands):
@@ -1045,7 +1048,7 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
         if id(g) in off_angle:
             g.note = "⚠ Its flats are at another camera angle than its lights."
         elif id(g) in off_focus:
-            g.note = f"⚠ Its flats are at another focus than its lights (more than {FLAT_FOCUS_STEPS} steps)."
+            g.note = f"⚠ Its flats are at another focus than its lights (more than {plan.flat_focus:g} steps)."
     # flats from a night with no lights (shot at dawn after a session, or in daylight before the next): with the
     # targets at the same camera angle the night before, else the night after, in this source
     # each such flat on its own, as same-night flats are (an in-focus and a defocused set the next afternoon both
@@ -1062,7 +1065,7 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
                 near = [g for g in by_night.get(other, []) if any(
                     f.rotator is None or x.rotator is None or _angle_close(x.rotator, f.rotator) for x in g.frames)]
                 near_all.extend(near)
-                cands = [g for g in near if any(_suits(f, x) for x in g.frames)]
+                cands = [g for g in near if any(_suits(f, x, plan.flat_focus) for x in g.frames)]
                 if cands:
                     for g in cands:
                         g.flats.append(f)
@@ -1076,7 +1079,7 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
         if rest:
             loose[night] = rest
             left[night] = [(part, list({id(g): g for f in part for g in near_of[id(f)]}.values()))
-                           for part in _focus_sets(rest)]
+                           for part in _focus_sets(rest, plan.flat_focus)]
         else:
             del loose[night]
     targets = sorted(rows.values(), key=lambda g: (g.night or date.min, g.label.lower()))
@@ -1099,10 +1102,10 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
                 lf = [x.focus for x in g.frames if x.focus is not None]
                 at = f" (its lights are at {round(_median(lf)):,})" if lf else ""
                 said.append(f"{nof(len(part), 'flat')} at focus {mid:,} {'is' if len(part) == 1 else 'are'} more "
-                            f"than {FLAT_FOCUS_STEPS} steps from {g.label}{at}")
+                            f"than {plan.flat_focus:g} steps from {g.label}{at}")
                 g.checks.append(("flats at another focus",
                                  f"The flats of {night_name(night, plan.style)} at focus {mid:,} are more than "
-                                 f"{FLAT_FOCUS_STEPS} steps from these lights, so they were not used (kept in "
+                                 f"{plan.flat_focus:g} steps from these lights, so they were not used (kept in "
                                  "Unsorted)."))
         if said:
             note = "No lights that night, and " + "; ".join(dict.fromkeys(said)) + ". Kept in Unsorted."
@@ -1146,13 +1149,13 @@ def _median(vals):
     return v[len(v) // 2]
 
 
-def _focus_sets(flats: list) -> list[list]:
-    """Flats split where their focus jumps by more than FLAT_FOCUS_STEPS (flats with no FOCUSPOS: a set of their
+def _focus_sets(flats: list, tol: float = FLAT_FOCUS_STEPS) -> list[list]:
+    """Flats split where their focus jumps by more than tol steps (flats with no FOCUSPOS: a set of their
     own)."""
     known = sorted((f for f in flats if f.focus is not None), key=lambda f: f.focus)
     sets: list[list] = []
     for f in known:
-        if sets and f.focus - sets[-1][-1].focus <= FLAT_FOCUS_STEPS:
+        if sets and f.focus - sets[-1][-1].focus <= tol:
             sets[-1].append(f)
         else:
             sets.append([f])
@@ -1169,12 +1172,12 @@ def _focus_note(plan: Plan, targets: list) -> None:
             if f.focus is not None:
                 by_night.setdefault(f.night, {})[id(f)] = f
     for night, d in sorted(by_night.items(), key=lambda x: x[0] or date.min):
-        sets = _focus_sets(list(d.values()))
+        sets = _focus_sets(list(d.values()), plan.flat_focus)
         if len(sets) < 2:
             continue
         words = " and ".join(f"{nof(len(x), 'flat')} at focus {round(_median([f.focus for f in x])):,}" for x in sets)
         plan.notes.append(f"Flats of {night_name(night, plan.style) if night else 'an undated night'}: {words}; "
-                          f"each set went with the lights within {FLAT_FOCUS_STEPS} steps of its focus.")
+                          f"each set went with the lights within {plan.flat_focus:g} steps of its focus.")
 
 
 def _first_frame(folder: str) -> Frame | None:

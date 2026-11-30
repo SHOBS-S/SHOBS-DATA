@@ -26,6 +26,7 @@ only to tell you off afterwards.
 | Copy and verify | *Pick the source first…* · *There is nothing to copy from this source.* · *The scan was called off: press Scan to read the source again.* · *Not enough room in the library: it needs … and … is free.* · *The library … cannot be reached.* · *Looking at the library…* · *Done. Scan again to copy more.* |
 | Open the library | *Choose your library first (Settings).* · *Looking for the library…* · *The library folder is not there (Settings).* |
 | Cancel | *Nothing is running.* |
+| Save (Settings) | *The flat focus window must be a whole number of steps, 1 or more.* |
 | Name fixes… | *No name fixes in this scan: every light points where its OBJECT name says.* · *Done. Scan again to see the next source's name fixes.* · *Wait for the running job to finish.* |
 | Use this library / Save | *Pick the library folder first.* · *That folder does not exist…* · *Nothing has changed.* |
 | Open this folder (Ingest log) | *Select an ingest above.* · *Looking for its folders…* · *Select an ingest above. (None of its folders is there any more.)* |
@@ -63,10 +64,10 @@ only to tell you off afterwards.
 | ⚠ *Done: N files copied and verified (…); M files cut short on the source could not be copied (see below).* | Everything else is in the library and proven; the cut-short ones never could be. |
 | ⚠ *Nothing to calibrate the 180 s lights right: …* | No darks at that gain and offset, or none to scale and no bias. Shoot or ingest a matching set before reducing the night. |
 | *The 120 s lights are at -5 °C; the library 120 s darks are at -10 °C.* | Information: the darks are a few degrees off. |
-| ⚠ *Its flats are at another focus than its lights (more than 100 steps).* | The night's only flats at that angle were shot at another focus: check before using them. |
-| *Flats of 29Nov26: … at focus 3,000 and … at focus 3,125; each set went with the lights within 100 steps of its focus.* | One night's flats were split by focus. |
-| *No lights that night, and N flats at focus … are more than 100 steps from … (its lights are at …). Kept in Unsorted.* | Dawn flats kept in Unsorted, not given to the wrong target. |
-| *The flats of … at focus … are more than 100 steps from these lights, so they were not used (kept in Unsorted).* | The same, on the target's row. |
+| ⚠ *Its flats are at another focus than its lights (more than 250 steps).* | The night's only flats at that angle were shot at another focus: check before using them. |
+| *Flats of 29Nov26: … at focus 3,000 and … at focus 3,600; each set went with the lights within 250 steps of its focus.* | One night's flats were split by focus. |
+| *No lights that night, and N flats at focus … are more than 250 steps from … (its lights are at …). Kept in Unsorted.* | Dawn flats kept in Unsorted, not given to the wrong target. |
+| *The flats of … at focus … are more than 250 steps from these lights, so they were not used (kept in Unsorted).* | The same, on the target's row. |
 | *Its lights have no exposure time in the header (EXPTIME), so the darks could not be checked.* | Information: check the darks yourself. |
 | *No flats for this night in this source.* | Information: bring the night's flats in with another source, or reduce without. |
 | *Already calibrated (…), so not filed as raw frames: kept in Unsorted.* | Pre-calibrated frames (chapter 4). |

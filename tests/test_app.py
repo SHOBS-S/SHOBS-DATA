@@ -305,3 +305,22 @@ def test_m2_untick_when_the_source_is_gone_changes_nothing_and_says_so(app, tmp_
     dlg.ok()
     assert app.jobs.wait(30)
     assert not ip.plan.fixes[0].on and set(late) <= ip.keep_names
+
+
+
+def test_settings_flat_focus_window_saved_and_used(app, tmp_path):
+    lib = str(tmp_path / "W")
+    os.makedirs(lib)
+    app.prefs["library"] = lib
+    settings.save(app.prefs)
+    app.probe.now(lib)
+    sp = app.settings_page
+    sp.library.set(lib)
+    sp.flat_focus.set("abc")
+    app.update()
+    assert "whole number" in sp.save_why()
+    sp.flat_focus.set("400")
+    app.probe.now(lib)
+    app.update()
+    sp.save()
+    assert app.prefs["flat_focus_steps"] == 400 and settings.load()["flat_focus_steps"] == 400

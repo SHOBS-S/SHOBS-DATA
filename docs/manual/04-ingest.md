@@ -82,8 +82,9 @@ you move a target that was found in your library to another Work, it gets a new 
 ### Flats
 
 Flats go with the targets of that night whose lights were taken at the **same camera angle** (ROTATOR in the header,
-within 2°; a meridian flip keeps the angle, so 30° and 211° match) **and the same focus** (FOCUSPOS within 100 steps,
-so the flats for a defocused campaign go with its defocused lights, not with the in-focus targets of the night). Flats that suit two targets that night are copied to
+within 2°; a meridian flip keeps the angle, so 30° and 211° match) **and the same focus** (FOCUSPOS within the window
+on the Settings page, 250 steps unless you change it; chapter 7 says how to choose it), so a flat set shot at a very
+different focus does not go with lights it no longer suits. Flats that suit two targets that night are copied to
 both. When no target that night was shot at the flats' angle, the flats still go with every target that night, each
 with a ⚠ note (*Its flats are at another camera angle than its lights*): look at whether they suit.
 
@@ -157,7 +158,7 @@ If the source is gone when you press **OK** (the SSD unplugged), nothing changes
 (*✖ The source could not be read again, so the name fixes are as they were: …*).
 
 **Flats by focus.** When one night's flats were shot at two focus settings, a note says so (*Flats of 29Nov26: 20
-flats at focus 3,000 and 30 flats at focus 3,125; each set went with the lights within 100 steps of its focus.*).
+flats at focus 3,000 and 30 flats at focus 3,600; each set went with the lights within 250 steps of its focus.*).
 Flats from a night with no lights are matched one flat at a time, as same-night flats are, so an in-focus set and a
 defocused set shot the next afternoon each find their own lights. A set the night next to it cannot use (another focus) stays in
 Unsorted, and the target's row says why (*flats at another focus*). A target with no flats at all says *no flats*.

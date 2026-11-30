@@ -22,6 +22,25 @@ every file by name. It is appended to, never rewritten.
 - **Library folder**: where your frames go (chapter 3). Changing it affects only the next ingest; nothing already in
   the old library is moved.
 - **Night folder names**: the style for new night folders (chapter 3).
+- **Flats**: *Flats go with lights within N focuser steps* (FOCUSPOS) of their focus, as well as at their camera
+  angle; 250 unless you change it. A whole number, 1 or more. A change takes effect at the next scan.
+
+### Choosing the flat focus window
+
+Flats correct dust, and dust shows up as donuts: the shadow of a speck on a surface in front of the sensor (a camera
+window, a filter, a field flattener or reducer). A donut's size is that surface's distance from where the light comes
+to focus, divided by the f-ratio. Focusing moves the focus point by a small distance compared with how far the dusty
+surface sits from the sensor, so the donuts change only a little with focus; how much is set by the ratio of the two
+distances, and **the f-ratio drops out**.
+
+A good window is the focus travel that changes the donuts by about **a tenth**:
+
+> window (steps) ≈ 0.10 × (distance from the nearest dusty surface to the sensor, in mm) × (focuser steps per mm)
+
+Use the surface **nearest** the sensor, since its donuts change the most. For example, a camera window 10 mm above the
+sensor, with a focuser of 13,000 steps over 50 mm (260 steps per mm): 0.10 × 10 × 260 ≈ 260, so 250. A filter or
+reducer farther up the light path changes its donuts less, so the camera window still decides. If the focuser moves
+the mirror instead of the camera, vignetting can change with focus too: a smaller window is the safe side.
 - **Save** is greyed until something has changed (*Nothing has changed.*) and while a job runs.
 
 ---
