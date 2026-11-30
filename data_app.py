@@ -27,7 +27,7 @@ SUBTITLES = {
     "Ingest": "Copy a night's frames from the ASIAIR SSD (or any folder) into your library, each copy proven "
               "against its original. The originals are never changed.",
     "Ingest log": "Every ingest: when, from where, how many files, and anything that did not verify.",
-    "Settings": "Where your library is, and how night folders are named.",
+    "Settings": "Where your library is, how night folders are named, and which flats go with which lights.",
 }
 
 
