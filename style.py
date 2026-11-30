@@ -418,6 +418,10 @@ class BusyBar(ttk.Frame):
         self.bar = ttk.Progressbar(self, mode="indeterminate", length=px(parent, 110), style=bar_style)
         self.var = tk.StringVar()
         self.label = ttk.Label(self, textvariable=self.var, style=label_style)
+        # Tk keeps a frame at its last size when everything packed in it goes away, so the status words beside the
+        # bar would stay pushed right after a job (seen on Windows, 30 Nov 2026): a 1-pixel spacer always stays packed
+        self._spacer = ttk.Frame(self, style=frame_style, width=1, height=1)
+        self._spacer.pack(side=tk.LEFT)
         self.jobs: dict[int, str] = {}           # token → words, oldest first
         self._next = 1
         self._show_job = None

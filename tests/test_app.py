@@ -194,3 +194,30 @@ def test_probe_fresh_answers_since(tmp_path):
     while pr.is_dir(p, since) is None and time.time() - t0 < 5:
         time.sleep(0.05)
     assert pr.is_dir(p, since) is True
+
+
+def test_empty_source_and_status_words_left_aligned(app, tmp_path):
+    """John's first run on an empty SSD (30 Nov 2026): say there is nothing to copy, and once the busy bar has gone
+    the status words start at the left again."""
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    os.makedirs(os.path.join(src, "Preview"))
+    os.makedirs(lib)
+    app.prefs["library"] = lib
+    app.show_page(0)
+    app.update()
+    x0 = app.status_label.winfo_x()
+    ip = app.ingest_page
+    ip.source.set(src)
+    ip.scan()
+    assert app.jobs.wait(30)
+    for _ in range(5):
+        app.update()
+    assert app.status_var.get() == f"No FITS frames to copy in {src}."
+    bb = app.busy_bar
+    tok = bb.begin("Working on something long")
+    bb._show()
+    app.update()
+    assert app.status_label.winfo_x() > x0 + 50          # pushed right while the bar shows
+    bb.end(tok)
+    app.update()
+    assert app.status_label.winfo_x() <= x0 + 2          # and back at the left once it has gone

@@ -681,7 +681,8 @@ class IngestPage:
             self.app.set_status("Scan called off.")
         else:
             self.scanned.set(f"{src}: no frames to copy.")
-            self.app.set_status("No FITS frames found in the source." if not plan.notes else plan.notes[0])
+            bad = next((n for n in plan.notes if n.startswith("✖")), "")
+            self.app.set_status(bad or f"No FITS frames to copy in {src}.")
         self.fill()
         self.show_notes()
         self.go_button.configure(text=f"Copy and verify ({ingest.nof(n, 'file')})" if n else "Copy and verify")

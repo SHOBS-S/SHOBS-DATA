@@ -38,6 +38,7 @@ only to tell you off afterwards.
 |---|---|
 | *Ready: 5 rows found. Check the table, then press Copy and verify.* | The scan worked. Check the **Goes to** folders and each new target's **Work**. |
 | *Preview and live-stack folders are not copied: Preview.* | Information only. |
+| *No FITS frames to copy in E:\  (ASISSD).* | The source holds no frames to bring in (only Preview or Live ones, or nothing). |
 | *… is new to the library: Variables (a VSX star). Click its Work to change it.* | A new target and its Work guess (chapter 4). |
 | *VSX did not answer, so this is only a guess* | No internet or VSX was busy: the target went to Discovery. Change its Work if that is wrong. |
 | ⚠ *N FITS files could not be read and will not be copied* | Damaged or cut-short files in the source. They stay in the source. |
