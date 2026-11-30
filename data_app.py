@@ -525,9 +525,96 @@ class SettingsPage:
 
 
 # ---- Ingest ---------------------------------------------------------------------------------------------------------
-COLS = ("night", "target", "work", "lights", "flats", "darks", "bias", "dest", "state")
+COLS = ("night", "target", "work", "lights", "flats", "darks", "bias", "checks", "dest", "state")
 HEADS = {"night": "Night", "target": "Target", "work": "Work", "lights": "Lights", "flats": "Flats",
-         "darks": "Darks", "bias": "Bias", "dest": "Goes to", "state": "State"}
+         "darks": "Darks", "bias": "Bias", "checks": "Checks", "dest": "Goes to", "state": "State"}
+
+
+class NameFixDialog:
+    """M2: the lights filed by where they point, one tick per group: ticked = filed by pointing (the default),
+    unticked = filed by their OBJECT name. OK rescans when anything changed; Cancel / Escape changes nothing."""
+
+    def __init__(self, app: "App", plan, on_ok):
+        self.app, self.plan, self.on_ok = app, plan, on_ok
+        w = self.win = tk.Toplevel(app)
+        w.title("Name fixes")
+        w.transient(app)
+        w.configure(background=style.CARD)
+        body = ttk.Frame(w, style="Card.TFrame", padding=px(app, 16))
+        body.pack(fill=tk.BOTH, expand=True)
+        ttk.Label(body, text="These lights carry an OBJECT name, but they point somewhere else. That usually means the "
+                             "ASIAIR Autorun started a new target before it changed the name. Each group is filed by "
+                             "where it points; untick one to file it by its name instead.",
+                  style="Card.TLabel", wraplength=px(app, 820), justify=tk.LEFT).pack(anchor="w", fill=tk.X)
+        grid = ttk.Frame(body, style="Card.TFrame")
+        grid.pack(fill=tk.X, pady=(px(app, 12), px(app, 8)))
+        heads = ("Fix", "Frames", "Named", "Points at", "How far", "Filed as")
+        for c, t in enumerate(heads):
+            ttk.Label(grid, text=t, style="Bold.TLabel").grid(row=0, column=c, sticky="w", padx=px(app, 6),
+                                                              pady=(0, px(app, 4)))
+        self.vars = []
+        for r, fx in enumerate(plan.fixes, start=1):
+            v = tk.BooleanVar(value=fx.on)
+            self.vars.append((v, fx))
+            ttk.Checkbutton(grid, variable=v, style="Card.TCheckbutton").grid(row=r, column=0, padx=px(app, 6),
+                                                                              sticky="nw")
+            when = ""
+            if fx.first and fx.last:
+                lo, hi = local_hm(fx.first, fx.night_lon), local_hm(fx.last, fx.night_lon)
+                when = f", {lo}–{hi}" if lo != hi else f", {lo}"
+            cells = (f"{ingest.nof(len(fx.paths), 'light')}{when}",
+                     fx.shot_as,
+                     ra_dec_words(fx.ra, fx.dec),
+                     (f"{fx.to_deg:.2f}° from {fx.filed_as}" if fx.to_deg is not None else
+                      "no target here or in the library within 0.25°") + f"\n{fx.off_deg:.0f}° from {fx.shot_as}",
+                     fx.filed_as + ("" if fx.new_obj else "\n(OBJECT left as shot)"))
+            for c, t in enumerate(cells, start=1):
+                ttk.Label(grid, text=t, style="Card.TLabel", justify=tk.LEFT).grid(row=r, column=c, sticky="nw",
+                                                                                    padx=px(app, 6),
+                                                                                    pady=px(app, 3))
+        ttk.Label(body, text="A fixed frame's library copy gets the new OBJECT, with the old name kept as ORIGOBJ in "
+                             "the header. The frame on the source is never changed. Every fix goes in the ingest log.",
+                  style="Hint.TLabel", wraplength=px(app, 820), justify=tk.LEFT).pack(anchor="w", fill=tk.X)
+        btns = ttk.Frame(body, style="Card.TFrame")
+        btns.pack(fill=tk.X, pady=(px(app, 12), 0))
+        style.green_button(btns, "OK", self.ok).pack(side=tk.RIGHT)
+        ttk.Button(btns, text="Cancel", command=w.destroy).pack(side=tk.RIGHT, padx=(0, px(app, 8)))
+        w.bind("<Escape>", lambda _e: w.destroy())
+        w.bind("<Return>", lambda _e: self.ok())
+        try:
+            w.grab_set()
+        except tk.TclError:
+            pass
+
+    def ok(self):
+        keep = {p for v, fx in self.vars if not v.get() for p in fx.paths}
+        self.win.destroy()
+        self.on_ok(keep)
+
+
+def ra_dec_words(ra: float, dec: float) -> str:
+    h = ra / 15.0
+    hh, mm = int(h), int(round((h - int(h)) * 60))
+    if mm == 60:
+        hh, mm = (hh + 1) % 24, 0
+    sign = "−" if dec < 0 else "+"
+    d = abs(dec)
+    dd, dm = int(d), int(round((d - int(d)) * 60))
+    if dm == 60:
+        dd, dm = dd + 1, 0
+    return f"RA {hh:02d}h {mm:02d}m, Dec {sign}{dd}° {dm:02d}′"
+
+
+def local_hm(when, lon) -> str:
+    """hh:mm local mean solar time at the site (as the night names use), else the computer's local time."""
+    try:
+        if lon is not None:
+            from datetime import timedelta
+            t = when + timedelta(hours=(((lon + 180.0) % 360.0) - 180.0) / 15.0)
+            return t.strftime("%H:%M")
+        return when.astimezone().strftime("%H:%M")
+    except (ValueError, OverflowError, OSError):
+        return ""
 
 
 class IngestPage:
@@ -556,8 +643,8 @@ class IngestPage:
         tf = ttk.Frame(f, style="Card.TFrame")
         tf.pack(fill=tk.BOTH, expand=True)
         self.tree = ttk.Treeview(tf, columns=COLS, show="headings", selectmode="browse", height=8)
-        widths = {"night": 84, "target": 230, "work": 96, "lights": 56, "flats": 56, "darks": 56, "bias": 56,
-                  "dest": 240, "state": 200}
+        widths = {"night": 84, "target": 210, "work": 96, "lights": 56, "flats": 56, "darks": 56, "bias": 56,
+                  "checks": 190, "dest": 220, "state": 180}
         for c in COLS:
             self.tree.heading(c, text=HEADS[c])
             num = c in ("lights", "flats", "darks", "bias")
@@ -573,7 +660,9 @@ class IngestPage:
                     "to change it.",
             "dest": "The folder these frames go to, inside your library (shown at the lower left). Darks and bias go "
                     "to the library's Darks and Bias folders.",
-            "night": "The local date the night starts (noon to noon)."})
+            "night": "The local date the night starts (noon to noon).",
+            "checks": "What SHOBS-DATA checked for this row: lights filed by where they point, flats by focus, darks "
+                      "against the library. The full sentence for each is in the notes below the table."})
         self.tree.bind("<ButtonRelease-1>", self.on_click, add="+")
         self.tree.bind("<ButtonPress-1>", self._press, add="+")
         for ev in ("<MouseWheel>", "<Button-4>", "<Button-5>", "<Configure>"):
@@ -592,9 +681,14 @@ class IngestPage:
         self.cancel_button = ttk.Button(btns, text="Cancel", command=self.cancel)
         self.cancel_button.pack(side=tk.LEFT, padx=(px(f, 8), 0))
         app.gates.add(self.cancel_button, lambda: "" if app.jobs.busy else "Nothing is running.")
+        self.fixes_button = ttk.Button(btns, text="Name fixes…", command=self.show_fixes)
+        self.fixes_button.pack(side=tk.LEFT, padx=(px(f, 24), 0))
+        app.gates.add(self.fixes_button, self.fixes_why, "Lights named for one target but pointing at another")
+        self.work_choice: dict = {}                      # target label → Work the user chose (kept over a rescan)
+        self.keep_names: set = set()                     # lights the user wants filed by their name
         self.open_button = ttk.Button(btns, text="Open the library", command=lambda: open_folder(
             app.prefs.get("library") or ""))
-        self.open_button.pack(side=tk.LEFT, padx=(px(f, 24), 0))
+        self.open_button.pack(side=tk.LEFT, padx=(px(f, 8), 0))
         def open_why():
             lib = app.prefs.get("library") or ""
             if not lib:
@@ -643,7 +737,9 @@ class IngestPage:
             self.app.probe.now(self.source.get())
             self.scan()
 
-    def scan(self):
+    def scan(self, keep_choices: bool = False):
+        if not keep_choices:
+            self.work_choice, self.keep_names = {}, set()
         src0 = self.source.get().strip()
         self.app.probe.now(src0)                             # a press: look now (the gates' answers may be old)
         self.app.probe._answer(("problem", src0, self.app.prefs.get("library") or ""),
@@ -660,7 +756,9 @@ class IngestPage:
         self.fill()
         lib, style_ = self.app.prefs["library"], self.app.prefs.get("night_style", "start")
         ask_vsx = getattr(self.app, "ask_vsx", None)
-        self.app.jobs.run(lambda step, cancel: ingest.scan(src, lib, style_, step, ask_vsx=ask_vsx, cancel=cancel),
+        keep = set(self.keep_names)
+        self.app.jobs.run(lambda step, cancel: ingest.scan(src, lib, style_, step, ask_vsx=ask_vsx, cancel=cancel,
+                                                           keep_names=keep),
                           self.scanned_done, f"Scanning {src}")
 
     def scanned_done(self, plan, exc):
@@ -668,13 +766,23 @@ class IngestPage:
             self.app.set_status(f"✖ The scan stopped: {exc}. Details are in {settings.log_path()}.")
             return
         self.plan = plan
+        for g in plan.groups:                            # the user's Work choices survive a rescan (Name fixes…)
+            w = self.work_choice.get(g.label)
+            if w and g.kind == "target" and w != g.work:
+                plan.set_work(g, w)
         n = plan.unique_files
         src = volume_label(plan.source)
         if plan.groups:
             copies = (f" ({plan.files} copies: flats that suit two targets go to both)" if plan.files != n else "")
             self.scanned.set(f"{src}: {n} FITS files to copy{copies}, {human_bytes(plan.total_bytes)}. Nights by local "
                              "date at the start of the night (noon to noon).")
-            self.app.set_status(f"Ready: {ingest.nof(len(plan.groups), 'row')} found. Check "
+            warns = sum(1 for g in plan.groups for c in g.checks if c[1].startswith("⚠")) + \
+                sum(1 for g in plan.groups if g.note.startswith("⚠")) + \
+                sum(1 for n_ in plan.notes if n_.startswith("⚠"))
+            fixed = sum(len(x.paths) for x in plan.fixes if x.on)
+            extra = (f" ⚠ {warns} to look at (notes below)." if warns else "") + \
+                (f" Name fixes: {ingest.nof(fixed, 'frame')}." if fixed else "")
+            self.app.set_status(f"Ready: {ingest.nof(len(plan.groups), 'row')} found.{extra} Check "
                                 "the table, then press Copy and verify.")
         elif "Scan called off." in plan.notes:
             self.scanned.set("Scan called off.")
@@ -697,13 +805,15 @@ class IngestPage:
             night = ingest.night_name(g.night, self.plan.style) if g.night else ""
             lib = self.plan.library
             dest = os.path.relpath(g.folder, lib) if lib and g.folder.startswith(lib) else g.folder
-            work = g.work if g.kind == "target" else "All work" if g.kind in ("darks", "bias") else ""
+            work = (g.work if g.kind == "target" else "All work" if g.kind in ("darks", "bias") else
+                    "Unsorted" if g.kind in ("precal", "flats") else "")
             target = g.target_name if g.kind == "target" and g.existing else g.label
             if g.kind == "target" and g.existing and g.existing.name != g.label:
                 target = f"{g.label} → {g.existing.name}"
             vals = {"night": night, "target": target, "work": work,
                     "lights": g.count("light") or "—", "flats": g.count("flat") or "—",
                     "darks": g.count("dark") or "—", "bias": g.count("bias") or "—", "dest": dest,
+                    "checks": "; ".join(c[0] for c in g.checks),
                     "state": self.state_words(g)}
             self.tree.insert("", tk.END, iid=str(i), values=[vals[c] for c in COLS])
 
@@ -714,7 +824,8 @@ class IngestPage:
             return g.state if g.state != "Ready" else "Waiting"
         if g.kind in ("darks", "bias") and g.old_set:
             return "Replaces the old set"
-        return "Ready (see the note below)" if g.note.startswith("⚠") else "Ready"
+        warn = g.note.startswith("⚠") or any(c[1].startswith("⚠") for c in g.checks)
+        return "Ready (see the note below)" if warn else "Ready"
 
     def show_notes(self):
         p = self.plan
@@ -726,6 +837,10 @@ class IngestPage:
                     lines.append(f"{g.note} ({g.label})")
                 elif g.note and g.kind == "target":
                     lines.append(f"{g.label}: {g.note}")
+                for _short, long in g.checks:
+                    if long.startswith("✔"):
+                        continue
+                    lines.append(f"{long} ({g.label})" if long.startswith("⚠") else f"{g.label}: {long}")
                 if g.kind == "target" and not g.existing:
                     lines.append(f"{g.label} is new to the library: {g.work} ({g.work_why}). Click its Work to "
                                  "change it.")
@@ -767,6 +882,7 @@ class IngestPage:
             self.close_work_box()
             if v != g.work:
                 self.plan.set_work(g, v)
+                self.work_choice[g.label] = v
                 self.fill()
                 self.show_notes()
                 self.app.set_status(f"{g.label} goes to {g.folder}.")
@@ -785,6 +901,28 @@ class IngestPage:
             except tk.TclError:
                 pass
             self.work_box = None
+
+    # -- M2: name fixes
+    def fixes_why(self) -> str:
+        if self.app.jobs.busy:
+            return "Wait for the running job to finish."
+        if self.result is not None:
+            return "Done. Scan again to see the next source's name fixes."
+        if not self.plan or not self.plan.fixes:
+            return "No name fixes in this scan: every light points where its OBJECT name says."
+        return ""
+
+    def show_fixes(self):
+        if self.fixes_why():
+            return
+        NameFixDialog(self.app, self.plan, self.fixes_chosen)
+
+    def fixes_chosen(self, keep: set):
+        """keep: source paths to file by their name. A change rescans (flats and darks follow the new rows)."""
+        if keep == self.keep_names:
+            return
+        self.keep_names = keep
+        self.scan(keep_choices=True)
 
     # -- copying
     def go_why(self) -> str:
@@ -937,8 +1075,9 @@ class IngestPage:
         if key != "delete":
             self.app.set_status(self.app.status_var.get() + "  Originals kept.")
             return
-        paths, dests = list(res.verified_sources), dict(res.dests)
-        self.app.jobs.run(lambda step, cancel: ingest.delete_originals(paths, dests, step, cancel), self.deleted,
+        paths, dests, sizes = list(res.verified_sources), dict(res.dests), dict(res.sizes)
+        self.app.jobs.run(lambda step, cancel: ingest.delete_originals(paths, dests, step, cancel, sizes=sizes),
+                          self.deleted,
                           "Deleting the originals")
 
     def deleted(self, got, exc):

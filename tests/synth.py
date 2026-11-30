@@ -11,7 +11,7 @@ SITE_LONG = -81.94
 
 
 def frame(path: str, kind: str, when: datetime, obj: str = "", ra=None, dec=None, exptime=120.0, gain=100,
-          temp=-10, rotator=30.0, shape=(48, 64), seed=0) -> str:
+          temp=-10, rotator=30.0, shape=(48, 64), seed=0, extra: dict | None = None) -> str:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     rng = np.random.default_rng(seed)
     data = (1000 + rng.integers(0, 50, size=shape)).astype(np.int16)
@@ -31,6 +31,11 @@ def frame(path: str, kind: str, when: datetime, obj: str = "", ra=None, dec=None
     if ra is not None:
         h["RA"] = ra
         h["DEC"] = dec
+    for k, v in (extra or {}).items():
+        if k == "HISTORY":
+            h.add_history(v)
+        else:
+            h[k] = v
     fits.PrimaryHDU(data, h).writeto(path, overwrite=True)
     return path
 

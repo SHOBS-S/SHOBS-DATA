@@ -63,10 +63,17 @@ def parse_header_bytes(data: bytes) -> tuple[dict, int]:
                 return cards, (b + 1) * BLOCK
             if card[8:10] == "= " and key and key not in cards:
                 cards[key] = _value(card[10:])
+            elif key == "HISTORY":
+                cards["HISTORY"] = (cards.get("HISTORY") or "") + card[8:].strip() + "\n"
     raise BadFits("no END card in the header (the file is cut short or damaged)")
 
 
 def read_header(path: str) -> dict:
+    return read_header_info(path)[0]
+
+
+def read_header_info(path: str) -> tuple[dict, int]:
+    """(the header's cards, the header's length in bytes)."""
     with open(path, "rb") as fh:
         data = b""
         while True:
@@ -76,11 +83,11 @@ def read_header(path: str) -> dict:
             data += chunk
             if b"END     " in data or len(data) >= BLOCK * MAX_HEADER_BLOCKS:
                 try:
-                    return parse_header_bytes(data)[0]
+                    return parse_header_bytes(data)
                 except BadFits:
                     if len(data) >= BLOCK * MAX_HEADER_BLOCKS:
                         raise
-    return parse_header_bytes(data)[0]
+    return parse_header_bytes(data)
 
 
 def data_bytes(h: dict) -> int:
@@ -225,3 +232,61 @@ def ra_dec(h: dict) -> tuple[float | None, float | None]:
         except (ValueError, IndexError):
             pass
     return None, None
+
+
+def precalibrated(h: dict) -> str:
+    """Why a frame looks already calibrated (dark/flat applied or a master), or "" for a raw frame."""
+    if str(h.get("CALSTAT") or "").strip():
+        return f"CALSTAT '{str(h.get('CALSTAT')).strip()}' in the header"
+    t = str(h.get("IMAGETYP") or h.get("FRAMETYP") or "").lower()
+    if "master" in t or "calibrated" in t:
+        return f"IMAGETYP '{h.get('IMAGETYP') or h.get('FRAMETYP')}'"
+    hist = str(h.get("HISTORY") or "").lower()
+    if "calibrat" in hist or "master dark" in hist or "master flat" in hist:
+        return "a calibration HISTORY line in the header"
+    return ""
+
+
+# ---- rewriting a header card (the library copy only; never the original) ---------------------------------------
+def _card(key: str, value: str, comment: str = "") -> bytes:
+    """One 80-character card holding a string value."""
+    v = value.replace("'", "''")[:66]
+    sval = "'" + v.ljust(8) + "'"
+    text = f"{key.upper():<8}= {sval:<20}"
+    if comment and len(text) + 3 < 80:
+        text += " / " + comment
+    return text[:80].ljust(80).encode("ascii", "replace")
+
+
+def set_object(data: bytes, new: str, old: str) -> bytes:
+    """data (a whole FITS file) with OBJECT set to new and the old name kept as ORIGOBJ (an ORIGOBJ already there is
+    left as it is: it holds the first name). The pixel data is not touched: it follows the header unchanged (one more
+    2880-byte header block when the last one is full)."""
+    head, hlen = parse_header_bytes(data)
+    hdr = bytearray(data[:hlen])
+    end_at = None
+    obj_at = None
+    has_orig = "ORIGOBJ" in head
+    for i in range(0, hlen, 80):
+        key = hdr[i:i + 8].decode("ascii", "replace").strip().upper()
+        if key == "END":
+            end_at = i
+            break
+        if key == "OBJECT" and obj_at is None and hdr[i + 8:i + 10] == b"= ":
+            obj_at = i
+    if end_at is None:
+        raise BadFits("no END card in the header")
+    new_card = _card("OBJECT", new, "fixed by SHOBS-DATA from the pointing")
+    add = []
+    if obj_at is not None:
+        hdr[obj_at:obj_at + 80] = new_card
+    else:
+        add.append(new_card)
+    if not has_orig:
+        add.append(_card("ORIGOBJ", old, "OBJECT as shot"))
+    if add:
+        tail = b"".join(add) + b"END".ljust(80)
+        body = bytes(hdr[:end_at]) + tail
+        size = -(-len(body) // BLOCK) * BLOCK
+        hdr = bytearray(body.ljust(size, b" "))
+    return bytes(hdr) + data[hlen:]

@@ -221,3 +221,60 @@ def test_empty_source_and_status_words_left_aligned(app, tmp_path):
     bb.end(tok)
     app.update()
     assert app.status_label.winfo_x() <= x0 + 2          # and back at the left once it has gone
+
+
+def _ready(app, src, lib):
+    app.prefs["library"] = lib
+    settings.save(app.prefs)
+    app.probe.now(lib)
+    ip = app.ingest_page
+    ip.source.set(src)
+    ip.scan()
+    assert app.jobs.wait(30)
+    return ip
+
+
+def test_m2_checks_column_and_name_fixes_round_trip(app, tmp_path):
+    from datetime import datetime, timedelta
+    import data_app
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    synth.ssd(src)
+    synth.library(lib)
+    late = [synth.frame(os.path.join(src, "Autorun", "Light", "HD 219134 b", f"Light_late_{i}.fit"), "light",
+                        datetime(2026, 11, 30, 3, 0) + timedelta(minutes=i), "HD 219134 b", 21.07, 74.12,
+                        exptime=0.75, seed=300 + i) for i in range(3)]
+    ip = _ready(app, src, lib)
+    rows = {ip.tree.set(i, "target"): i for i in ip.tree.get_children()}
+    toi = rows["TOI-2046 b → TOI-2046b"]
+    assert "3 names fixed" in ip.tree.set(toi, "checks")
+    assert "✔ bias + 120 s darks" in ip.tree.set(toi, "checks")
+    assert "Name fixes: 3 frames" in app.status_var.get()
+    assert "point here" in ip.notes.get()
+    app.refresh_gates()
+    assert not ip.fixes_button.instate(["disabled"])
+    # untick the fix: a rescan files them by their name again; a Work choice made before survives the rescan
+    hd = ip.plan.groups[int(rows["HD 219134 b → HD219134"])]
+    ip.plan.set_work(hd, "Discovery")
+    ip.work_choice[hd.label] = "Discovery"
+    dlg = data_app.NameFixDialog(app, ip.plan, ip.fixes_chosen)
+    dlg.vars[0][0].set(False)
+    dlg.ok()
+    assert app.jobs.wait(30)
+    assert ip.keep_names == set(late)
+    assert not ip.plan.fixes[0].on
+    hd2 = next(g for g in ip.plan.groups if g.label == "HD 219134 b")
+    assert set(late) <= {f.path for f in hd2.frames}
+    assert hd2.work == "Discovery"
+    # a fresh scan by the user forgets the choices
+    ip.scan()
+    assert app.jobs.wait(30)
+    assert ip.plan.fixes[0].on and ip.keep_names == set()
+
+
+def test_m2_name_fixes_greyed_without_fixes(app, tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    synth.ssd(src)
+    synth.library(lib)
+    ip = _ready(app, src, lib)
+    app.refresh_gates()
+    assert ip.fixes_button.instate(["disabled"]) and "No name fixes" in ip.fixes_why()

@@ -204,8 +204,8 @@ def test_corrupt_original_fails_and_is_not_deletable(world):
     src, lib, _ = world
     bad = os.path.join(src, "Autorun", "Light", "TOI-2046 b", "Light_TOI-2046 b_60s_0002.fit")
     data = open(bad, "rb").read()
-    open(bad, "wb").write(data[:-3000])                        # truncated pixel data
     plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    open(bad, "wb").write(data[:-3000])                        # cut short after the scan (M2 finds it AT the scan)
     res = ingest.run(plan, replace={g.label for g in plan.replacements()})
     assert [p for p, _ in res.failed] == [bad]
     assert "cut short" in res.failed[0][1]
@@ -293,8 +293,8 @@ def test_failed_dark_set_is_not_offered_for_deletion(world):
     src, lib, _ = world
     bad = os.path.join(src, "Autorun", "Dark", "Dark_120.0s_0001.fit")
     data = open(bad, "rb").read()
-    open(bad, "wb").write(data[:-3000])
     plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    open(bad, "wb").write(data[:-3000])                        # cut short after the scan: the copy fails
     res = ingest.run(plan, replace={g.label for g in plan.replacements()})
     assert not any("Dark_120" in p for p in res.verified_sources)
     dk = next(g for g in plan.groups if g.kind == "darks")
