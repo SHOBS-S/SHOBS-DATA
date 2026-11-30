@@ -48,7 +48,7 @@ MATCH_DEG = 0.3                                       # same target: pointing wi
 SPLIT_DEG = 1.0                                       # this far from the name's median pointing: not that target
 FIX_MATCH_DEG = MATCH_DEG                             # and this close to another target: that target (the same
                                                       # radius that finds a library folder, so the two never disagree)
-FLAT_FOCUS_STEPS = 250                                # flats go with lights within this many focuser steps (the
+FLAT_FOCUS_STEPS = settings.FLAT_FOCUS_DEFAULT       # flats go with lights within this many focuser steps (the
                                                       # default; a setting: Settings › Flats, plan.flat_focus)
 DARK_TEMP_NOTE = 2.0                                  # darks this many °C off the lights': a plain note
 CHUNK = 8 * 1024 * 1024
@@ -1048,7 +1048,7 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
         if id(g) in off_angle:
             g.note = "⚠ Its flats are at another camera angle than its lights."
         elif id(g) in off_focus:
-            g.note = f"⚠ Its flats are at another focus than its lights (more than {plan.flat_focus:g} steps)."
+            g.note = f"⚠ Its flats are at another focus than its lights (more than {plan.flat_focus:,.0f} steps)."
     # flats from a night with no lights (shot at dawn after a session, or in daylight before the next): with the
     # targets at the same camera angle the night before, else the night after, in this source
     # each such flat on its own, as same-night flats are (an in-focus and a defocused set the next afternoon both
@@ -1102,10 +1102,10 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
                 lf = [x.focus for x in g.frames if x.focus is not None]
                 at = f" (its lights are at {round(_median(lf)):,})" if lf else ""
                 said.append(f"{nof(len(part), 'flat')} at focus {mid:,} {'is' if len(part) == 1 else 'are'} more "
-                            f"than {plan.flat_focus:g} steps from {g.label}{at}")
+                            f"than {plan.flat_focus:,.0f} steps from {g.label}{at}")
                 g.checks.append(("flats at another focus",
                                  f"The flats of {night_name(night, plan.style)} at focus {mid:,} are more than "
-                                 f"{plan.flat_focus:g} steps from these lights, so they were not used (kept in "
+                                 f"{plan.flat_focus:,.0f} steps from these lights, so they were not used (kept in "
                                  "Unsorted)."))
         if said:
             note = "No lights that night, and " + "; ".join(dict.fromkeys(said)) + ". Kept in Unsorted."
@@ -1177,7 +1177,7 @@ def _focus_note(plan: Plan, targets: list) -> None:
             continue
         words = " and ".join(f"{nof(len(x), 'flat')} at focus {round(_median([f.focus for f in x])):,}" for x in sets)
         plan.notes.append(f"Flats of {night_name(night, plan.style) if night else 'an undated night'}: {words}; "
-                          f"each set went with the lights within {plan.flat_focus:g} steps of its focus.")
+                          f"each set went with the lights within {plan.flat_focus:,.0f} steps of its focus.")
 
 
 def _first_frame(folder: str) -> Frame | None:

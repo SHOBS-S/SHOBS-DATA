@@ -26,9 +26,8 @@ only to tell you off afterwards.
 | Copy and verify | *Pick the source first…* · *There is nothing to copy from this source.* · *The scan was called off: press Scan to read the source again.* · *Not enough room in the library: it needs … and … is free.* · *The library … cannot be reached.* · *Looking at the library…* · *Done. Scan again to copy more.* |
 | Open the library | *Choose your library first (Settings).* · *Looking for the library…* · *The library folder is not there (Settings).* |
 | Cancel | *Nothing is running.* |
-| Save (Settings) | *The flat focus window must be a whole number of steps, 1 or more.* |
 | Name fixes… | *No name fixes in this scan: every light points where its OBJECT name says.* · *Done. Scan again to see the next source's name fixes.* · *Wait for the running job to finish.* |
-| Use this library / Save | *Pick the library folder first.* · *That folder does not exist…* · *Nothing has changed.* |
+| Use this library / Save | *Pick the library folder first.* · *That folder does not exist…* · *Nothing has changed.* · *The flat focus window must be a whole number of steps, 1 or more.* |
 | Open this folder (Ingest log) | *Select an ingest above.* · *Looking for its folders…* · *Select an ingest above. (None of its folders is there any more.)* |
 | Any of them | *Wait for the running job to finish.* · *Looking for that folder…* (for a second or two after you type a path: SHOBS-DATA looks at drives away from the window so a sleeping drive never freezes it) |
 

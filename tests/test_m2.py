@@ -1076,7 +1076,8 @@ def test_check6_old_copies_check_reports_progress_and_cancels(world):
 
 # ---- the flat focus window as a setting (John, 30 Nov 2026: option 1, default 250 steps) -------------------------------
 def test_default_window_takes_the_real_mp_uma_dawn_flats(tmp_path):
-    """122 steps (≈ 0.47 mm, a ≈ 5 % change in the dust donuts) is well inside the default window."""
+    """122 steps (≈ 0.47 mm of focus) is well inside the default window (dust on a camera window moving with the
+    sensor looks the same at any focus)."""
     src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
     synth.library(lib)
     synth.frame(os.path.join(src, "F", "flat.fit"), "flat", datetime(2026, 11, 15, 12, 40), exptime=0.0167,
@@ -1090,8 +1091,9 @@ def test_default_window_takes_the_real_mp_uma_dawn_flats(tmp_path):
     assert len(group(plan, "MP UMa").flats) == 0
 
 
-def test_flat_focus_setting_is_checked_on_load(tmp_path, monkeypatch):
+def test_flat_focus_setting_is_checked_on_load():
     import settings
     assert settings.flat_focus_steps("300") == 300 and settings.flat_focus_steps(None) == 250
     assert settings.flat_focus_steps(0) == 250 and settings.flat_focus_steps("x") == 250
     assert settings.flat_focus_steps(-5) == 250 and settings.load()["flat_focus_steps"] >= 1
+    assert settings.flat_focus_steps("Infinity") == 250 and settings.flat_focus_steps(1e999) == 250

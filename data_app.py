@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import queue
+import re
 import sys
 import threading
 import traceback
@@ -418,27 +419,27 @@ class SettingsPage:
         ttk.Label(box, text="A night runs noon to noon in local time, so frames from 04:00 on 30 Nov file under 29 Nov. "
                             "A night folder already there is used whatever its style.",
                   style="Hint.TLabel", wraplength=px(f, 720), justify=tk.LEFT).pack(anchor="w", pady=(px(f, 6), 0))
-        fbox = ttk.LabelFrame(f, text="Flats", style="Group.TLabelframe", padding=px(f, 12))
-        fbox.pack(anchor="w", fill=tk.X, pady=(0, px(f, 12)))
-        frow = ttk.Frame(fbox, style="Card.TFrame")
-        frow.pack(anchor="w")
+        # Flats: not on the first-run page (one thing at a time there, and the page stays short)
+        self.fbox = ttk.LabelFrame(f, text="Flats", style="Group.TLabelframe", padding=px(f, 12))
+        frow = ttk.Frame(self.fbox, style="Card.TFrame")
+        frow.pack(anchor="w", fill=tk.X)
         ttk.Label(frow, text="Flats go with lights within", style="Card.TLabel").pack(side=tk.LEFT)
         self.flat_focus = tk.StringVar(value=str(app.prefs.get("flat_focus_steps", settings.FLAT_FOCUS_DEFAULT)))
         fe = ttk.Entry(frow, textvariable=self.flat_focus, width=8, justify=tk.RIGHT)
         fe.pack(side=tk.LEFT, padx=px(f, 6))
-        fe.bind("<KeyRelease>", lambda _e: self.app.refresh_gates())
-        ttk.Label(frow, text="focuser steps (FOCUSPOS) of their focus, as well as at their camera angle.",
-                  style="Card.TLabel").pack(side=tk.LEFT)
-        ttk.Label(fbox, text="Dust shows up as donuts whose size depends on how far the dusty surface sits in front of "
-                             "the sensor, and only a little on focus. A good window is about a tenth of that distance, "
-                             "in focuser steps: for a camera window 10 mm above the sensor and 260 steps per mm, "
-                             "about 250. Chapter 7 of the manual has the details.",
-                  style="Hint.TLabel", wraplength=px(f, 720), justify=tk.LEFT).pack(anchor="w", pady=(px(f, 6), 0))
+        self.flat_focus.trace_add("write", lambda *_a: self.app.refresh_gates())   # typing, pasting, any change
+        ttk.Label(frow, text="focuser steps of their focus.", style="Card.TLabel").pack(side=tk.LEFT)
+        ttk.Label(self.fbox, text="Dust on a camera window or filter that moves with the camera looks the same at any "
+                                  "focus; this matters only for dust on optics that stay put, such as a fixed reducer. "
+                                  "Chapter 7 of the manual says how to choose it.",
+                  style="Hint.TLabel", wraplength=px(f, 620), justify=tk.LEFT).pack(anchor="w", fill=tk.X,
+                                                                                   pady=(px(f, 6), 0))
+        self.save_button = style.green_button(f, "Save", self.save)
+        self.save_button.pack(anchor="w", pady=(0, px(f, 12)))
         self.where = tk.StringVar()
         ttk.Label(f, textvariable=self.where, style="Card.TLabel", wraplength=px(f, 760), justify=tk.LEFT).pack(
-            anchor="w", pady=(0, px(f, 16)))
-        self.save_button = style.green_button(f, "Save", self.save)
-        self.save_button.pack(anchor="w")
+            anchor="w")
+        self._fbox_shown = False
         app.gates.add(self.save_button, self.save_why)
         self.update_hint()
 
@@ -449,6 +450,12 @@ class SettingsPage:
     def refresh(self):
         import time
         self._opened = time.time()                 # only answers from after the page opened
+        if self.first_run and self._fbox_shown:
+            self.fbox.pack_forget()
+            self._fbox_shown = False
+        elif not self.first_run and not self._fbox_shown:
+            self.fbox.pack(anchor="w", fill=tk.X, pady=(0, px(self.frame, 12)), before=self.save_button)
+            self._fbox_shown = True
         if self.first_run:
             self.intro.set("Welcome. Pick the folder SHOBS-DATA copies every night's frames into: your library. It can "
                            "be any drive or folder; SHOBS-DATA never assumes one.")
@@ -487,10 +494,12 @@ class SettingsPage:
         return ""
 
     def flat_focus_value(self):
-        t = self.flat_focus.get().strip().replace(",", "")
-        if not t.isdigit() or not 1 <= int(t) <= 1_000_000:
+        """The window typed, as a whole number 1-1,000,000 ("1,250" allowed); None for anything else."""
+        t = self.flat_focus.get().strip()
+        if not re.fullmatch(r"[0-9]{1,7}|[0-9]{1,3}(,[0-9]{3})+", t):
             return None
-        return int(t)
+        n = int(t.replace(",", ""))
+        return n if 1 <= n <= 1_000_000 else None
 
     def update_hint(self):
         p = self.library.get().strip()
@@ -1469,7 +1478,10 @@ class App(tk.Tk):
     def _place_window(self):
         try:
             sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
-            w, h = int(sw * 0.75), int(sh * 0.78)
+            # 3/4 of a big screen; on a small one (1366x768) as much as fits beside the taskbar, so every page's
+            # buttons are on screen without scrolling
+            w = max(int(sw * 0.75), min(sw - 40, px(self, 1120)))
+            h = max(int(sh * 0.78), min(sh - 80, px(self, 700)))
             self.geometry(f"{w}x{h}+{(sw - w) // 2}+{max(0, (sh - h) // 3)}")
             self.minsize(min(w, px(self, 900)), min(h, px(self, 560)))
         except tk.TclError:

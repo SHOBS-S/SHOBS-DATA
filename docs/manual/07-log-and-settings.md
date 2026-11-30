@@ -22,26 +22,34 @@ every file by name. It is appended to, never rewritten.
 - **Library folder**: where your frames go (chapter 3). Changing it affects only the next ingest; nothing already in
   the old library is moved.
 - **Night folder names**: the style for new night folders (chapter 3).
-- **Flats**: *Flats go with lights within N focuser steps* (FOCUSPOS) of their focus, as well as at their camera
-  angle; 250 unless you change it. A whole number, 1 or more. A change takes effect at the next scan.
+- **Flats** (not shown on the first-run Welcome page): *Flats go with lights within N focuser steps of their focus*
+  (FOCUSPOS), as well as at their camera angle; 250 unless you change it. A whole number from 1 to 1,000,000 (*1,250*
+  is fine). A change takes effect at the next scan. See *Choosing the flat focus window* below.
+- **Save** is greyed until something has changed (*Nothing has changed.*), while a job runs, and while the flat focus
+  window is not a whole number (*The flat focus window must be a whole number of steps, 1 or more.*).
 
 ### Choosing the flat focus window
 
-Flats correct dust, and dust shows up as donuts: the shadow of a speck on a surface in front of the sensor (a camera
-window, a filter, a field flattener or reducer). A donut's size is that surface's distance from where the light comes
-to focus, divided by the f-ratio. Focusing moves the focus point by a small distance compared with how far the dusty
-surface sits from the sensor, so the donuts change only a little with focus; how much is set by the ratio of the two
-distances, and **the f-ratio drops out**.
+Flats correct dust, and dust shows up as donuts. A donut is the telescope's exit pupil seen through the speck, so its
+size is about **the speck's height above the sensor ÷ the f-ratio**. Where the stars come to focus does not come into
+it.
 
-A good window is the focus travel that changes the donuts by about **a tenth**:
+- **Dust that moves with the camera** (the camera's window, a filter in the camera or right in front of it): when
+  you focus by moving the camera, as a focuser on the draw tube does, the speck stays the same height above the
+  sensor, so its donuts look the same at any focus. For this dust the window hardly matters.
+- **Dust on optics that stay put** (a field flattener or reducer on the telescope side of the focuser): focusing
+  changes that surface's distance to the sensor, so the donuts grow or shrink with focus. A good window is the focus
+  travel that changes them by about a tenth:
 
-> window (steps) ≈ 0.10 × (distance from the nearest dusty surface to the sensor, in mm) × (focuser steps per mm)
+> window (steps) ≈ 0.10 × (distance from that surface to the sensor, in mm) × (focuser steps per mm)
 
-Use the surface **nearest** the sensor, since its donuts change the most. For example, a camera window 10 mm above the
-sensor, with a focuser of 13,000 steps over 50 mm (260 steps per mm): 0.10 × 10 × 260 ≈ 260, so 250. A filter or
-reducer farther up the light path changes its donuts less, so the camera window still decides. If the focuser moves
-the mirror instead of the camera, vignetting can change with focus too: a smaller window is the safe side.
-- **Save** is greyed until something has changed (*Nothing has changed.*) and while a job runs.
+The f-ratio drops out. Use the fixed surface **nearest** the sensor, since its donuts change the most. For example, a
+reducer 55 mm in front of the sensor, with a focuser of 13,000 steps over 50 mm (260 steps per mm): 0.10 × 55 × 260 ≈
+1,430 steps.
+
+With nothing fixed in the light path (a camera window only, as at Shiloh Hill today), 250, the default, is simply on
+the safe side: it keeps apart flat sets shot at a very different focus, which can also mean a different vignetting if
+the focuser moves a mirror instead of the camera. A smaller window is always the safe side.
 
 ---
 

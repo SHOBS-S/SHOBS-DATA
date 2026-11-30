@@ -23,8 +23,8 @@ WRITTEN_BY = f"{APP_NAME} {APP_VERSION}"
 REPO = "SHOBS-S/SHOBS-DATA"
 
 NIGHT_STYLES = ("start", "both", "iso")      # 29Nov26 / 29-30Nov26 / 2026-11-29
-FLAT_FOCUS_DEFAULT = 250    # ≈ 1 mm of focus travel on John's EAF (13,000 steps / 50 mm): a 10 % change in the dust
-                            # donuts from his camera window, 10 mm above the sensor (see manual ch 7)
+FLAT_FOCUS_DEFAULT = 250    # ≈ 1 mm of focus travel on John's EAF (13,000 steps / 50 mm). Conservative: dust on his
+                            # camera window rides with the sensor, so focus barely changes its donuts (manual ch 7)
 DEFAULTS = {"library": "", "night_style": "start", "last_source": "", "flat_focus_steps": FLAT_FOCUS_DEFAULT}
 
 
@@ -86,7 +86,7 @@ def flat_focus_steps(v) -> int:
     """The flat focus window as a whole number of steps, 1-1,000,000 (anything else: the default)."""
     try:
         n = int(float(v))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):    # incl. "Infinity" / 1e999 in a hand-edited file
         return FLAT_FOCUS_DEFAULT
     return n if 1 <= n <= 1_000_000 else FLAT_FOCUS_DEFAULT
 

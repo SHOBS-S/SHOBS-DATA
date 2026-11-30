@@ -309,18 +309,37 @@ def test_m2_untick_when_the_source_is_gone_changes_nothing_and_says_so(app, tmp_
 
 
 def test_settings_flat_focus_window_saved_and_used(app, tmp_path):
-    lib = str(tmp_path / "W")
-    os.makedirs(lib)
-    app.prefs["library"] = lib
-    settings.save(app.prefs)
-    app.probe.now(lib)
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    synth.ssd(src)
+    synth.library(lib)
+    ip = _ready(app, src, lib)
+    assert ip.plan.flat_focus == 250
     sp = app.settings_page
-    sp.library.set(lib)
-    sp.flat_focus.set("abc")
+    app.show_page(2)
+    sp.refresh()
     app.update()
-    assert "whole number" in sp.save_why()
-    sp.flat_focus.set("400")
+    assert sp._fbox_shown                                 # shown once a library is set (not on the first-run page)
+    sp.library.set(lib)
+    for bad in ("abc", "²", "25,0", "0", "2000000"):
+        sp.flat_focus.set(bad)                            # the trace greys Save whatever way the value changed
+        app.update()
+        assert "whole number" in sp.save_why(), bad
+        assert sp.save_button.instate(["disabled"]), bad
+    sp.flat_focus.set("1,250")
     app.probe.now(lib)
     app.update()
+    assert sp.flat_focus_value() == 1250 and sp.save_why() == ""
     sp.save()
-    assert app.prefs["flat_focus_steps"] == 400 and settings.load()["flat_focus_steps"] == 400
+    assert app.prefs["flat_focus_steps"] == 1250 and settings.load()["flat_focus_steps"] == 1250
+    ip.source.set(src)
+    ip.scan()
+    assert app.jobs.wait(30)
+    assert ip.plan.flat_focus == 1250                     # the scan uses the setting
+
+
+def test_settings_first_run_page_has_no_flats_box(app, tmp_path):
+    app.prefs["library"] = ""
+    sp = app.settings_page
+    sp.refresh()
+    app.update()
+    assert not sp._fbox_shown

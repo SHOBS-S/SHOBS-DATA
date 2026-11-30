@@ -83,8 +83,8 @@ you move a target that was found in your library to another Work, it gets a new 
 
 Flats go with the targets of that night whose lights were taken at the **same camera angle** (ROTATOR in the header,
 within 2°; a meridian flip keeps the angle, so 30° and 211° match) **and the same focus** (FOCUSPOS within the window
-on the Settings page, 250 steps unless you change it; chapter 7 says how to choose it), so a flat set shot at a very
-different focus does not go with lights it no longer suits. Flats that suit two targets that night are copied to
+on the Settings page, 250 steps unless you change it; chapter 7 says when it matters and how to choose it), so a flat
+set shot at a very different focus does not go with lights it may no longer suit. Flats that suit two targets that night are copied to
 both. When no target that night was shot at the flats' angle, the flats still go with every target that night, each
 with a ⚠ note (*Its flats are at another camera angle than its lights*): look at whether they suit.
 
