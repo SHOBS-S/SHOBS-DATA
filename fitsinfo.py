@@ -164,6 +164,9 @@ def date_obs(h: dict) -> datetime | None:
     v = str(h.get("DATE-OBS") or h.get("DATE_OBS") or "").strip()
     if not v:
         return None
+    t = str(h.get("TIME-OBS") or h.get("UT") or h.get("UTSTART") or "").strip()
+    if len(v) == 10 and t:                                 # old style: the date here, the time in TIME-OBS / UT
+        v = f"{v}T{t}"
     v = v.replace("Z", "")
     if len(v) > 19 and v[-6] in "+-" and v[-3] == ":":     # '+00:00': FITS times are UTC
         v = v[:-6]

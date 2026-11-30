@@ -120,9 +120,12 @@ class Probe:
         return self.value(("dir", path), lambda: os.path.isdir(path))
 
     def room(self, path: str):
-        def free():
+        def free():                           # -1: cannot be reached (None means: not known yet)
             import shutil as _sh
-            return _sh.disk_usage(path).free if os.path.isdir(path) else None
+            try:
+                return _sh.disk_usage(path).free if os.path.isdir(path) else -1
+            except OSError:
+                return -1
         return self.value(("free", path), free)
 
     def problem(self, source: str, library: str):
@@ -145,10 +148,9 @@ class Probe:
     def _answer(self, key, fn) -> None:
         try:
             ans = fn()
-        except OSError:
-            ans = False if key[0] == "dir" else None
-        except Exception:
-            ans = None
+        except Exception as exc:                  # an answer every time, never "not known" for good
+            settings.log(f"probe {key!r}: {exc!r}")
+            ans = {"dir": False, "problem": "", "free": -1}.get(key[0])
         with self.lock:
             self.answers[key] = ans
 
@@ -161,7 +163,12 @@ class Probe:
                     del self.asked[k]
                 todo = sorted(self.asked.items(), key=lambda kv: -kv[1][0])
             for key, (_t, fn) in todo:
-                self._answer(key, fn)
+                if self.wake.is_set():            # a new question came in: start again, newest first
+                    break
+                with self.lock:
+                    alive = key in self.asked
+                if alive:
+                    self._answer(key, fn)
             self.wake.wait(1.0)
             self.wake.clear()
 
@@ -366,6 +373,7 @@ class Jobs:
 class SettingsPage:
     def __init__(self, app: "App", parent):
         self.app = app
+        self._hint_job = None
         f = self.frame = ttk.Frame(parent, style="Card.TFrame")
         self.intro = tk.StringVar()
         ttk.Label(f, textvariable=self.intro, style="Card.TLabel", wraplength=px(f, 760), justify=tk.LEFT).pack(
@@ -417,8 +425,9 @@ class SettingsPage:
         p = filedialog.askdirectory(parent=self.app, title="Choose your library folder",
                                     initialdir=self.library.get() or os.path.expanduser("~"))
         if p:
-            self.library.set(os.path.normpath(p))
-            self.app.probe.now(self.library.get())
+            lib = os.path.normpath(p)
+            self.library.set(lib)
+            self.app.probe.now(lib, *[os.path.join(lib, w) for w in ingest.WORK_DIRS])
             self.update_hint()
 
     def save_why(self) -> str:
@@ -439,8 +448,14 @@ class SettingsPage:
 
     def update_hint(self):
         p = self.library.get().strip()
-        if p and self.app.probe.is_dir(p):
-            have = [w for w in ingest.WORK_DIRS if self.app.probe.is_dir(os.path.join(p, w))]
+        there = self.app.probe.is_dir(p) if p else False
+        subs = [self.app.probe.is_dir(os.path.join(p, w)) for w in ingest.WORK_DIRS] if there else []
+        if there is None or None in subs:          # answers on their way: look again shortly (never a wrong line)
+            if self._hint_job is None:
+                self._hint_job = self.frame.after(250, self._hint_again)
+            return
+        if p and there:
+            have = [w for w, ok in zip(ingest.WORK_DIRS, subs) if ok]
             if have:
                 said = have[0] if len(have) == 1 else ", ".join(have[:-1]) + " and " + have[-1]
                 self.hint.set(f"Found {said} here. New nights go into them; nothing already here is moved "
@@ -455,6 +470,10 @@ class SettingsPage:
             self.hint.set("")
             self.where.set("")
         self.app.refresh_gates()
+
+    def _hint_again(self):
+        self._hint_job = None
+        self.update_hint()
 
     def save(self):
         self.app.probe.now(self.library.get().strip())
@@ -549,9 +568,14 @@ class IngestPage:
         self.open_button = ttk.Button(btns, text="Open the library", command=lambda: open_folder(
             app.prefs.get("library") or ""))
         self.open_button.pack(side=tk.LEFT, padx=(px(f, 24), 0))
-        app.gates.add(self.open_button, lambda: "" if app.probe.is_dir(app.prefs.get("library") or "") else
-                      "The library folder is not there (Settings)." if app.prefs.get("library") else
-                      "Choose your library first (Settings).")
+        def open_why():
+            lib = app.prefs.get("library") or ""
+            if not lib:
+                return "Choose your library first (Settings)."
+            there = app.probe.is_dir(lib)
+            return "" if there else "Looking for the library…" if there is None else \
+                "The library folder is not there (Settings)."
+        app.gates.add(self.open_button, open_why)
 
     def refresh(self):
         self.fill()
@@ -743,12 +767,16 @@ class IngestPage:
         if not self.plan:
             return "Pick the source first (Browse…); SHOBS-DATA reads it and shows where everything goes."
         if not self.plan.files:
+            if "Scan called off." in self.plan.notes:
+                return "The scan was called off: press Scan to read the source again."
             return "There is nothing to copy from this source."
         there = self.app.probe.is_dir(self.plan.library)
         if there is None:
             return "Looking at the library…"
         free = self.app.probe.room(self.plan.library)
-        if not there or free is None:
+        if there and free is None:
+            return "Looking at the library…"
+        if not there or free < 0:
             return f"The library {self.plan.library} cannot be reached."
         need = sum(f.size for g in self.plan.groups for f in g.frames + g.flats)
         if need > free:
@@ -933,9 +961,7 @@ class LogPage:
         row.pack(anchor="w", pady=(px(f, 8), 0))
         self.open_button = ttk.Button(row, text="Open this folder", command=self.open_selected)
         self.open_button.pack(side=tk.LEFT)
-        app.gates.add(self.open_button, lambda: "" if self.selected_folder() else
-                      "Select an ingest above. (None of its folders is there any more.)" if self.current() else
-                      "Select an ingest above.")
+        app.gates.add(self.open_button, self.open_why)
         self.entries: list = []
 
     def refresh(self):
@@ -981,6 +1007,17 @@ class LogPage:
             if g.get("verified") and self.app.probe.is_dir(g.get("folder", "")):
                 return g["folder"]
         return ""
+
+    def open_why(self) -> str:
+        e = self.current()
+        if not e:
+            return "Select an ingest above."
+        if self.selected_folder():
+            return ""
+        known = [self.app.probe.is_dir(g.get("folder", "")) for g in e.get("groups", []) if g.get("verified")]
+        if None in known:
+            return "Looking for its folders…"
+        return "Select an ingest above. (None of its folders is there any more.)"
 
     def open_selected(self):
         e = self.current()

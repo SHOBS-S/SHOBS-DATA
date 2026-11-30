@@ -153,3 +153,26 @@ def test_probe_answers_the_newest_question(tmp_path):
     while pr.is_dir(target) is None and time.time() - t0 < 5:
         time.sleep(0.05)
     assert pr.is_dir(target) is True
+
+
+def test_settings_hint_with_the_real_probe(tmp_path, monkeypatch):
+    """Check 3, S1: with the threaded Probe (as in real use) the library line fills in once the answers come."""
+    import time
+    monkeypatch.setenv("SHOBS_DATA_HOME", str(tmp_path / "home"))
+    import data_app
+    lib = str(tmp_path / "W")
+    synth.library(lib)
+    a = data_app.App(testing=True)
+    try:
+        a.probe = data_app.Probe()                     # the real, threaded one
+        sp = a.settings_page
+        sp.library.set(lib)
+        sp.update_hint()
+        t0 = time.time()
+        while "Found" not in sp.hint.get() and time.time() - t0 < 6:
+            a.update()
+            time.sleep(0.05)
+        assert sp.hint.get().startswith("Found Exoplanet, Variables and Discovery here")
+        assert "Darks" in sp.where.get()
+    finally:
+        a.destroy()

@@ -23,11 +23,11 @@ only to tell you off afterwards.
 | Ingest, Ingest log (sidebar) | *Choose your library first (Settings).* |
 | The other pages (sidebar), while a job runs | *Wait for the running job to finish.* |
 | Scan | *Choose your library first (Settings).* · *Pick the source first (Browse…).* · *That source folder is not there (is the SSD plugged in?).* · *That folder is inside the library (Variables). Pick the SSD or capture folder.* · *That is the library itself. Pick the SSD or capture folder.* |
-| Copy and verify | *Pick the source first…* · *There is nothing to copy from this source.* · *Not enough room in the library: it needs … and … is free.* · *The library … cannot be reached.* · *Looking at the library…* · *Done. Scan again to copy more.* |
-| Open the library | *Choose your library first (Settings).* · *The library folder is not there (Settings).* |
+| Copy and verify | *Pick the source first…* · *There is nothing to copy from this source.* · *The scan was called off: press Scan to read the source again.* · *Not enough room in the library: it needs … and … is free.* · *The library … cannot be reached.* · *Looking at the library…* · *Done. Scan again to copy more.* |
+| Open the library | *Choose your library first (Settings).* · *Looking for the library…* · *The library folder is not there (Settings).* |
 | Cancel | *Nothing is running.* |
 | Use this library / Save | *Pick the library folder first.* · *That folder does not exist…* · *Nothing has changed.* |
-| Open this folder (Ingest log) | *Select an ingest above.* · *Select an ingest above. (None of its folders is there any more.)* |
+| Open this folder (Ingest log) | *Select an ingest above.* · *Looking for its folders…* · *Select an ingest above. (None of its folders is there any more.)* |
 | Any of them | *Wait for the running job to finish.* · *Looking for that folder…* (for a second or two after you type a path: SHOBS-DATA looks at drives away from the window so a sleeping drive never freezes it) |
 
 ## Messages

@@ -493,3 +493,14 @@ def test_same_set_with_renamed_frames_again_replaces_nothing(tmp_path):
 
 def test_plural_wording():
     assert ingest.nof(1, "frame") == "1 frame" and ingest.nof(2, "copy", "copies") == "2 copies"
+
+
+def test_date_with_time_obs_is_not_date_only():
+    """Check 3, S2: DATE-OBS date + TIME-OBS: the time counts (03:15 UTC at 81.94 W is the night of 29 Nov)."""
+    f = ingest.frame_from_header("x.fit", {"IMAGETYP": "Light", "DATE-OBS": "2026-11-30", "TIME-OBS": "03:15:22",
+                                           "SITELONG": -81.94}, 1)
+    assert f.night == date(2026, 11, 29) and not f.date_only
+
+
+def test_vanished_old_set_wording():
+    assert ingest.describe_old_set([]) == "the old set (already gone)"

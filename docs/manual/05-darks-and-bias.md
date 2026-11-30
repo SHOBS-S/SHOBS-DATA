@@ -31,7 +31,8 @@ When you press **Copy and verify** and a new set would replace an old one, SHOBS
 - **Cancel** (or Escape): nothing is copied.
 
 The Recycle Bin is Windows'; you can restore the old set from there. If the set is too big for the Recycle Bin, Windows
-asks before deleting it for good; say **No** and the set is moved aside instead. Where there is no Recycle Bin (a
+asks before deleting it for good; say **No** and the set is moved aside instead (say **Yes** and it is gone: the note
+then says *(now in nowhere: Windows deleted it for good…)*). Where there is no Recycle Bin (a
 network or removable drive, Linux, a Mac), the old set is moved into a `_Replaced <date-time>` folder beside it; delete
 that folder yourself when you are happy with the new set. The note after copying says where the old set went, for
 example *Darks (120 s, …): replaced 51 frames from 6 Oct 2026, with SHOBS-P masters (now in the Recycle Bin).*
