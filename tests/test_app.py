@@ -1,0 +1,129 @@
+"""The window: first run, a whole ingest (scan, Work change, replacement question, copy, delete question), the log,
+and the House rules (greyed buttons with reasons, darker when pressed, one busy bar)."""
+from __future__ import annotations
+
+import os
+import tkinter as tk
+
+import pytest
+
+import ingest
+import settings
+import style
+from tests import synth
+
+pytestmark = pytest.mark.skipif(not os.environ.get("DISPLAY") and os.name != "nt", reason="needs a display")
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    monkeypatch.setenv("SHOBS_DATA_HOME", str(tmp_path / "home"))
+    import data_app
+    a = data_app.App(testing=True)
+    a.ask_vsx = lambda name: None
+    a.answers = []
+    a.update()
+    yield a
+    try:
+        a.destroy()
+    except tk.TclError:
+        pass
+
+
+def test_first_run_then_ingest(app, tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    synth.ssd(src)
+    synth.library(lib)
+    # first run: Settings, Ingest greyed, Use this library greyed until a real folder is typed
+    assert app.page_index == 2 and app.title_var.get() == "Welcome"
+    app.refresh_gates()
+    assert app.step_buttons[0].instate(["disabled"])
+    sp = app.settings_page
+    assert sp.save_button.instate(["disabled"]) and sp.save_button.cget("text") == "Use this library"
+    sp.library.set(lib)
+    sp.update_hint()
+    assert "Variables" in sp.hint.get() and not sp.save_button.instate(["disabled"])
+    sp.save_button.invoke()
+    assert settings.load()["library"] == lib and app.page_index == 0
+    assert not app.step_buttons[0].instate(["disabled"])
+    # ingest: Copy greyed (with its reason) until a source is scanned
+    ip = app.ingest_page
+    assert ip.go_button.instate(["disabled"]) and "source" in ip.go_why()
+    ip.source.set(src)
+    ip.scan()
+    assert app.jobs.wait(30)
+    assert ip.plan and len(ip.tree.get_children()) == len(ip.plan.groups)
+    assert ip.go_button.cget("text").startswith("Copy and verify (") and not ip.go_button.instate(["disabled"])
+    rows = {ip.tree.set(i, "target"): i for i in ip.tree.get_children()}
+    hd = next(i for t, i in rows.items() if t.startswith("HD 219134 b"))
+    assert ip.tree.set(hd, "work") == "Variables" and ip.tree.set(hd, "dest").endswith("29Nov26")
+    # change a Work through the drop-down
+    g = ip.plan.groups[int(rows["TOI-2046 b → TOI-2046b"])]
+    ip.open_work_box(rows["TOI-2046 b → TOI-2046b"], g)
+    ip.work_box.set("Discovery")
+    ip.work_box.event_generate("<<ComboboxSelected>>")
+    app.update()
+    assert g.work == "Discovery" and g.folder == os.path.join(lib, "Discovery", "TOI-2046 b", "29Nov26")
+    # go: replacement question (Replace), then the delete question (Keep them)
+    app.answers = ["replace", "keep"]
+    ip.go_button.invoke()
+    assert app.jobs.busy and ip.go_button.instate(["disabled"]) and not ip.cancel_button.instate(["disabled"])
+    assert app.jobs.wait(60)
+    assert app.asked[0][0] == "Replace the old sets?"
+    assert app.asked[1][0].startswith("Delete the originals from")
+    assert app.status_var.get().startswith("✔ Done: all ")
+    assert "Originals kept." in app.status_var.get()
+    assert os.path.isfile(os.path.join(src, "Autorun", "Dark", "Dark_120.0s_0000.fit"))
+    assert ip.go_button.instate(["disabled"]) and ip.go_why().startswith("Done.")
+    # the log page lists it
+    app.show_page(1)
+    assert len(app.log_page.tree.get_children()) == 1
+    assert "29Nov26" in app.log_page.detail.get("1.0", tk.END)
+
+
+def test_delete_originals_after_yes(app, tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    synth.ssd(src)
+    os.makedirs(lib)
+    app.prefs["library"] = lib
+    settings.save(app.prefs)
+    app.show_page(0)
+    ip = app.ingest_page
+    ip.source.set(src)
+    ip.scan()
+    assert app.jobs.wait(30)
+    app.answers = ["delete"]
+    ip.go_button.invoke()
+    assert app.jobs.wait(60)
+    assert app.jobs.wait(30)
+    assert app.status_var.get().startswith("✔ Deleted the ")
+    assert not os.path.exists(os.path.join(src, "Autorun", "Dark", "Dark_120.0s_0000.fit"))
+    assert ingest.read_ingest_log()[-1]["deleted_originals"] > 0
+
+
+def test_cancel_at_replacement_question_copies_nothing(app, tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    synth.ssd(src)
+    synth.library(lib)
+    app.prefs["library"] = lib
+    app.show_page(0)
+    ip = app.ingest_page
+    ip.source.set(src)
+    ip.scan()
+    assert app.jobs.wait(30)
+    app.answers = ["cancel"]
+    ip.go_button.invoke()
+    app.update()
+    assert not app.jobs.busy and app.status_var.get() == "Nothing copied."
+    assert not os.path.exists(os.path.join(lib, "Variables", "HD219134", "29Nov26"))
+
+
+def test_house_rules_buttons(app):
+    st = tk.ttk.Style(app)
+    lum = lambda c: sum(int(str(c)[i:i + 2], 16) for i in (1, 3, 5))
+    for name, base in (("Green.TButton", style.GREEN), ("TButton", style.FRAME_BG), ("Step.TButton", style.STEP)):
+        bg = {" ".join(str(x) for x in item[:-1]): str(item[-1]) for item in st.map(name, "background")}
+        p = next(v for k, v in bg.items() if "pressed" in k)
+        a = next(v for k, v in bg.items() if "active" in k)
+        assert lum(p) < lum(a) and lum(p) < lum(base), name     # darker when pressed
+        assert any("disabled" in k for k in bg), name            # greyed when disabled

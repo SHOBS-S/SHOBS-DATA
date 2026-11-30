@@ -1,0 +1,115 @@
+# 4. Ingesting a night
+
+## 1. Pick the source
+
+On the **Ingest** page, click **Browse…** beside **Source** and pick the ASIAIR SSD (for example `E:\`), a camera's
+capture folder, or any folder of frames. SHOBS-DATA reads it straight away. To read it again (after plugging the SSD
+back in, say), click **Scan**.
+
+While it reads, the busy bar at the lower left says *Reading headers: 120 of 506…*, then *Reading the library: target
+12 of 41…* and, for a target new to the library, *Guessing the kind of work for BL Cam…*.
+
+SHOBS-DATA reads every FITS file (`.fit`, `.fits`, `.fts`) in the source and every folder under it, except:
+
+- **Preview** and **Live** folders (the ASIAIR's preview frames and live stacks), and folders of things made from
+  frames (**SHOBS-P masters**, **Debayered**);
+- files that are not FITS (thumbnails and so on);
+- a FITS file it cannot read: it is named in a ⚠ note and not copied.
+
+The line under **Source** then says what it found, for example *E:\  (ASISSD): 506 FITS files, 21.4 GB*.
+
+> **Note:** SHOBS-DATA refuses a source inside the library itself (✖ *The source is inside the library*). Pick the SSD
+> or capture folder.
+
+## 2. Check the table
+
+Each row is one thing to put away:
+
+| Row | What it is |
+|---|---|
+| A **target** (e.g. *HD 219134 b → HD219134*) | One target's lights from one night, with the flats that go with them. An arrow means the target was found in your library under that folder's name. |
+| **Darks (120 s, gain 100, -10 °C)** | One dark set per exposure. |
+| **Bias (gain 100, -10 °C)** | The bias set. |
+| **Flats with no lights that night** | Flats from a night with no lights in this source: they go to `Unsorted\<night>\Flats`. |
+
+The columns:
+
+- **Night**: the night (chapter 3).
+- **Target**: the OBJECT name in the frames, and the library folder it goes into.
+- **Work**: Exoplanet, Variables or Discovery. *All work* for darks and bias.
+- **Lights, Flats, Darks, Bias**: how many of each.
+- **Goes to**: the folder, inside your library (its path is in the sidebar).
+- **State**: *Ready*, or *Replaces the old set* for darks and bias (chapter 5); while copying, how far it has got.
+
+Hover over a column heading for what it means.
+
+### How a target finds its folder
+
+1. **By sky position.** SHOBS-DATA knows where each target folder in your library points (from one of its lights).
+   New lights pointing within 0.3° of one go into that folder, whatever the OBJECT name says. That is how
+   *HD 219134 b* goes into *Variables\HD219134*.
+2. **By name**, when the frames carry no pointing: spaces, hyphens and case are ignored, and so is a planet letter
+   after a number (*TOI-2046 b* matches *TOI-2046b*).
+3. Otherwise the target is **new**, and gets its own folder under its **Work** guess.
+
+### The Work guess for a new target
+
+| The target | Goes to |
+|---|---|
+| A planet-style name (*WASP-12 b*, *TOI-2046 b*, *HAT-P-32b*, *HD 219134 b*) | Exoplanet |
+| A star that VSX (AAVSO's Variable Star Index) knows | Variables |
+| Anything else | Discovery |
+
+A note under the table says what was guessed and why, for example *BL Cam is new to the library: Variables (a VSX
+star).* If VSX does not answer (no internet, or the site is busy), the guess is Discovery and the note says *VSX did
+not answer, so this is only a guess*.
+
+**To change it,** click the target's **Work** cell and pick from the list. The **Goes to** folder changes with it. If
+you move a target that was found in your library to another Work, it gets a new folder of its own there.
+
+### Flats
+
+Flats go with the targets of that night whose lights were taken at the **same camera angle** (ROTATOR in the header;
+a meridian flip keeps the angle, so 30° and 210° match). Flats that suit two targets that night are copied to both. A
+night with one target whose flats are at another angle still gets them, with a ⚠ note: look at whether they suit.
+
+## 3. Copy and verify
+
+The button says how many files will be copied, for example **Copy and verify (506 files)**. It is greyed, with the
+reason on hover, while there is nothing to copy or the library has no room:
+*Not enough room in the library: it needs 21.4 GB and 12.0 GB free.*
+
+If a dark or bias set would replace an old one, SHOBS-DATA asks first (chapter 5). Then it copies, one file at a time.
+The busy bar says *Copying and verifying: file 453 of 506 (TOI-2046 b, 29Nov26)…*, the table's **State** column shows
+each row's progress, and **Cancel** stops after the current file. While it runs, Browse, Scan and the other pages are
+greyed.
+
+### What "verified" means
+
+For every frame:
+
+1. It is copied to a temporary name beside its final place (`….fit.part`).
+2. The copy's **size** must match the original's.
+3. The copy is **read back** whole and its **SHA-256 checksum** must match the original's, read as it was copied.
+4. Its **header** must read to its END card, and its **pixel data** must be all there (the size BITPIX and NAXIS
+   promise) and **decode** (Astropy).
+5. Only then does it get its real name. A copy that fails any check is removed, and the frame is listed as ✖.
+
+A file of the same name already in the library is compared, not overwritten: an identical one counts as verified
+(*already there*), a different one is left as it is and the frame is listed as ✖ *a different file with this name is
+already there*.
+
+The originals are only read, never changed.
+
+## 4. When it is done
+
+The status strip says, for example, *✔ Done: all 506 files copied and verified (21.4 GB, 6 min 12 s).* Frames that did
+not verify are listed under the table with the reason, and the whole list is in `data.log` (chapter 9). An
+`ingest_log.txt` in each night folder lists what came in.
+
+Then SHOBS-DATA asks whether to delete the originals (chapter 6). **Copy and verify** stays greyed (*Done. Scan again to
+copy more.*) until you scan again.
+
+---
+
+Previous: [3. The first run: your library](03-first-run.md) · Next: [5. Darks and bias: replacing a set](05-darks-and-bias.md)

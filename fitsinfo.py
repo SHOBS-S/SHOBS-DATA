@@ -1,0 +1,171 @@
+"""Reading FITS headers quickly (pure Python: the header blocks only), and what a frame is.
+
+read_header(path) reads 2880-byte blocks up to the END card and returns the cards as a dict (keys upper case, values
+as Python str / int / float / bool). It raises BadFits when the file is not FITS or has no END card (a truncated or
+damaged file). data_bytes(header) is the size the primary data must have, from BITPIX and NAXISn."""
+from __future__ import annotations
+
+import os
+from datetime import datetime, timezone
+
+BLOCK = 2880
+MAX_HEADER_BLOCKS = 200          # 576,000 bytes of header: far past any camera's
+
+
+class BadFits(Exception):
+    pass
+
+
+def _value(raw: str):
+    raw = raw.strip()
+    if not raw:
+        return None
+    if raw.startswith("'"):
+        # a string: up to the closing quote ('' inside is one quote)
+        out, i = [], 1
+        while i < len(raw):
+            c = raw[i]
+            if c == "'":
+                if i + 1 < len(raw) and raw[i + 1] == "'":
+                    out.append("'")
+                    i += 2
+                    continue
+                break
+            out.append(c)
+            i += 1
+        return "".join(out).rstrip()
+    v = raw.split("/", 1)[0].strip()
+    if v == "T":
+        return True
+    if v == "F":
+        return False
+    try:
+        return int(v)
+    except ValueError:
+        pass
+    try:
+        return float(v.replace("D", "E"))
+    except ValueError:
+        return v
+
+
+def parse_header_bytes(data: bytes) -> tuple[dict, int]:
+    """The cards of a FITS header held in data, and the header's length in bytes (whole blocks)."""
+    if not data.startswith(b"SIMPLE  ="):
+        raise BadFits("not a FITS file (no SIMPLE card)")
+    cards: dict = {}
+    for b in range(min(len(data) // BLOCK, MAX_HEADER_BLOCKS)):
+        block = data[b * BLOCK:(b + 1) * BLOCK]
+        for i in range(0, BLOCK, 80):
+            card = block[i:i + 80].decode("ascii", "replace")
+            key = card[:8].strip().upper()
+            if key == "END":
+                return cards, (b + 1) * BLOCK
+            if card[8:10] == "= " and key and key not in cards:
+                cards[key] = _value(card[10:])
+    raise BadFits("no END card in the header (the file is cut short or damaged)")
+
+
+def read_header(path: str) -> dict:
+    with open(path, "rb") as fh:
+        data = b""
+        while True:
+            chunk = fh.read(BLOCK * 4)
+            if not chunk:
+                break
+            data += chunk
+            if b"END     " in data or len(data) >= BLOCK * MAX_HEADER_BLOCKS:
+                try:
+                    return parse_header_bytes(data)[0]
+                except BadFits:
+                    if len(data) >= BLOCK * MAX_HEADER_BLOCKS:
+                        raise
+    return parse_header_bytes(data)[0]
+
+
+def data_bytes(h: dict) -> int:
+    """Bytes of primary data the header promises (not counting the padding to a whole block)."""
+    n = int(h.get("NAXIS") or 0)
+    if n <= 0:
+        return 0
+    count = 1
+    for i in range(1, n + 1):
+        count *= int(h.get(f"NAXIS{i}") or 0)
+    return abs(int(h.get("BITPIX") or 0)) // 8 * count
+
+
+# ---- what a frame is ---------------------------------------------------------------------------------------------
+KINDS = ("light", "flat", "darkflat", "dark", "bias")
+
+
+def frame_kind(h: dict, name: str = "") -> str | None:
+    """light / flat / darkflat / dark / bias from IMAGETYP (or the file name's prefix when there is none)."""
+    t = str(h.get("IMAGETYP") or h.get("FRAMETYP") or h.get("FRAME") or "").strip().lower()
+    if not t:
+        t = os.path.basename(name).lower()
+    if "flat" in t:
+        return "darkflat" if "dark" in t else "flat"
+    if "bias" in t or "offset" in t or "zero" in t:
+        return "bias"
+    if "dark" in t:
+        return "dark"
+    if "light" in t or "science" in t or "object" in t:
+        return "light"
+    return None
+
+
+def num(h: dict, *keys):
+    for k in keys:
+        v = h.get(k)
+        if isinstance(v, bool):
+            continue
+        if isinstance(v, (int, float)):
+            return float(v)
+        try:
+            return float(str(v).strip())
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+def date_obs(h: dict) -> datetime | None:
+    """DATE-OBS as an aware UTC datetime (FITS DATE-OBS is UTC), or None."""
+    v = str(h.get("DATE-OBS") or h.get("DATE_OBS") or "").strip()
+    if not v:
+        return None
+    v = v.replace("Z", "")
+    if "T" not in v and " " in v:
+        v = v.replace(" ", "T", 1)
+    if "." in v:
+        head, frac = v.split(".", 1)
+        v = head + "." + (frac + "000000")[:6]
+    for fmt in ("%Y-%m-%dT%H:%M:%S.%f", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(v, fmt).replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+    return None
+
+
+def ra_dec(h: dict) -> tuple[float | None, float | None]:
+    """Pointing in degrees: the plate solution's centre (CRVAL) when there is one, else RA/DEC (degrees, or
+    sexagesimal 'hh mm ss' / 'dd mm ss' strings, as some programs write OBJCTRA/OBJCTDEC)."""
+    ra, dec = num(h, "CRVAL1"), num(h, "CRVAL2")
+    if ra is not None and dec is not None and str(h.get("CTYPE1", "")).upper().startswith("RA"):
+        return ra % 360.0, dec
+    ra, dec = num(h, "RA"), num(h, "DEC")
+    if ra is not None and dec is not None:
+        return ra % 360.0, dec
+    sra, sdec = h.get("OBJCTRA"), h.get("OBJCTDEC")
+    if isinstance(sra, str) and isinstance(sdec, str):
+        try:
+            p = [float(x) for x in sra.replace(":", " ").split()]
+            q = sdec.replace(":", " ").split()
+            sign = -1.0 if q[0].startswith("-") else 1.0
+            qd = [abs(float(q[0]))] + [float(x) for x in q[1:]]
+            ra = 15.0 * (p[0] + (p[1] if len(p) > 1 else 0) / 60 + (p[2] if len(p) > 2 else 0) / 3600)
+            dec = sign * (qd[0] + (qd[1] if len(qd) > 1 else 0) / 60 + (qd[2] if len(qd) > 2 else 0) / 3600)
+            return ra % 360.0, dec
+        except (ValueError, IndexError):
+            pass
+    return None, None

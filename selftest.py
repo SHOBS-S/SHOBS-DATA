@@ -1,0 +1,189 @@
+"""SHOBS-DATA self-test: checks this copy with the Python the shortcuts use. It changes no data: everything it writes
+goes to a temporary folder (SHOBS_DATA_HOME and a synthetic SSD and library), never to your ~/.shobs or your library.
+
+The log goes to selftest_log.txt next to this file and a copy to Downloads\\SHOBS-DATA_selftest_log.txt.
+Sections:
+  1 environment (Python, NumPy, Astropy, Tkinter)
+  2 names and nights (noon to noon from the site longitude, the night-folder styles, Windows-safe names)
+  3 a whole ingest on a synthetic SSD and library: sorting, the Work guess, copy + verify, a damaged frame caught,
+    the dark/bias replacement, a second run finding everything already there, deleting the originals
+  4 the window (every page) — needs a display
+  5 your settings and library (read only; reported, never a failure)
+"""
+from __future__ import annotations
+
+import io
+import os
+import shutil
+import sys
+import tempfile
+import time
+import traceback
+from datetime import date, datetime, timezone
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REAL_DATA = os.environ.get("SHOBS_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".shobs")
+TMP = tempfile.mkdtemp(prefix="shobs_data_selftest_")
+os.environ["SHOBS_DATA_HOME"] = os.path.join(TMP, "home")
+sys.path.insert(0, HERE)
+
+OUT = io.StringIO()
+FAILS: list[str] = []
+
+
+def say(line: str = "") -> None:
+    print(line)
+    OUT.write(line + "\n")
+
+
+def check(name: str, ok: bool, detail: str = "") -> None:
+    say(f"  {'PASS' if ok else 'FAIL'}  {name}" + (f"  ({detail})" if detail else ""))
+    if not ok:
+        FAILS.append(name)
+
+
+def section(title: str, fn) -> None:
+    say("")
+    say(title)
+    t0 = time.time()
+    try:
+        fn()
+    except Exception:
+        FAILS.append(title)
+        say("  FAIL  (unexpected error)")
+        for line in traceback.format_exc().splitlines():
+            say("        " + line)
+    say(f"  ({time.time() - t0:.1f} s)")
+
+
+def s1_environment():
+    import numpy
+    import astropy
+    import tkinter
+    import settings
+    say(f"  Python {sys.version.split()[0]} ({sys.executable})")
+    say(f"  NumPy {numpy.__version__}, Astropy {astropy.__version__}, Tk {tkinter.TkVersion}")
+    check("data folder points at the test folder", settings.data_dir().startswith(TMP))
+
+
+def s2_names():
+    import ingest
+    check("night of 01:00 UTC 30 Nov at 81.94° W is 29 Nov",
+          ingest.night_of(datetime(2026, 11, 30, 1, 0, tzinfo=timezone.utc), -81.94) == date(2026, 11, 29))
+    check("09:00 local next morning still 29 Nov",
+          ingest.night_of(datetime(2026, 11, 30, 14, 0, tzinfo=timezone.utc), -81.94) == date(2026, 11, 29))
+    check("eastern site (23° E): 03:00 UTC on 2 Dec is the night of 1 Dec",
+          ingest.night_of(datetime(2026, 12, 2, 3, 0, tzinfo=timezone.utc), 23.0) == date(2026, 12, 1))
+    d = date(2026, 11, 29)
+    names = (ingest.night_name(d), ingest.night_name(d, "both"), ingest.night_name(d, "iso"))
+    check("night folder styles", names == ("29Nov26", "29-30Nov26", "2026-11-29"), ", ".join(names))
+    check("existing night folders read in any style",
+          all(ingest.night_from_folder(n) == d for n in ("29Nov26", "29-30Nov26", "2026-11-29", "29Nov26 MOBS")))
+    check("Windows-safe names", ingest.safe_name('a:b?c') == "a_b_c" and ingest.safe_name("NUL") == "_NUL")
+    check("target names match across spellings", ingest.norm_name("HD 219134 b") == ingest.norm_name("HD219134"))
+
+
+def s3_ingest():
+    import ingest
+    from tests import synth
+    src, lib = os.path.join(TMP, "ssd"), os.path.join(TMP, "W")
+    counts = synth.ssd(src)
+    synth.library(lib)
+    bad = os.path.join(src, "Autorun", "Light", "TOI-2046 b", "Light_TOI-2046 b_60s_0003.fit")
+    data = open(bad, "rb").read()
+    with open(bad, "wb") as fh:
+        fh.write(data[:-3000])
+    plan = ingest.scan(src, lib, ask_vsx=lambda _n: None)
+    hd = next(g for g in plan.groups if g.label == "HD 219134 b")
+    check("HD 219134 b found the existing Variables\\HD219134 folder by sky position",
+          hd.folder == os.path.join(lib, "Variables", "HD219134", "29Nov26"), hd.folder)
+    check("flats go with the night's targets at the same camera angle", len(hd.flats) == counts["flats"])
+    dk = next(g for g in plan.groups if g.kind == "darks")
+    check("darks go to Darks\\120 Sec and will replace the old set (with its SHOBS-P masters)",
+          dk.folder == os.path.join(lib, "Darks", "120 Sec") and len(dk.old_set) == 3)
+    check("Preview folder left out", any("Preview" in n for n in plan.notes))
+    res = ingest.run(plan, replace={g.label for g in plan.replacements()})
+    check(f"{res.copied} files copied and verified", res.copied == plan.files - 1)
+    check("the damaged frame was caught and not left in the library",
+          len(res.failed) == 1 and "cut short" in res.failed[0][1]
+          and not os.path.exists(os.path.join(lib, "Exoplanet", "TOI-2046b", "29Nov26", "Lights",
+                                              os.path.basename(bad))))
+    check("the damaged frame's original is not offered for deletion", bad not in res.verified_sources)
+    names = os.listdir(os.path.join(lib, "Darks", "120 Sec"))
+    check("old dark set and its masters replaced",
+          "SHOBS-P masters" not in names and sorted(n for n in names if n.endswith(".fit"))[0].startswith("Dark_120"))
+    check("originals untouched after copying", os.path.exists(os.path.join(src, "Autorun", "Dark",
+                                                                             "Dark_120.0s_0000.fit")))
+    plan2 = ingest.scan(src, lib, ask_vsx=lambda _n: None)
+    res2 = ingest.run(plan2)
+    check("a second run finds the copies already there", res2.copied == 0 and res2.already == plan2.files - 1)
+    left = ingest.delete_originals(res.verified_sources)
+    check("originals deleted on request (the damaged one kept)",
+          not left and os.path.exists(bad) and not os.path.exists(os.path.join(src, "Autorun", "Dark",
+                                                                                 "Dark_120.0s_0000.fit")))
+    check("ingest log written", len(ingest.read_ingest_log()) == 2)
+
+
+def s4_window():
+    if os.name != "nt" and not os.environ.get("DISPLAY"):
+        say("  (no display here: skipped)")
+        return
+    import data_app
+    app = data_app.App(testing=True)
+    try:
+        app.update()
+        check("window opens on the first-run page", app.page_index == 2)
+        for i in range(3):
+            app.prefs["library"] = TMP
+            app.show_page(i)
+            app.update()
+        check("every page shows", True)
+    finally:
+        app.destroy()
+
+
+def s5_yours():
+    import json
+    p = os.path.join(REAL_DATA, "data_settings.json")
+    if not os.path.isfile(p):
+        say("  (no SHOBS-DATA settings yet: the first run asks for the library)")
+        return
+    try:
+        with open(p, encoding="utf-8") as fh:
+            s = json.load(fh)
+    except (OSError, ValueError) as exc:
+        say(f"  settings unreadable: {exc}")
+        return
+    lib = s.get("library") or ""
+    say(f"  library: {lib or '(not chosen)'}" + ("" if not lib or os.path.isdir(lib) else "  (not reachable now)"))
+    if lib and os.path.isdir(lib):
+        for sub in ("Exoplanet", "Variables", "Discovery", "Darks", "Bias"):
+            d = os.path.join(lib, sub)
+            say(f"    {sub}: " + (f"{len(os.listdir(d))} item(s)" if os.path.isdir(d) else "not there yet"))
+
+
+def main() -> int:
+    import settings
+    say(f"SHOBS-DATA self-test, version {settings.APP_VERSION}, {time.strftime('%Y-%m-%d %H:%M')}")
+    section("1  Environment", s1_environment)
+    section("2  Names and nights", s2_names)
+    section("3  A whole ingest (synthetic SSD and library)", s3_ingest)
+    section("4  The window", s4_window)
+    section("5  Your settings and library (read only)", s5_yours)
+    say("")
+    say("ALL PASSED" if not FAILS else f"FAILED: {len(FAILS)}: " + "; ".join(FAILS))
+    text = OUT.getvalue()
+    for path in (os.path.join(HERE, "selftest_log.txt"),
+                 os.path.join(os.path.expanduser("~"), "Downloads", "SHOBS-DATA_selftest_log.txt")):
+        try:
+            if os.path.isdir(os.path.dirname(path)):
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write(text)
+        except OSError:
+            pass
+    shutil.rmtree(TMP, ignore_errors=True)
+    return 0 if not FAILS else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

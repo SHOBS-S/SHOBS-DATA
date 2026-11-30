@@ -1,0 +1,1006 @@
+"""SHOBS-DATA: Shiloh Hill Observatory Data Ingest and Library (M1: verified ingest).
+
+Pages: Ingest (scan a source, check where each night goes, Copy and verify), Ingest log, Settings (the library and the
+night-folder names; also the first-run page). The work is in ingest.py; this file is only the window.
+House rules: one busy bar at the lower left with words (counts in the words); every button darkens when pressed and
+is greyed (with the reason on hover) when it cannot work, never a live button that scolds; ✖/⚠ only for things that
+need action; nothing is deleted without asking."""
+from __future__ import annotations
+
+import os
+import queue
+import sys
+import threading
+import traceback
+import tkinter as tk
+from tkinter import filedialog, ttk
+
+import ingest
+import settings
+import style
+from style import px
+
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+APP_USER_MODEL_ID = "ShilohHill.SHOBS-DATA"
+PAGES = ("Ingest", "Ingest log", "Settings")
+SUBTITLES = {
+    "Ingest": "Copy a night's frames from the ASIAIR SSD (or any folder) into your library, each copy proven "
+              "against its original. The originals are never changed.",
+    "Ingest log": "Every ingest: when, from where, how many files, and anything that did not verify.",
+    "Settings": "Where your library is, and how night folders are named.",
+}
+
+
+def set_app_id() -> None:
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_USER_MODEL_ID)
+    except Exception:
+        pass
+
+
+def volume_label(path: str) -> str:
+    """'E:\\  (ASISSD)' on Windows when the drive has a label; else the path."""
+    if sys.platform != "win32" or not path:
+        return path
+    try:
+        import ctypes
+        root = os.path.splitdrive(os.path.abspath(path))[0] + "\\"
+        buf = ctypes.create_unicode_buffer(261)
+        if ctypes.windll.kernel32.GetVolumeInformationW(root, buf, 261, None, None, None, None, 0) and buf.value:
+            return f"{path}  ({buf.value})"
+    except Exception:
+        pass
+    return path
+
+
+def human_bytes(n: float) -> str:
+    for unit in ("bytes", "KB", "MB", "GB", "TB"):
+        if n < 1000 or unit == "TB":
+            return f"{n:,.0f} {unit}" if unit == "bytes" else f"{n:.1f} {unit}"
+        n /= 1000.0
+    return f"{n:.1f} TB"
+
+
+def human_time(s: float) -> str:
+    s = int(round(s))
+    if s < 60:
+        return f"{s} s"
+    return f"{s // 60} min {s % 60:02d} s"
+
+
+def open_folder(path: str) -> None:
+    try:
+        if sys.platform == "win32":
+            os.startfile(path)                 # noqa: S606
+        elif sys.platform == "darwin":
+            import subprocess
+            subprocess.Popen(["open", path])
+        else:
+            import subprocess
+            subprocess.Popen(["xdg-open", path])
+    except Exception as exc:
+        settings.log(f"open folder {path}: {exc!r}")
+
+
+# ---- small parts ----------------------------------------------------------------------------------------------------
+class Tip:
+    """A hover note on a widget; text is words or a function giving them ("" = none)."""
+
+    def __init__(self, widget, text):
+        self.widget, self.text, self.win, self.job = widget, text, None, None
+        widget.bind("<Enter>", self._enter, add="+")
+        widget.bind("<Leave>", self._leave, add="+")
+        widget.bind("<ButtonPress>", self._leave, add="+")
+
+    def words(self) -> str:
+        try:
+            return (self.text() if callable(self.text) else self.text) or ""
+        except Exception:
+            return ""
+
+    def _enter(self, _e=None):
+        self._leave()
+        self.job = self.widget.after(450, self._show)
+
+    def _show(self):
+        self.job = None
+        w = self.words()
+        if not w:
+            return
+        try:
+            x = self.widget.winfo_rootx() + px(self.widget, 10)
+            y = self.widget.winfo_rooty() + self.widget.winfo_height() + px(self.widget, 4)
+            self.win = tk.Toplevel(self.widget)
+            self.win.wm_overrideredirect(True)
+            self.win.wm_geometry(f"+{x}+{y}")
+            ttk.Label(self.win, text=w, style="Card.TLabel", padding=px(self.widget, 6), relief="solid",
+                      borderwidth=1, wraplength=px(self.widget, 360), justify=tk.LEFT).pack()
+        except tk.TclError:
+            self.win = None
+
+    def _leave(self, _e=None):
+        if self.job is not None:
+            try:
+                self.widget.after_cancel(self.job)
+            except tk.TclError:
+                pass
+            self.job = None
+        if self.win is not None:
+            try:
+                self.win.destroy()
+            except tk.TclError:
+                pass
+            self.win = None
+
+
+class Gates:
+    """Buttons greyed until they can work (House rule: grey out, never a live button that scolds). why() gives ""
+    when the button can work, else the reason, shown on hover while greyed."""
+
+    def __init__(self):
+        self.items: list = []
+
+    def add(self, widget, why, tip=None):
+        self.items.append((widget, why))
+        Tip(widget, lambda: why() or (tip() if callable(tip) else (tip or "")))
+        return widget
+
+    def refresh(self):
+        for w, why in self.items:
+            try:
+                reason = why()
+                w.state(["disabled"] if reason else ["!disabled"])
+            except tk.TclError:
+                pass
+            except Exception:
+                traceback.print_exc()
+
+
+def ask(parent, title: str, text: str, buttons: list[tuple[str, str]], safe: str, green: str | None = None) -> str:
+    """A question in its own small window; buttons (key, words); Escape and closing the window answer safe, Enter
+    answers the focused button (the safe one at first)."""
+    win = tk.Toplevel(parent)
+    win.title(title)
+    win.configure(bg=style.CARD)
+    win.transient(parent)
+    win.resizable(False, False)
+    answer = {"key": safe}
+    body = ttk.Frame(win, style="Card.TFrame", padding=(px(win, 20), px(win, 16)))
+    body.pack(fill=tk.BOTH, expand=True)
+    ttk.Label(body, text=title, style="Section.TLabel").pack(anchor="w", pady=(0, px(win, 8)))
+    ttk.Label(body, text=text, style="Card.TLabel", wraplength=px(win, 520), justify=tk.LEFT).pack(anchor="w")
+    row = ttk.Frame(body, style="Card.TFrame")
+    row.pack(anchor="e", pady=(px(win, 16), 0))
+
+    def done(key):
+        answer["key"] = key
+        win.destroy()
+    first = None
+    for key, words in buttons:
+        b = ttk.Button(row, text=words, style="Green.TButton" if key == green else "TButton",
+                       command=lambda k=key: done(k))
+        b.pack(side=tk.LEFT, padx=(px(win, 8), 0))
+        b.bind("<Return>", lambda _e, k=key: done(k))
+        if key == safe:
+            first = b
+    win.protocol("WM_DELETE_WINDOW", lambda: done(safe))
+    win.bind("<Escape>", lambda _e: done(safe))
+    win.update_idletasks()
+    try:
+        x = parent.winfo_rootx() + (parent.winfo_width() - win.winfo_width()) // 2
+        y = parent.winfo_rooty() + (parent.winfo_height() - win.winfo_height()) // 3
+        win.geometry(f"+{max(0, x)}+{max(0, y)}")
+    except tk.TclError:
+        pass
+    if first is not None:
+        first.focus_set()
+    if getattr(parent, "testing", False) and getattr(parent, "answers", None) is not None:
+        key = parent.answers.pop(0) if parent.answers else safe
+        parent.asked.append((title, text))
+        win.after(10, lambda: done(key))
+    try:
+        win.grab_set()
+    except tk.TclError:
+        pass
+    parent.wait_window(win)
+    return answer["key"]
+
+
+class Jobs:
+    """Work in a thread, its result back on the main thread; every job shows on the busy bar with its words."""
+
+    def __init__(self, app):
+        self.app = app
+        self.q: queue.Queue = queue.Queue()
+        self.active = 0
+        self.cancel = threading.Event()
+        self._poll()
+
+    @property
+    def busy(self) -> bool:
+        return self.active > 0
+
+    def run(self, work, done, label: str):
+        """work(step, cancel) runs in a thread; done(result, exc) runs here."""
+        self.active += 1
+        self.cancel = threading.Event()
+        cancel = self.cancel
+        tok = self.app.busy_bar.begin(label + "…")
+
+        def step(text):
+            self.q.put(("words", tok, str(text).rstrip(".…") + "…"))
+
+        def target():
+            try:
+                self.q.put(("done", (done, tok), (work(step, cancel), None)))
+            except Exception as exc:
+                settings.log(f"{label} failed: {exc!r}\n{traceback.format_exc()}")
+                self.q.put(("done", (done, tok), (None, exc)))
+        threading.Thread(target=target, daemon=True).start()
+        self.app.refresh_gates()
+
+    def _poll(self):
+        try:
+            while True:
+                kind, a, b = self.q.get_nowait()
+                if kind == "words":
+                    self.app.busy_bar.words(a, b)
+                    continue
+                done, tok = a
+                self.active -= 1
+                self.app.busy_bar.end(tok)
+                try:
+                    done(*b)
+                except Exception:
+                    self.app.report_callback_exception(*sys.exc_info())
+                self.app.refresh_gates()
+        except queue.Empty:
+            pass
+        try:
+            self.app.after(60, self._poll)
+        except tk.TclError:
+            pass
+
+    def wait(self, timeout: float = 60.0) -> bool:
+        """Tests: pump the event loop until no job is running."""
+        import time
+        t0 = time.time()
+        while self.active and time.time() - t0 < timeout:
+            self.app.update()
+            time.sleep(0.02)
+        self.app.update()
+        return not self.active
+
+
+# ---- Settings (and the first run) -----------------------------------------------------------------------------------
+class SettingsPage:
+    def __init__(self, app: "App", parent):
+        self.app = app
+        f = self.frame = ttk.Frame(parent, style="Card.TFrame")
+        self.intro = tk.StringVar()
+        ttk.Label(f, textvariable=self.intro, style="Card.TLabel", wraplength=px(f, 760), justify=tk.LEFT).pack(
+            anchor="w", pady=(0, px(f, 12)))
+        row = ttk.Frame(f, style="Card.TFrame")
+        row.pack(anchor="w", fill=tk.X)
+        ttk.Label(row, text="Library folder", style="Bold.TLabel", width=16).pack(side=tk.LEFT)
+        self.library = tk.StringVar(value=app.prefs.get("library") or "")
+        e = ttk.Entry(row, textvariable=self.library, width=60)
+        e.pack(side=tk.LEFT, padx=(0, px(f, 8)))
+        e.bind("<KeyRelease>", lambda _e: self.update_hint())
+        ttk.Button(row, text="Browse…", command=self.browse).pack(side=tk.LEFT)
+        self.hint = tk.StringVar()
+        ttk.Label(f, textvariable=self.hint, style="Hint.TLabel", wraplength=px(f, 760), justify=tk.LEFT).pack(
+            anchor="w", padx=(px(f, 132), 0), pady=(px(f, 4), px(f, 12)))
+        box = ttk.LabelFrame(f, text="Night folder names", style="Group.TLabelframe", padding=px(f, 12))
+        box.pack(anchor="w", fill=tk.X, pady=(0, px(f, 12)))
+        self.night_style = tk.StringVar(value=app.prefs.get("night_style", "start"))
+        for key, words in (("start", "29Nov26  (the date the night starts: the observing convention)"),
+                           ("both", "29-30Nov26  (both dates)"), ("iso", "2026-11-29")):
+            ttk.Radiobutton(box, text=words, value=key, variable=self.night_style,
+                            style="Card.TRadiobutton").pack(anchor="w", pady=px(f, 1))
+        ttk.Label(box, text="A night runs noon to noon in local time, so frames from 04:00 on 30 Nov file under 29 Nov. "
+                            "A night folder already there is used whatever its style.",
+                  style="Hint.TLabel", wraplength=px(f, 720), justify=tk.LEFT).pack(anchor="w", pady=(px(f, 6), 0))
+        self.where = tk.StringVar()
+        ttk.Label(f, textvariable=self.where, style="Card.TLabel", wraplength=px(f, 760), justify=tk.LEFT).pack(
+            anchor="w", pady=(0, px(f, 16)))
+        self.save_button = style.green_button(f, "Save", self.save)
+        self.save_button.pack(anchor="w")
+        app.gates.add(self.save_button, self.save_why)
+        self.update_hint()
+
+    @property
+    def first_run(self) -> bool:
+        return not self.app.prefs.get("library")
+
+    def refresh(self):
+        if self.first_run:
+            self.intro.set("Welcome. Pick the folder SHOBS-DATA copies every night's frames into: your library. It can "
+                           "be any drive or folder; SHOBS-DATA never assumes one.")
+            self.save_button.configure(text="Use this library")
+        else:
+            self.intro.set("")
+            self.save_button.configure(text="Save")
+        self.update_hint()
+
+    def browse(self):
+        p = filedialog.askdirectory(parent=self.app, title="Choose your library folder",
+                                    initialdir=self.library.get() or os.path.expanduser("~"))
+        if p:
+            self.library.set(os.path.normpath(p))
+            self.update_hint()
+
+    def save_why(self) -> str:
+        if self.app.jobs.busy:
+            return "Wait for the running job to finish."
+        p = self.library.get().strip()
+        if not p:
+            return "Pick the library folder first."
+        if not os.path.isdir(p):
+            return "That folder does not exist. Pick one that does (or make it first)."
+        if (p == (self.app.prefs.get("library") or "") and self.night_style.get() == self.app.prefs.get("night_style")
+                and not self.first_run):
+            return "Nothing has changed."
+        return ""
+
+    def update_hint(self):
+        p = self.library.get().strip()
+        if p and os.path.isdir(p):
+            have = [w for w in ingest.WORK_DIRS if os.path.isdir(os.path.join(p, w))]
+            if have:
+                self.hint.set(f"Found {', '.join(have)} here. New nights go into them; nothing already here is moved "
+                              "or renamed.")
+            else:
+                self.hint.set("Exoplanet, Variables and Discovery folders will be made here as nights come in.")
+            self.where.set(f"Darks and bias serve every kind of work, so they go to two folders at the top of the "
+                           f"library: {os.path.join(p, 'Darks')} (one folder per exposure, e.g. 120 Sec) and "
+                           f"{os.path.join(p, 'Bias')}. A new set replaces the old one, after you agree. Flats stay "
+                           "with their night.")
+        else:
+            self.hint.set("")
+            self.where.set("")
+        self.app.refresh_gates()
+
+    def save(self):
+        if self.save_why():
+            return
+        first = self.first_run
+        self.app.prefs["library"] = os.path.normpath(self.library.get().strip())
+        self.app.prefs["night_style"] = self.night_style.get()
+        if settings.save(self.app.prefs):
+            self.app.set_status(f"Library: {self.app.prefs['library']}")
+        else:
+            self.app.set_status(f"✖ The settings could not be saved in {settings.settings_path()}.")
+        settings.log(f"library {self.app.prefs['library']}, night style {self.app.prefs['night_style']}")
+        self.app.refresh_steps()
+        if first:
+            self.app.show_page(0)
+        self.app.refresh_gates()
+
+
+# ---- Ingest ---------------------------------------------------------------------------------------------------------
+COLS = ("night", "target", "work", "lights", "flats", "darks", "bias", "dest", "state")
+HEADS = {"night": "Night", "target": "Target", "work": "Work", "lights": "Lights", "flats": "Flats",
+         "darks": "Darks", "bias": "Bias", "dest": "Goes to", "state": "State"}
+
+
+class IngestPage:
+    def __init__(self, app: "App", parent):
+        self.app = app
+        self.plan: ingest.Plan | None = None
+        self.result: ingest.Result | None = None
+        self.running = False
+        f = self.frame = ttk.Frame(parent, style="Card.TFrame")
+        row = ttk.Frame(f, style="Card.TFrame")
+        row.pack(fill=tk.X)
+        ttk.Label(row, text="Source", style="Bold.TLabel", width=8).pack(side=tk.LEFT)
+        self.source = tk.StringVar(value=app.prefs.get("last_source") or "")
+        self.source_entry = ttk.Entry(row, textvariable=self.source)
+        self.source_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, px(f, 8)))
+        self.source_entry.bind("<Return>", lambda _e: self.scan())
+        self.browse_button = ttk.Button(row, text="Browse…", command=self.browse)
+        self.browse_button.pack(side=tk.LEFT)
+        app.gates.add(self.browse_button, lambda: "Wait for the running job to finish." if app.jobs.busy else "")
+        self.scan_button = ttk.Button(row, text="Scan", command=self.scan)
+        self.scan_button.pack(side=tk.LEFT, padx=(px(f, 6), 0))
+        app.gates.add(self.scan_button, self.scan_why, "Read the frames' headers again")
+        self.scanned = tk.StringVar()
+        ttk.Label(f, textvariable=self.scanned, style="Hint.TLabel").pack(anchor="w", padx=(px(f, 74), 0),
+                                                                           pady=(px(f, 2), px(f, 8)))
+        tf = ttk.Frame(f, style="Card.TFrame")
+        tf.pack(fill=tk.BOTH, expand=True)
+        self.tree = ttk.Treeview(tf, columns=COLS, show="headings", selectmode="browse", height=8)
+        widths = {"night": 84, "target": 230, "work": 96, "lights": 56, "flats": 56, "darks": 56, "bias": 56,
+                  "dest": 240, "state": 200}
+        for c in COLS:
+            self.tree.heading(c, text=HEADS[c])
+            num = c in ("lights", "flats", "darks", "bias")
+            self.tree.column(c, width=px(f, widths[c]), anchor="center" if num else "w",
+                             stretch=c in ("dest", "target"))
+        sb = ttk.Scrollbar(tf, orient=tk.VERTICAL, command=self.tree.yview)
+        self.tree.configure(yscrollcommand=sb.set)
+        self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        sb.pack(side=tk.LEFT, fill=tk.Y)
+        style.fit_headings(self.tree)
+        style.HeadingTips(self.tree, {
+            "work": "Exoplanet, Variables or Discovery: the folder a new target goes under. Click a target's Work "
+                    "to change it.",
+            "dest": "The folder these frames go to, inside your library (shown at the lower left). Darks and bias go "
+                    "to the library's Darks and Bias folders.",
+            "night": "The local date the night starts (noon to noon)."})
+        self.tree.bind("<ButtonRelease-1>", self.on_click, add="+")
+        self.work_box = None
+        self.notes = tk.StringVar()
+        self.notes_label = ttk.Label(f, textvariable=self.notes, style="Card.TLabel", wraplength=px(f, 900),
+                                     justify=tk.LEFT)
+        self.notes_label.pack(anchor="w", fill=tk.X, pady=(px(f, 10), px(f, 6)))
+        style_follow(self.notes_label, f)
+        btns = ttk.Frame(f, style="Card.TFrame")
+        btns.pack(anchor="w", pady=(px(f, 6), 0))
+        self.go_button = style.green_button(btns, "Copy and verify", self.go)
+        self.go_button.pack(side=tk.LEFT)
+        app.gates.add(self.go_button, self.go_why)
+        self.cancel_button = ttk.Button(btns, text="Cancel", command=self.cancel)
+        self.cancel_button.pack(side=tk.LEFT, padx=(px(f, 8), 0))
+        app.gates.add(self.cancel_button, lambda: "" if app.jobs.busy else "Nothing is running.")
+        self.open_button = ttk.Button(btns, text="Open the library", command=lambda: open_folder(
+            app.prefs.get("library") or ""))
+        self.open_button.pack(side=tk.LEFT, padx=(px(f, 24), 0))
+        app.gates.add(self.open_button, lambda: "" if os.path.isdir(app.prefs.get("library") or "") else
+                      "No library folder yet (Settings).")
+
+    def refresh(self):
+        self.fill()
+
+    # -- scanning
+    def scan_why(self) -> str:
+        if self.app.jobs.busy:
+            return "Wait for the running job to finish."
+        if not self.app.prefs.get("library"):
+            return "Choose your library first (Settings)."
+        if not self.source.get().strip():
+            return "Pick the source first (Browse…)."
+        if not os.path.exists(self.source.get().strip()):
+            return "That source folder is not there (is the SSD plugged in?)."
+        return ""
+
+    def browse(self):
+        start = self.source.get().strip() or os.path.expanduser("~")
+        p = filedialog.askdirectory(parent=self.app, title="Choose the source: the ASIAIR SSD or a capture folder",
+                                    initialdir=start if os.path.isdir(start) else os.path.expanduser("~"))
+        if p:
+            self.source.set(os.path.normpath(p))
+            self.scan()
+
+    def scan(self):
+        if self.scan_why():
+            return
+        src = os.path.normpath(self.source.get().strip())
+        self.source.set(src)
+        self.app.prefs["last_source"] = src
+        settings.save(self.app.prefs)
+        self.plan, self.result = None, None
+        self.scanned.set("")
+        self.notes.set("")
+        self.fill()
+        lib, style_ = self.app.prefs["library"], self.app.prefs.get("night_style", "start")
+        ask_vsx = getattr(self.app, "ask_vsx", None)
+        self.app.jobs.run(lambda step, cancel: ingest.scan(src, lib, style_, step, ask_vsx=ask_vsx, cancel=cancel),
+                          self.scanned_done, f"Scanning {src}")
+
+    def scanned_done(self, plan, exc):
+        if exc is not None:
+            self.app.set_status(f"✖ The scan stopped: {exc}. Details are in {settings.log_path()}.")
+            return
+        self.plan = plan
+        n = plan.files
+        src = volume_label(plan.source)
+        if plan.groups:
+            uniq = len({f.path for g in plan.groups for f in g.frames + g.flats})
+            self.scanned.set(f"{src}: {uniq} FITS files, {human_bytes(plan.total_bytes)}. Nights by local date at the "
+                             "start of the night (noon to noon).")
+            self.app.set_status(f"Ready: {len(plan.groups)} row{'s' if len(plan.groups) != 1 else ''} found. Check "
+                                "the table, then press Copy and verify.")
+        else:
+            self.scanned.set(f"{src}: no frames to copy.")
+            self.app.set_status("No FITS frames found in the source." if not plan.notes else plan.notes[0])
+        self.fill()
+        self.show_notes()
+        self.go_button.configure(text=f"Copy and verify ({n} file{'s' if n != 1 else ''})" if n else
+                                 "Copy and verify")
+
+    # -- the table
+    def fill(self):
+        self.close_work_box()
+        self.tree.delete(*self.tree.get_children())
+        if not self.plan:
+            return
+        for i, g in enumerate(self.plan.groups):
+            night = ingest.night_name(g.night, self.plan.style) if g.night else ""
+            lib = self.plan.library
+            dest = os.path.relpath(g.folder, lib) if lib and g.folder.startswith(lib) else g.folder
+            work = g.work if g.kind == "target" else "All work" if g.kind in ("darks", "bias") else ""
+            target = g.target_name if g.kind == "target" and g.existing else g.label
+            if g.kind == "target" and g.existing and g.existing.name != g.label:
+                target = f"{g.label} → {g.existing.name}"
+            vals = {"night": night, "target": target, "work": work,
+                    "lights": g.count("light") or "—", "flats": g.count("flat") or "—",
+                    "darks": g.count("dark") or "—", "bias": g.count("bias") or "—", "dest": dest,
+                    "state": self.state_words(g)}
+            self.tree.insert("", tk.END, iid=str(i), values=[vals[c] for c in COLS])
+
+    def state_words(self, g) -> str:
+        if self.running or self.result:
+            if g.kind in ("darks", "bias") and g.old_set and g.state == "Ready":
+                return "Waiting (replaces the old set)"
+            return g.state if g.state != "Ready" else "Waiting"
+        if g.kind in ("darks", "bias") and g.old_set:
+            return "Replaces the old set"
+        return "Ready (see the note below)" if g.note.startswith("⚠") else "Ready"
+
+    def show_notes(self):
+        p = self.plan
+        lines = []
+        if p:
+            lines += p.notes
+            for g in p.groups:
+                if g.note.startswith("⚠"):
+                    lines.append(f"{g.note} ({g.label})")
+                if g.kind == "target" and not g.existing:
+                    lines.append(f"{g.label} is new to the library: {g.work} ({g.work_why}). Click its Work to "
+                                 "change it.")
+        self.notes.set("\n".join(lines))
+        try:
+            self.notes_label.configure(style="Warn.TLabel" if any(x.startswith(("⚠", "✖")) for x in lines)
+                                       else "Card.TLabel")
+        except tk.TclError:
+            pass
+
+    def on_click(self, e):
+        if self.app.jobs.busy or self.result is not None or not self.plan:
+            return
+        if self.tree.identify_region(e.x, e.y) != "cell" or self.tree.identify_column(e.x) != "#3":
+            return
+        iid = self.tree.identify_row(e.y)
+        if not iid:
+            return
+        g = self.plan.groups[int(iid)]
+        if g.kind != "target":
+            return
+        self.open_work_box(iid, g)
+
+    def open_work_box(self, iid, g):
+        self.close_work_box()
+        x, y, w, h = self.tree.bbox(iid, "work")
+        box = ttk.Combobox(self.tree, values=list(ingest.WORK_DIRS), state="readonly", width=12)
+        box.set(g.work)
+        box.place(x=x, y=y, width=max(w, px(self.tree, 110)), height=h)
+        self.work_box = box
+
+        def chosen(_e=None):
+            v = box.get()
+            self.close_work_box()
+            if v != g.work:
+                self.plan.set_work(g, v)
+                self.fill()
+                self.show_notes()
+                self.app.set_status(f"{g.label} goes to {g.folder}.")
+        box.bind("<<ComboboxSelected>>", chosen)
+        box.bind("<Escape>", lambda _e: self.close_work_box())
+        box.bind("<FocusOut>", lambda _e: self.close_work_box())
+        box.focus_set()
+        try:
+            box.event_generate("<Button-1>")
+        except tk.TclError:
+            pass
+
+    def close_work_box(self):
+        if self.work_box is not None:
+            try:
+                self.work_box.destroy()
+            except tk.TclError:
+                pass
+            self.work_box = None
+
+    # -- copying
+    def go_why(self) -> str:
+        if self.app.jobs.busy:
+            return "Wait for the running job to finish."
+        if self.result is not None:
+            return "Done. Scan again to copy more."
+        if not self.plan:
+            return "Pick the source first (Browse…); SHOBS-DATA reads it and shows where everything goes."
+        if not self.plan.files:
+            return "There is nothing to copy from this source."
+        try:
+            free = __import__("shutil").disk_usage(self.plan.library).free
+        except OSError:
+            return f"The library {self.plan.library} cannot be reached."
+        need = sum(f.size for g in self.plan.groups for f in g.frames + g.flats)
+        if need > free:
+            return (f"Not enough room in the library: it needs {human_bytes(need)} and "
+                    f"{human_bytes(free)} is free.")
+        return ""
+
+    def go(self):
+        if self.go_why():
+            return
+        plan = self.plan
+        replace = set()
+        reps = plan.replacements()
+        if reps:
+            lines = []
+            for g in reps:
+                lines.append(f"• {g.label}: {len(g.frames)} new frame{'s' if len(g.frames) != 1 else ''} replace "
+                             f"{ingest.describe_old_set(g.old_set)} in {g.folder}")
+            text = ("\n".join(lines) + "\n\nThe new set is copied and verified first; only then does the old set "
+                    "go to the Recycle Bin (SHOBS-P's masters made from it go too, so it builds new ones). "
+                    "Keep the old sets: the new ones are not copied, so sets never mix.")
+            key = ask(self.app, "Replace the old sets?", text,
+                      [("replace", "Replace"), ("keep", "Keep the old sets"), ("cancel", "Cancel")], safe="cancel",
+                      green="replace")
+            if key == "cancel":
+                self.app.set_status("Nothing copied.")
+                return
+            if key == "replace":
+                replace = {g.label for g in reps}
+        self.running = True
+        self.close_work_box()
+        self.fill()
+        self._tick()
+        self.app.jobs.run(lambda step, cancel: ingest.run(plan, step, cancel, replace=replace), self.done,
+                          "Copying and verifying")
+
+    def _tick(self):
+        if not self.running:
+            return
+        for i, g in enumerate(self.plan.groups if self.plan else []):
+            try:
+                self.tree.set(str(i), "state", self.state_words(g))
+            except tk.TclError:
+                pass
+        self.app.after(400, self._tick)
+
+    def cancel(self):
+        if self.app.jobs.busy:
+            self.app.jobs.cancel.set()
+            self.app.set_status("Stopping after the current file…")
+
+    def done(self, res, exc):
+        self.running = False
+        if exc is not None:
+            self.app.set_status(f"✖ Copying stopped: {exc}. Details are in {settings.log_path()}.")
+            return
+        self.result = res
+        self.fill()
+        p = self.plan
+        size = human_bytes(res.bytes)
+        if res.cancelled:
+            self.app.set_status(f"Called off: {res.verified} file{'s' if res.verified != 1 else ''} copied and "
+                                "verified before the stop; nothing half-copied was left.")
+        elif res.failed:
+            self.app.set_status(f"✖ {len(res.failed)} file{'s' if len(res.failed) != 1 else ''} did not verify; "
+                                f"{res.verified} did ({size}). The failed ones are listed below.")
+        else:
+            extra = f" ({res.already} were already there)" if res.already else ""
+            self.app.set_status(f"✔ Done: all {res.verified} files copied and verified{extra} ({size}, "
+                                f"{human_time(res.seconds)}).")
+        lines = []
+        for a, b in res.replaced:
+            lines.append(f"{a}: replaced {b} (in the Recycle Bin).")
+        for a, b in res.replace_problems:
+            lines.append(f"✖ {a}: {b}")
+        for path, why in res.failed[:12]:
+            lines.append(f"✖ {os.path.basename(path)}: {why}")
+        if len(res.failed) > 12:
+            lines.append(f"✖ … and {len(res.failed) - 12} more (all in {settings.log_path()}).")
+        if res.verified:
+            lines.append("An ingest log is in each night folder (ingest_log.txt).")
+        self.notes.set("\n".join(lines))
+        try:
+            self.notes_label.configure(style="Warn.TLabel" if any(x.startswith("✖") for x in lines)
+                                       else "Card.TLabel")
+        except tk.TclError:
+            pass
+        self.app.log_page.refresh()
+        if res.verified_sources and not res.cancelled:
+            self.offer_delete(res)
+
+    def offer_delete(self, res):
+        n = len(res.verified_sources)
+        src = volume_label(self.plan.source)
+        size = sum(os.path.getsize(p) for p in res.verified_sources if os.path.exists(p))
+        text = (f"All {n} of these files were copied to the library and verified, so the copies in {src} are no "
+                f"longer needed. Deleting them frees {human_bytes(size)}.")
+        if res.failed:
+            text += f"\n\nThe {len(res.failed)} that did not verify stay where they are."
+        text += "\n\nDeleting can't be undone."
+        key = ask(self.app, f"Delete the originals from {src}?", text,
+                  [("keep", "Keep them"), ("delete", f"Delete the {n} originals")], safe="keep")
+        if key != "delete":
+            self.app.set_status(self.app.status_var.get() + "  Originals kept.")
+            return
+        paths = list(res.verified_sources)
+        self.app.jobs.run(lambda step, cancel: ingest.delete_originals(paths, step), self.deleted,
+                          "Deleting the originals")
+
+    def deleted(self, failed, exc):
+        n = len(self.result.verified_sources) if self.result else 0
+        if exc is not None or failed:
+            k = len(failed or [])
+            self.app.set_status(f"✖ {k} original{'s' if k != 1 else ''} could not be deleted"
+                                + (f" ({failed[0][1]})" if failed else f": {exc}") + ".")
+            ingest.note_deleted(n - k)
+        else:
+            self.app.set_status(f"✔ Deleted the {n} originals from the source.")
+            ingest.note_deleted(n)
+        self.app.log_page.refresh()
+
+
+def norm(s: str) -> str:
+    return ingest.norm_name(s)
+
+
+def style_follow(label, container, pad: int = 40):
+    def on(e):
+        try:
+            label.configure(wraplength=max(300, int(e.width) - px(container, pad)))
+        except tk.TclError:
+            pass
+    container.bind("<Configure>", on, add="+")
+
+
+# ---- Ingest log -----------------------------------------------------------------------------------------------------
+class LogPage:
+    COLS = ("when", "source", "files", "verified", "failed", "deleted", "time")
+    HEADS = {"when": "When", "source": "Source", "files": "Files", "verified": "Verified", "failed": "Failed",
+             "deleted": "Originals deleted", "time": "Took"}
+
+    def __init__(self, app: "App", parent):
+        self.app = app
+        f = self.frame = ttk.Frame(parent, style="Card.TFrame")
+        self.tree = ttk.Treeview(f, columns=self.COLS, show="headings", selectmode="browse", height=8)
+        for c in self.COLS:
+            self.tree.heading(c, text=self.HEADS[c])
+            self.tree.column(c, width=px(f, 300 if c == "source" else 140 if c == "when" else 90),
+                             anchor="w" if c in ("when", "source") else "center", stretch=c == "source")
+        style.fit_headings(self.tree)
+        self.tree.pack(fill=tk.BOTH, expand=True)
+        self.tree.bind("<<TreeviewSelect>>", lambda _e: self.show())
+        self.detail = tk.Text(f, height=10, wrap="none", font=(style.MONO_FONT, 10), bg="#f7f9fa", relief="flat",
+                              borderwidth=1)
+        self.detail.pack(fill=tk.BOTH, expand=True, pady=(px(f, 8), 0))
+        row = ttk.Frame(f, style="Card.TFrame")
+        row.pack(anchor="w", pady=(px(f, 8), 0))
+        self.open_button = ttk.Button(row, text="Open this folder", command=self.open_selected)
+        self.open_button.pack(side=tk.LEFT)
+        app.gates.add(self.open_button, lambda: "" if self.selected_folder() else
+                      "Select an ingest, then a line in it with a folder (or the ingest's first folder is used).")
+        self.entries: list = []
+
+    def refresh(self):
+        self.entries = list(reversed(ingest.read_ingest_log()))
+        self.tree.delete(*self.tree.get_children())
+        for i, e in enumerate(self.entries):
+            self.tree.insert("", tk.END, iid=str(i), values=(
+                e.get("when", ""), e.get("source", ""), e.get("files", 0),
+                (e.get("copied", 0) or 0) + (e.get("already", 0) or 0),
+                ("✖ " if e.get("failed") else "") + str(e.get("failed", 0)),
+                e.get("deleted_originals", 0), human_time(e.get("seconds", 0) or 0)))
+        if self.entries:
+            self.tree.selection_set("0")
+        self.show()
+        self.app.refresh_gates()
+
+    def current(self):
+        sel = self.tree.selection()
+        return self.entries[int(sel[0])] if sel else None
+
+    def show(self):
+        e = self.current()
+        self.detail.configure(state="normal")
+        self.detail.delete("1.0", tk.END)
+        if e:
+            out = [f"{e.get('when')}  from {e.get('source')}  into {e.get('library')}"]
+            if e.get("cancelled"):
+                out.append("Called off before the end.")
+            for r in e.get("replaced", []):
+                out.append(f"Replaced: {r}")
+            for g in e.get("groups", []):
+                out.append(f"  {g.get('night', ''):12s} {g.get('label', '')[:34]:34s} {g.get('verified', 0):>4}/"
+                           f"{g.get('files', 0):<4} {g.get('state', '')[:30]:30s} {g.get('folder', '')}")
+            self.detail.insert("1.0", "\n".join(out))
+        self.detail.configure(state="disabled")
+        self.app.refresh_gates()
+
+    def selected_folder(self) -> str:
+        e = self.current()
+        if not e:
+            return ""
+        for g in e.get("groups", []):
+            if g.get("verified") and os.path.isdir(g.get("folder", "")):
+                return g["folder"]
+        return ""
+
+    def open_selected(self):
+        p = self.selected_folder()
+        if p:
+            open_folder(p)
+
+
+# ---- the window -----------------------------------------------------------------------------------------------------
+class App(tk.Tk):
+    def __init__(self, testing: bool = False):
+        style.enable_windows_dpi()
+        set_app_id()
+        super().__init__(className="SHOBS-DATA")
+        self.testing = testing
+        self.answers: list | None = None      # tests: answers to the next questions
+        self.asked: list = []
+        self.title(settings.APP_TITLE)
+        self.configure(bg=style.FRAME_BG)
+        self._set_window_icon()
+        style.setup(self)
+        self.prefs = settings.load()
+        self.gates = Gates()
+        self.jobs = Jobs(self)
+        self._build()
+        self._place_window()
+        self.refresh_steps()
+        self.show_page(2 if not self.prefs.get("library") else 0)
+        self.set_status("First run: choose a library folder to start." if not self.prefs.get("library") else
+                        f"Library: {self.prefs['library']}")
+        settings.log(f"opened {settings.WRITTEN_BY}")
+        self._gate_tick()
+
+    def _gate_tick(self):
+        """Typing in a box changes what a button can do: the gates are looked at twice a second."""
+        self.refresh_gates()
+        try:
+            self.after(500, self._gate_tick)
+        except tk.TclError:
+            pass
+
+    def _set_window_icon(self):
+        ico = os.path.join(APP_DIR, "shobs_data.ico")
+        png = os.path.join(APP_DIR, "shobs_data.png")
+        try:
+            if sys.platform == "win32" and os.path.exists(ico):
+                self.iconbitmap(default=ico)
+            elif os.path.exists(png):
+                self._icon_image = tk.PhotoImage(master=self, file=png)
+                self.iconphoto(True, self._icon_image)
+        except Exception:
+            pass
+
+    def report_callback_exception(self, exc, val, tb):
+        text = "".join(traceback.format_exception(exc, val, tb))
+        settings.log("Error in the window; traceback follows.\n" + text)
+        try:
+            self.set_status(f"✖ Something went wrong: {val}. Details are in {settings.log_path()}.")
+        except Exception:
+            pass
+        if self.testing:
+            raise val
+
+    def destroy(self):
+        try:
+            for aid in self.tk.splitlist(self.tk.call("after", "info")):
+                try:
+                    self.tk.call("after", "cancel", aid)
+                except tk.TclError:
+                    pass
+        except tk.TclError:
+            pass
+        super().destroy()
+
+    def set_status(self, text: str):
+        self.status_var.set(text or "")
+        kind = style.kind_of(text or "")
+        self.status_label.configure(style={"bad": "StatusBad.TLabel", "warn": "StatusWarn.TLabel"}.get(
+            kind, "Status.TLabel"))
+
+    def refresh_gates(self):
+        if getattr(self, "gates", None) is not None:
+            self.gates.refresh()
+            self.refresh_steps()
+
+    def refresh_steps(self):
+        """Ingest and Ingest log are greyed until there is a library, and every page button while a job runs."""
+        if not getattr(self, "step_buttons", None):
+            return
+        for i, b in enumerate(self.step_buttons):
+            off = self.jobs.busy and i != getattr(self, "page_index", None)
+            if i < 2 and not self.prefs.get("library"):
+                off = True
+            try:
+                b.state(["disabled"] if off else ["!disabled"])
+            except tk.TclError:
+                pass
+
+    def _build(self):
+        self.status_var = tk.StringVar(value="")
+        status = ttk.Frame(self, style="Status.TFrame")
+        status.pack(side=tk.BOTTOM, fill=tk.X)
+        row = ttk.Frame(status, style="Status.TFrame")
+        row.pack(fill=tk.X, padx=px(self, 12), pady=px(self, 5))
+        self.busy_bar = style.BusyBar(row, label_style="Status.TLabel", frame_style="Status.TFrame",
+                                      bar_style="Status.Horizontal.TProgressbar")
+        self.busy_bar.pack(side=tk.LEFT)
+        self.status_label = ttk.Label(row, textvariable=self.status_var, style="Status.TLabel", anchor="w")
+        self.status_label.pack(side=tk.LEFT, anchor="w", fill=tk.X, expand=True)
+
+        outer = ttk.Frame(self)
+        outer.pack(fill=tk.BOTH, expand=True)
+        side = ttk.Frame(outer, style="Side.TFrame")
+        side.pack(side=tk.LEFT, fill=tk.Y)
+        ttk.Label(side, text="Shiloh Hill\nObservatory\nData", style="SideTitle.TLabel",
+                  justify=tk.LEFT).pack(anchor="w", padx=px(self, 16), pady=(px(self, 18), px(self, 2)))
+        ttk.Label(side, text="(SHOBS-DATA)", style="SideHint.TLabel").pack(anchor="w", padx=px(self, 16))
+        ttk.Label(side, text="Brings each night's\nframes into your\nlibrary, every copy\nproven", style="SideHint.TLabel",
+                  justify=tk.LEFT).pack(anchor="w", padx=px(self, 16), pady=(px(self, 8), px(self, 12)))
+        ttk.Label(side, text="PAGES", style="SideHead.TLabel").pack(anchor="w", padx=px(self, 16))
+        self.step_buttons = []
+        for i, name in enumerate(PAGES):
+            b = ttk.Button(side, text=f"{i + 1}   {name}", style="Step.TButton", command=lambda n=i: self.show_page(n))
+            b.pack(fill=tk.X, padx=px(self, 10), pady=px(self, 2))
+            self.step_buttons.append(b)
+        self.library_var = tk.StringVar()
+        ttk.Label(side, text=f"Version {settings.APP_VERSION}", style="SideHint.TLabel").pack(
+            side=tk.BOTTOM, anchor="w", padx=px(self, 16), pady=px(self, 10))
+        ttk.Label(side, textvariable=self.library_var, style="SideHint.TLabel", justify=tk.LEFT).pack(
+            side=tk.BOTTOM, anchor="w", padx=px(self, 16))
+
+        right = ttk.Frame(outer)
+        right.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        card = ttk.Frame(right, style="Card.TFrame", padding=(px(self, 16), px(self, 12)))
+        card.pack(fill=tk.BOTH, expand=True, padx=px(self, 12), pady=px(self, 12))
+        self.title_var = tk.StringVar()
+        self.subtitle_var = tk.StringVar()
+        ttk.Label(card, textvariable=self.title_var, style="Title.TLabel").pack(anchor="w")
+        sub = ttk.Label(card, textvariable=self.subtitle_var, style="Hint.TLabel", justify=tk.LEFT)
+        sub.pack(anchor="w", fill=tk.X, pady=(0, px(self, 10)))
+        style_follow(sub, card)
+        holder = ttk.Frame(card, style="Card.TFrame")
+        holder.pack(fill=tk.BOTH, expand=True)
+        self.ingest_page = IngestPage(self, holder)
+        self.log_page = LogPage(self, holder)
+        self.settings_page = SettingsPage(self, holder)
+        self.pages = [self.ingest_page, self.log_page, self.settings_page]
+        for p in self.pages:
+            p.frame.place(relx=0, rely=0, relwidth=1, relheight=1)
+        self.page_index = None
+
+    def _place_window(self):
+        try:
+            sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+            w, h = int(sw * 0.75), int(sh * 0.78)
+            self.geometry(f"{w}x{h}+{(sw - w) // 2}+{max(0, (sh - h) // 3)}")
+            self.minsize(min(w, px(self, 900)), min(h, px(self, 560)))
+        except tk.TclError:
+            pass
+
+    def show_page(self, i: int):
+        self.page_index = i
+        page = self.pages[i]
+        page.frame.tkraise()
+        self.title_var.set("Welcome" if i == 2 and not self.prefs.get("library") else PAGES[i])
+        self.subtitle_var.set(SUBTITLES[PAGES[i]])
+        for k, b in enumerate(self.step_buttons):
+            b.configure(style="StepOn.TButton" if k == i else "Step.TButton")
+        lib = self.prefs.get("library") or ""
+        self.library_var.set(f"Library\n{lib}" if lib else "")
+        page.refresh()
+        self.refresh_gates()
+
+
+def main():
+    app = App()
+    app.mainloop()
+
+
+if __name__ == "__main__":
+    main()

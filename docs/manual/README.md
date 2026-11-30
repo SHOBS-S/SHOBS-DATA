@@ -1,0 +1,34 @@
+# SHOBS-DATA User's Manual (version 0.1.0, M1)
+
+**Shiloh Hill Observatory Data Ingest and Library (SHOBS-DATA)**
+*Brings each night's frames into your library, every copy proven against its original.*
+
+> 0.1.0 edition, 30 November 2026: the first milestone (M1, verified ingest). Written for SHOBS-DATA 0.1.0 and
+> checked against the program. Screenshots come with the first Windows screenshot session (list in `_shots.md`).
+> Each chapter is its own file in this folder; this page is the table of contents.
+
+## Part 1: Getting started
+
+1. **[What SHOBS-DATA is](01-what-it-is.md)**: what it does today and what comes later, the library it builds, how
+   it works beside SHOBS-P, SHOBS-SCHED and SHOBS-FLUX.
+2. **[Installing and starting](02-installing.md)**: Python, **Create shortcuts.bat**, the self-test, the Mac and Linux
+   start files.
+3. **[The first run: your library](03-first-run.md)**: choosing the library folder, the night-folder names, what the
+   library looks like.
+
+## Part 2: Ingesting
+
+4. **[Ingesting a night](04-ingest.md)**: the source, the table, where each frame goes and why, changing a target's
+   **Work**, **Copy and verify**, what "verified" means.
+5. **[Darks and bias: replacing a set](05-darks-and-bias.md)**: the Darks and Bias folders, the question before a new
+   set replaces an old one, the Recycle Bin.
+6. **[Deleting the originals](06-originals.md)**: the question after a verified ingest, what is and is not deleted.
+7. **[The Ingest log and Settings](07-log-and-settings.md)**: every ingest listed, the log in each night folder, the
+   Settings page.
+
+## Part 3: Reference
+
+8. **[The busy bar, buttons and messages](08-messages.md)**: the busy bar, greyed buttons and their reasons, every
+   message and what to do about it.
+9. **[Troubleshooting](09-troubleshooting.md)**: the self-test log, `data.log`, a frame that will not verify, a target
+   that went to the wrong folder, starting afresh.

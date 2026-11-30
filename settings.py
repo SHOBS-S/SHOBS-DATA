@@ -1,0 +1,96 @@
+"""SHOBS-DATA settings, log and names.
+
+Everything lives in the SHOBS data folder (~/.shobs, shared with SHOBS-P, SHOBS-SCHED and SHOBS-FLUX):
+  data_settings.json     the library folder, the night-folder name style, the last source folder
+  data.log               what DATA did, and any error with its traceback
+  data_ingest_log.jsonl  one line per ingest (the Ingest log page)
+  data_work_cache.json   the Work guess per target name (Exoplanet / Variables / Discovery), from the lookups
+Tests point the whole folder elsewhere with the SHOBS_DATA_HOME environment variable.
+
+The library setting ("library") is meant to be read by SHOBS-P and SHOBS-FLUX later (M6), so their folder pickers open
+in the right place; a convenience only: every app still works stand-alone."""
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import time
+
+APP_NAME = "SHOBS-DATA"
+APP_TITLE = "Shiloh Hill Observatory – Data Ingest and Library (SHOBS-DATA)"
+APP_VERSION = "0.1.0"          # M1: verified ingest
+WRITTEN_BY = f"{APP_NAME} {APP_VERSION}"
+REPO = "SHOBS-S/SHOBS-DATA"
+
+NIGHT_STYLES = ("start", "both", "iso")      # 29Nov26 / 29-30Nov26 / 2026-11-29
+DEFAULTS = {"library": "", "night_style": "start", "last_source": ""}
+
+
+def data_dir() -> str:
+    d = os.environ.get("SHOBS_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".shobs")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def write_json(path: str, obj) -> None:
+    """Write JSON whole or not at all (a temp file beside it, then replace)."""
+    folder = os.path.dirname(path) or "."
+    os.makedirs(folder, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".tmp_", dir=folder)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(obj, fh, indent=1, ensure_ascii=False)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def settings_path() -> str:
+    return os.path.join(data_dir(), "data_settings.json")
+
+
+def log_path() -> str:
+    return os.path.join(data_dir(), "data.log")
+
+
+def ingest_log_path() -> str:
+    return os.path.join(data_dir(), "data_ingest_log.jsonl")
+
+
+def work_cache_path() -> str:
+    return os.path.join(data_dir(), "data_work_cache.json")
+
+
+def load() -> dict:
+    out = dict(DEFAULTS)
+    try:
+        with open(settings_path(), encoding="utf-8") as fh:
+            got = json.load(fh)
+        if isinstance(got, dict):
+            out.update(got)
+    except (OSError, ValueError):
+        pass
+    if out.get("night_style") not in NIGHT_STYLES:
+        out["night_style"] = "start"
+    return out
+
+
+def save(s: dict) -> bool:
+    try:
+        write_json(settings_path(), s)
+        return True
+    except OSError:
+        return False
+
+
+def log(text: str) -> None:
+    """One dated line (or block) in data.log; never raises."""
+    try:
+        with open(log_path(), "a", encoding="utf-8") as fh:
+            fh.write(time.strftime("%Y-%m-%d %H:%M:%S ") + text.rstrip() + "\n")
+    except OSError:
+        pass
