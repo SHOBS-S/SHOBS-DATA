@@ -135,7 +135,7 @@ def s3m2_fix():
     synth.ssd(src)
     synth.library(lib)
     late = [synth.frame(os.path.join(src, "Autorun", "Light", "HD 219134 b", f"Light_late_{i}.fit"), "light",
-                        datetime(2026, 11, 30, 3, 0) + timedelta(minutes=i), "HD 219134 b", 21.07, 74.12,
+                        datetime(2026, 11, 30, 1, 10) + timedelta(minutes=i), "HD 219134 b", 21.07, 74.12,
                         exptime=60, seed=300 + i) for i in range(3)]
     plan = ingest.scan(src, lib, ask_vsx=lambda _n: None)
     toi = next(g for g in plan.groups if g.label == "TOI-2046 b")

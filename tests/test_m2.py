@@ -24,7 +24,7 @@ def world(tmp_path):
     return src, lib
 
 
-def autorun(src, n=3, obj="HD 219134 b", where=TOI, start=T0 + timedelta(hours=2), exptime=0.75):
+def autorun(src, n=3, obj="HD 219134 b", where=TOI, start=T0 + timedelta(minutes=10), exptime=0.75):
     """ASIAIR Autorun: lights of a new target still named for the last one."""
     out = []
     for i in range(n):
@@ -625,18 +625,18 @@ def test_check2_s1_folder_first_light_with_another_name_does_not_poison(tmp_path
     assert set(moved) <= {f.path for f in group(plan, "TOI-2046b").frames}
 
 
-def test_check2_s2_other_night_of_the_source_says_where_a_name_is(tmp_path):
+def test_check2_s2_a_name_carried_across_sessions_needs_the_library(tmp_path):
+    """Night 2 starts under the name night 1 ended with. Without the library to say where that name is, nothing
+    can tell a carried name from a real target (a comet moves), so it is left as named."""
     src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
-    os.makedirs(lib)                                     # the library knows neither target
-    n1 = _lights(src, "HD 219134 b", HD, 4, T0, seed=10, exptime=0.75)
+    os.makedirs(lib)
+    _lights(src, "HD 219134 b", HD, 4, T0, seed=10, exptime=0.75)
     later = T0 + timedelta(days=1)
-    wrong = _lights(src, "HD 219134 b", TOI, 3, later, seed=30, sub="x", exptime=0.75)
+    _lights(src, "HD 219134 b", TOI, 3, later, seed=30, sub="x", exptime=0.75)
     toi = _lights(src, "TOI-2046 b", TOI, 6, later + timedelta(minutes=5), seed=50)
     plan = ingest.scan(src, lib, ask_vsx=no_vsx)
-    toi_row = next(g for g in plan.groups if g.kind == "target" and g.label == "TOI-2046 b")
-    assert {f.path for f in toi_row.frames} == set(toi) | set(wrong)
-    hd_row = next(g for g in plan.groups if g.kind == "target" and g.label == "HD 219134 b")
-    assert {f.path for f in hd_row.frames} == set(n1)
+    assert plan.fixes == []
+    assert all(not f.new_obj for g in plan.groups for f in g.frames if f.path in toi)
 
 
 def test_check2_s2_two_names_one_place_with_no_evidence_are_left(tmp_path):
@@ -727,7 +727,7 @@ def test_check2_n6_long_names_are_not_rewritten(world):
     toi = group(plan, "TOI-2046 b")
     moved = [f for f in toi.frames if f.path in late]
     assert moved and all(f.new_obj == "" for f in moved)
-    assert any("cannot be kept whole" in c[1] for c in toi.checks)
+    assert any("cannot hold whole" in c[1] for c in toi.checks)
 
 
 # ---- check 3 (Fable, 30 Nov 2026): the Autorun fingerprint in time --------------------------------------------------
@@ -744,21 +744,16 @@ def _comet_lib(lib, with_std=False):
 
 @pytest.mark.parametrize("with_std", [False, True])
 def test_check3_e1_night_starts_under_the_last_sessions_name(tmp_path, with_std):
-    """3 lights named StdStar on the comet, then 8 named C2025 A6; the comet's library place is stale."""
+    """3 lights named StdStar on the comet, then 8 named C2025 A6; the comet's library place is stale. The comet's
+    own lights are never renamed; with no library target at that place the 3 are left as named."""
     src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
     os.makedirs(lib)
     _comet_lib(lib, with_std)
-    wrong = _lights(src, "StdStar", COMET, 3, T0, seed=10)
+    _lights(src, "StdStar", COMET, 3, T0, seed=10)
     comet = _lights(src, "C2025 A6", COMET, 8, T0 + timedelta(minutes=5), seed=30)
     plan = ingest.scan(src, lib, ask_vsx=no_vsx)
-    g = group(plan, "C2025 A6")
-    got = {f.path for f in g.frames}
-    assert set(comet) <= got
-    assert all(not f.new_obj for f in g.frames if f.path in comet)       # the comet's own lights never renamed
-    if with_std:                                          # the library says StdStar is elsewhere: the 3 are fixed
-        assert set(wrong) <= got and all(f.new_obj == "C2025 A6" for f in g.frames if f.path in wrong)
-    else:                                                 # nothing says StdStar is elsewhere: left as named
-        assert plan.fixes == []
+    assert plan.fixes == []
+    assert {f.path for f in group(plan, "C2025 A6").frames} == set(comet)
 
 
 def test_check3_e2_wasp99_folder_with_ra_in_hours(tmp_path):
@@ -870,3 +865,82 @@ def test_check3_n4_old_copy_found_under_its_unique_name(world):
     shutil.copy2(late[0], os.path.join(hd.folder, "Lights", f"{stem} (2){ext}"))
     plan = ingest.scan(src, lib, ask_vsx=no_vsx)
     assert any("already in" in n for n in plan.notes)
+
+
+
+# ---- check 4 (Fable, 30 Nov 2026): the carry-over fingerprint ------------------------------------------------------
+def test_check4_october_whole_run_carried_over(tmp_path):
+    """The real case, 13-14 Oct 2026: HAT-P-23 b, then all of HD 219134's lights still named HAT-P-23 b."""
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    synth.library(lib)
+    hat = _lights(src, "HAT-P-23 b", (306.12, 16.76), 8, T0 - timedelta(hours=4), seed=10)
+    hd = _lights(src, "HAT-P-23 b", HD, 20, T0 - timedelta(hours=4) + timedelta(minutes=13), seed=30, sub="x",
+                 exptime=0.75)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert {f.path for f in group(plan, "HAT-P-23 b").frames} == set(hat)
+    row = group(plan, "HD 219134 b")                    # the library's own lights' spelling of the folder's name
+    assert set(hd) <= {f.path for f in row.frames} and row.existing.name == "HD219134"
+    assert all(f.new_obj == "HD 219134 b" for f in row.frames if f.path in hd)
+
+
+def test_check4_two_targets_in_one_field_and_a_comet_beside_a_target(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    os.makedirs(lib)
+    synth.frame(os.path.join(lib, "Variables", "A", "1Nov26", "Lights", "a.fit"), "light", datetime(2026, 11, 2, 3),
+                "A", 10.0, 10.0)                       # A's library place is wrong
+    a = _lights(src, "A", (150.0, 40.0), 8, T0, seed=10)
+    b = _lights(src, "B", (150.1, 40.0), 8, T0 + timedelta(minutes=10), seed=30)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert plan.fixes == []
+
+
+def test_check4_target_revisited_later_and_stray_frames_stay(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    os.makedirs(lib)
+    _lights(src, "A", (100.0, 20.0), 5, T0, seed=10)
+    _lights(src, "B", (150.0, 40.0), 5, T0 + timedelta(minutes=10), seed=30)
+    _lights(src, "A", (100.0, 20.0), 5, T0 + timedelta(minutes=20), seed=50, sub="again")
+    _lights(src, "B", (190.0, 40.0), 1, T0 + timedelta(hours=3), seed=70, sub="stray")      # long after
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert plan.fixes == []
+
+
+def test_check4_meridian_flip_and_mosaic_are_one_run(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    os.makedirs(lib)
+    _lights(src, "A", (100.0, 20.0), 5, T0, seed=10)
+    _lights(src, "A", (100.05, 20.02), 5, T0 + timedelta(minutes=8), seed=30, sub="flip")
+    for i in range(6):
+        synth.frame(os.path.join(src, f"m{i}.fit"), "light", T0 + timedelta(minutes=20 + i), "M31 mosaic",
+                    10.0 + 0.4 * i, 41.0, seed=60 + i)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert plan.fixes == []
+
+
+def test_check4_unticked_lights_stay_in_their_names_folder(world):
+    src, lib = world
+    late = autorun(src)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx, keep_names=set(late))
+    hd = group(plan, "HD 219134 b")
+    assert set(late) <= {f.path for f in hd.frames} and hd.existing.name == "HD219134"
+
+
+def test_check4_new_object_too_long_for_a_card_is_not_written(world):
+    src, lib = world
+    late = autorun(src)
+    import shutil
+    toi_dir = os.path.join(lib, "Exoplanet", "TOI-2046b")
+    shutil.move(toi_dir, os.path.join(lib, "Exoplanet", "B" + "é" * 3 + "telgeuse"))   # a non-ASCII folder name
+    for p in [os.path.join(src, "Autorun", "Light", "TOI-2046 b", n) for n in
+              os.listdir(os.path.join(src, "Autorun", "Light", "TOI-2046 b"))]:
+        os.remove(p)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    for g in plan.groups:
+        for f in g.frames:
+            if f.path in late:
+                assert f.new_obj == ""
+
+
+def test_check4_history_veto_words_are_whole_words():
+    assert fitsinfo.precalibrated({"HISTORY": "Calibrated with master dark (amount 1.0)\n"})
+    assert fitsinfo.precalibrated({"HISTORY": "Flux calibrated with standard star\n"}) == ""

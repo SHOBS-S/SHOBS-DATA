@@ -241,7 +241,7 @@ def test_m2_checks_column_and_name_fixes_round_trip(app, tmp_path):
     synth.ssd(src)
     synth.library(lib)
     late = [synth.frame(os.path.join(src, "Autorun", "Light", "HD 219134 b", f"Light_late_{i}.fit"), "light",
-                        datetime(2026, 11, 30, 3, 0) + timedelta(minutes=i), "HD 219134 b", 21.07, 74.12,
+                        datetime(2026, 11, 30, 1, 10) + timedelta(minutes=i), "HD 219134 b", 21.07, 74.12,
                         exptime=0.75, seed=300 + i) for i in range(3)]
     ip = _ready(app, src, lib)
     rows = {ip.tree.set(i, "target"): i for i in ip.tree.get_children()}
@@ -249,7 +249,7 @@ def test_m2_checks_column_and_name_fixes_round_trip(app, tmp_path):
     assert "3 names fixed" in ip.tree.set(toi, "checks")
     assert "✔ bias + 120 s darks" in ip.tree.set(toi, "checks")
     assert "Name fixes: 3 frames" in app.status_var.get()
-    assert "point here" in ip.notes.get()
+    assert "shot here" in ip.notes.get()
     app.refresh_gates()
     assert not ip.fixes_button.instate(["disabled"])
     # untick the fix: a rescan files them by their name again; a Work choice made before survives the rescan
@@ -288,7 +288,7 @@ def test_m2_untick_when_the_source_is_gone_changes_nothing_and_says_so(app, tmp_
     synth.ssd(src)
     synth.library(lib)
     late = [synth.frame(os.path.join(src, "Autorun", "Light", "HD 219134 b", f"Light_late_{i}.fit"), "light",
-                        datetime(2026, 11, 30, 3, 0) + timedelta(minutes=i), "HD 219134 b", 21.07, 74.12,
+                        datetime(2026, 11, 30, 1, 10) + timedelta(minutes=i), "HD 219134 b", 21.07, 74.12,
                         exptime=0.75, seed=300 + i) for i in range(3)]
     ip = _ready(app, src, lib)
     shutil.move(src, src + "_away")                   # the SSD unplugged while the window was open

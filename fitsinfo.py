@@ -265,12 +265,13 @@ def precalibrated(h: dict) -> str:
     t = str(h.get("IMAGETYP") or h.get("FRAMETYP") or "").lower()
     if "master" in t or ("calibrated" in t and "uncalibrated" not in t):
         return f"IMAGETYP '{h.get('IMAGETYP') or h.get('FRAMETYP')}'"
+    import re
     for line in str(h.get("HISTORY") or "").lower().splitlines():
         if any(w in line for w in NOT_CAL):
             continue
         if any(w in line for w in CAL_STRONG):
             return "a calibration HISTORY line in the header"
-        if any(w in line for w in CAL_WEAK) and not any(w in line for w in OTHER_CAL):
+        if any(w in line for w in CAL_WEAK) and not any(re.search(r"\b" + re.escape(w), line) for w in OTHER_CAL):
             return "a calibration HISTORY line in the header"
     return ""
 

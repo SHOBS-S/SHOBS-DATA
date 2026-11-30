@@ -286,7 +286,14 @@ def library_targets(library: str, step=None, cancel=None) -> list[Target]:
 
 
 def match_target(name: str, ra, dec, targets: list[Target]) -> Target | None:
-    """The library's folder for this target: the nearest within MATCH_DEG of its pointing, else the same name."""
+    """The library's folder for this target: a folder of the same name (spaces, hyphens, case and a planet letter
+    ignored), else the nearest within MATCH_DEG of its pointing. Name first (M2), so lights left under their name,
+    or with a name fix unticked, stay with that name's folder whatever their pointing."""
+    key = norm_name(name)
+    if key and not name.startswith("RA "):
+        for t in targets:
+            if norm_name(t.name) == key:
+                return t
     if ra is not None and dec is not None:
         near = [(sep_deg(ra, dec, t.ra, t.dec), t) for t in targets if t.ra is not None and t.dec is not None]
         near = [x for x in near if x[0] <= MATCH_DEG]
@@ -588,23 +595,6 @@ def row_key(label: str) -> str:
     return label if label.startswith("RA ") else norm_name(label)
 
 
-def _clusters(frames: list) -> list[list]:
-    """The frames' pointings in groups, chained: a frame within SPLIT_DEG / 2 of any frame of a group joins it (so a
-    mosaic stepping 0.4° at a time stays one group, however wide)."""
-    groups: list[list] = []
-    for f in sorted(frames, key=lambda x: (x.when is None, x.when or datetime.min)):
-        near = [c for c in groups if any(sep_deg(f.ra, f.dec, x.ra, x.dec) <= SPLIT_DEG / 2 for x in c)]
-        if not near:
-            groups.append([f])
-            continue
-        keep = near[0]
-        keep.append(f)
-        for c in near[1:]:                            # f links two groups: one group
-            keep.extend(c)
-            groups.remove(c)
-    return groups
-
-
 def _lib_for(name: str, targets: list) -> "Target | None":
     """The library's target of this name: by folder name, else by its lights' OBJECT (a folder named 'Vega field'
     whose lights say 'Alpha Lyr')."""
@@ -629,12 +619,17 @@ def _lib_label(t: "Target") -> str:
     return t.obj if t.obj and norm_name(t.obj) == norm_name(t.name) else t.name
 
 
-def _runs(frames: list) -> list[list]:
-    """The night's lights in time order, cut into runs: a new run where the telescope moved more than SPLIT_DEG / 2
-    from the frame before (dithering, a flip's re-centring and a mosaic's steps stay in one run)."""
+CARRY_GAP_MIN = 60                                    # a carried-over name follows its run within this (minutes)
+
+
+def _segments(frames: list) -> list[list]:
+    """The night's lights in time order, cut into segments: a new segment where the OBJECT name changes or the
+    telescope moved more than SPLIT_DEG / 2 from the frame before (dithering, a flip's re-centring and a mosaic's
+    small steps stay in one segment)."""
     out: list[list] = []
     for f in sorted(frames, key=lambda x: x.when):
-        if out and sep_deg(f.ra, f.dec, out[-1][-1].ra, out[-1][-1].dec) <= SPLIT_DEG / 2:
+        if out and norm_name(out[-1][-1].obj) == norm_name(f.obj) and \
+                sep_deg(f.ra, f.dec, out[-1][-1].ra, out[-1][-1].dec) <= SPLIT_DEG / 2:
             out[-1].append(f)
         else:
             out.append([f])
@@ -642,123 +637,93 @@ def _runs(frames: list) -> list[list]:
 
 
 def _name_fixes(plan: Plan, rows: dict, keep: set) -> None:
-    """Lights filed by where they point when their OBJECT name is wrong. The ASIAIR Autorun's mistake has a
-    fingerprint in time: at a new place the FIRST lights still carry the last target's name, and the lights after
-    them, at the same place, carry the new one. So, each night:
-      1. In each run (lights in time order at one place), lights before the first light of the run's last name, all
-         under another name A, are A's mistake: filed with the run's last name, but only when something says A is
-         really elsewhere (A's other lights that night or on another night of this source, or the library's A, more
-         than SPLIT_DEG away). Lights of the right name are never moved by this.
-      2. What is left of each name is grouped by place; the name's main place is the one by the library's target of
-         that name (within SPLIT_DEG), else the biggest. A group more than SPLIT_DEG from it goes to the target at its
-         place: another name's main place that night or a library target of another name (within FIX_MATCH_DEG),
-         else a row named by its pointing (OBJECT left as shot).
-      3. A name's main place itself moves only onto a library target of another name, when the library's own target
-         of that name is more than SPLIT_DEG away and no other name was shot there that night (a whole night under
-         the wrong name). A stale library position alone (a comet, a folder whose first light came from elsewhere)
-         never moves anything."""
+    """Lights filed by where they point when the ASIAIR Autorun carried the last target's name over to the next one
+    (October 2026: all 420 HD 219134 lights of a night named HAT-P-23 b). The fingerprint: the telescope moved more
+    than SPLIT_DEG to a new place, but the name did not change. So, each night, in time order:
+      1. CARRY-OVER: a segment of name A that follows (within CARRY_GAP_MIN) a segment of the same name A at a place
+         more than SPLIT_DEG away is the carried one. It goes to the target that is really at its place: another
+         name's lights there that night (the name the ASIAIR switched to part-way, or later), else a library target
+         of another name (FIX_MATCH_DEG), else a row named by its pointing with OBJECT left as shot. When the
+         library's A sits at the later place and not the earlier one, which run is A's is unclear: left as named.
+      2. THE NIGHT'S FIRST SEGMENT (a name carried over from the last session): moved only onto a library target of
+         another name at its place, when the library's own A is more than SPLIT_DEG away and no other name was shot
+         there that night.
+    Nothing else moves: two names at one place, a target revisited later in the night (A, B, A), a comet whose library
+    position is old, a folder whose first light came from elsewhere, stray frames far from their name's other runs
+    that follow another name, all stay as named."""
     nights: dict = {}
     for key, g in rows.items():
         nights.setdefault(g.night, []).append(key)
-    all_named: dict = {}                              # name → [frames] over the whole source (other nights)
-    for g in rows.values():
-        for f in g.frames:
-            if f.obj and f.ra is not None and f.dec is not None:
-                all_named.setdefault(norm_name(f.obj), []).append(f)
-    moves = []                                        # (frames, shot_as label, filed label, new_obj, ra, dec, off, to)
-
-    def place_of(frames):
-        ra, dec = _center(frames)
-        return ra, dec
-
+    moves_out = []                                    # (frames, shot_as, filed or None, new_obj, ra, dec, off, to)
     for night, keys in nights.items():
-        frames = [f for k in keys for f in rows[k].frames if f.ra is not None and f.dec is not None]
+        moves = []                                    # (segment index, how far it is from where its name was)
+        frames = [f for k in keys for f in rows[k].frames
+                  if f.ra is not None and f.dec is not None and f.when is not None]
         label_of = {row_key(rows[k].label): rows[k].label for k in keys}
-        taken: set = set()
-        # 1. the Autorun fingerprint
-        for run in _runs([f for f in frames if f.when is not None]):
-            named = [f for f in run if f.obj]
-            if not named:
+        segs = _segments(frames)
+        cen = [_center(sg) for sg in segs]
+        carried = set()
+        for i in range(1, len(segs)):
+            sg, prev = segs[i], segs[i - 1]
+            a = norm_name(sg[0].obj)
+            if not a or norm_name(prev[-1].obj) != a:
                 continue
-            last = norm_name(named[-1].obj)
-            first = next(i for i, f in enumerate(named) if norm_name(f.obj) == last)
-            after = {norm_name(f.obj) for f in named[first:]}
-            prefix: dict = {}
-            for f in named[:first]:
-                prefix.setdefault(norm_name(f.obj), []).append(f)
-            pra, pdec = place_of(run)
-            for a_key, fl in prefix.items():
-                if a_key in after:
-                    continue                          # the names interleave here: not the fingerprint
-                elsewhere = []
-                others = [f for f in all_named.get(a_key, []) if f.night == night and f not in run]
-                if others:
-                    elsewhere += [place_of(c) for c in _clusters(others)]
-                lib = _lib_for(fl[0].obj, plan.targets)
-                if lib:
-                    elsewhere.append((lib.ra, lib.dec))
-                other_nights = [f for f in all_named.get(a_key, []) if f.night != night]
-                if other_nights:
-                    elsewhere += [place_of(c) for c in _clusters(other_nights)]
-                far = [sep_deg(pra, pdec, r, d) for r, d in elsewhere]
-                if not far or min(far) <= SPLIT_DEG:
-                    continue                          # nothing says A belongs elsewhere: left as named
-                b_label = label_of.get(row_key(named[-1].obj), named[-1].obj)
-                moves.append((fl, fl[0].obj, b_label, named[-1].obj, pra, pdec, min(far), 0.0))
-                taken.update(id(f) for f in fl)
-        # 2 and 3: what is left of each name, by place
-        left: dict = {}
-        for f in frames:
-            if f.obj and id(f) not in taken:
-                left.setdefault(norm_name(f.obj), []).append(f)
-        places = {n: [[c, *place_of(c)] for c in _clusters(fl)] for n, fl in left.items()}
-        main: dict = {}
-        for n, pl in places.items():
-            lib = _lib_for(pl[0][0][0].obj, plan.targets)
-            near = [(sep_deg(p[1], p[2], lib.ra, lib.dec), i) for i, p in enumerate(pl)] if lib else []
-            near = [x for x in near if x[0] <= SPLIT_DEG]
-            main[n] = min(near)[1] if near else max(range(len(pl)), key=lambda i: len(pl[i][0]))
-        for n, pl in places.items():
-            m = pl[main[n]]
-            name = m[0][0].obj
-            lib = _lib_for(name, plan.targets)
-            for i, (cl, cra, cdec) in enumerate(pl):
-                hit = None
-                for n2, pl2 in places.items():
-                    if n2 == n:
-                        continue
-                    m2 = pl2[main[n2]]
-                    dd = sep_deg(cra, cdec, m2[1], m2[2])
-                    if dd <= FIX_MATCH_DEG and (hit is None or dd < hit[0]):
-                        hit = (dd, label_of.get(row_key(m2[0][0].obj), m2[0][0].obj), m2[0][0].obj)
-                lib_hit = None
+            if (sg[0].when - prev[-1].when).total_seconds() > CARRY_GAP_MIN * 60:
+                continue
+            off = sep_deg(cen[i][0], cen[i][1], cen[i - 1][0], cen[i - 1][1])
+            if off <= SPLIT_DEG:
+                continue
+            lib = _lib_for(sg[0].obj, plan.targets)
+            if lib and sep_deg(cen[i][0], cen[i][1], lib.ra, lib.dec) <= SPLIT_DEG < \
+                    sep_deg(cen[i - 1][0], cen[i - 1][1], lib.ra, lib.dec):
+                continue                              # the library says A is HERE: unclear which run is A's
+            carried.add(i)
+            moves.append((i, off))
+        # the night's first segment: a name carried over from the last session (library only)
+        if segs and 0 not in carried:
+            sg = segs[0]
+            a = norm_name(sg[0].obj)
+            lib = _lib_for(sg[0].obj, plan.targets) if a else None
+            if lib and sep_deg(cen[0][0], cen[0][1], lib.ra, lib.dec) > SPLIT_DEG:
+                others_here = any(norm_name(x[0].obj) != a and j not in carried and sep_deg(
+                    cen[0][0], cen[0][1], cen[j][0], cen[j][1]) <= FIX_MATCH_DEG for j, x in enumerate(segs) if j)
+                t_hit = [(sep_deg(cen[0][0], cen[0][1], t.ra, t.dec), t) for t in plan.targets
+                         if t.ra is not None and t.dec is not None and not _is_name(t, a, plan.targets)]
+                t_hit = [x for x in t_hit if x[0] <= FIX_MATCH_DEG]
+                if t_hit and not others_here:
+                    carried.add(0)
+                    moves.append((0, sep_deg(cen[0][0], cen[0][1], lib.ra, lib.dec)))
+        for i, off in moves:
+            sg = segs[i]
+            a = norm_name(sg[0].obj)
+            ra, dec = cen[i]
+            hit = None
+            for j, x in enumerate(segs):              # another name's own lights at this place that night
+                if j in carried or not x[0].obj or norm_name(x[0].obj) == a:
+                    continue
+                dd = sep_deg(ra, dec, cen[j][0], cen[j][1])
+                if dd <= FIX_MATCH_DEG and (hit is None or dd < hit[0]):
+                    hit = (dd, label_of.get(row_key(x[0].obj), x[0].obj), x[0].obj)
+            if hit is None:
                 for t in plan.targets:
-                    if t.ra is None or t.dec is None or _is_name(t, n, plan.targets):
+                    if t.ra is None or t.dec is None or _is_name(t, a, plan.targets):
                         continue
-                    dd = sep_deg(cra, cdec, t.ra, t.dec)
-                    if dd <= FIX_MATCH_DEG and (lib_hit is None or dd < lib_hit[0]):
+                    dd = sep_deg(ra, dec, t.ra, t.dec)
+                    if dd <= FIX_MATCH_DEG and (hit is None or dd < hit[0]):
                         tonight = next((label_of[k] for k in label_of if not k.startswith("RA ")
                                         and _is_name(t, k, plan.targets)), None)
                         lab = tonight or _lib_label(t)
-                        lib_hit = (dd, lab, lab)
-                if i == main[n]:
-                    # 3. a whole night under the wrong name: onto a library target of another name only
-                    if (lib and lib_hit and hit is None
-                            and sep_deg(cra, cdec, lib.ra, lib.dec) > SPLIT_DEG):
-                        moves.append((cl, name, lib_hit[1], lib_hit[2], cra, cdec,
-                                      sep_deg(cra, cdec, lib.ra, lib.dec), lib_hit[0]))
-                    continue
-                off = sep_deg(cra, cdec, m[1], m[2])
-                if off <= SPLIT_DEG:
-                    continue                          # a neighbouring pointing of the same field
-                got = hit or lib_hit
-                if got:
-                    moves.append((cl, name, got[1], got[2], cra, cdec, off, got[0]))
-                else:
-                    moves.append((cl, name, None, "", cra, cdec, off, None))
-    # apply
+                        hit = (dd, lab, lab)
+            if hit:
+                moves_out.append((sg, sg[0].obj, hit[1], hit[2], ra, dec, off, hit[0]))
+            else:
+                moves_out.append((sg, sg[0].obj, None, "", ra, dec, off, None))
+    _apply_fixes(plan, rows, keep, moves_out)
+
+
+def _apply_fixes(plan: Plan, rows: dict, keep: set, moves: list) -> None:
     made: dict = {}                                   # night → [(label, ra, dec)] pointing rows
-    for k, g in rows.items():
+    for g in rows.values():
         if g.label.startswith("RA "):
             ra, dec = _center(g.frames)
             if ra is not None:
@@ -770,11 +735,11 @@ def _name_fixes(plan: Plan, rows: dict, keep: set) -> None:
             filed = same[0][0] if same else pointing_label(cra, cdec)
             if not same:
                 made.setdefault(night, []).append((filed, cra, cdec))
-        if filed.startswith("RA "):
-            new_obj = ""
+        if filed.startswith("RA ") or not fitsinfo.card_holds(new_obj or ""):
+            new_obj = ""                              # no name known there, or one a card cannot hold whole
         whens = [f.when for f in cl if f.when is not None]
         on = not any(f.path in keep for f in cl)
-        holds = [f for f in cl if new_obj and not f.checksum and fitsinfo.card_holds(f.obj)]
+        holds = {id(f) for f in cl if new_obj and not f.checksum and fitsinfo.card_holds(f.obj)}
         fix = NameFix(paths=[f.path for f in cl], night=night, shot_as=shot_as, filed_as=filed, new_obj=new_obj,
                       ra=cra, dec=cdec, off_deg=off, to_deg=to_deg,
                       first=min(whens) if whens else None, last=max(whens) if whens else None, on=on,
@@ -789,7 +754,7 @@ def _name_fixes(plan: Plan, rows: dict, keep: set) -> None:
             src.frames = [f for f in src.frames if id(f) not in ids]
         for f in cl:
             f.shot_as = f.obj
-            f.new_obj = new_obj if any(f is h for h in holds) else ""
+            f.new_obj = new_obj if id(f) in holds else ""
             f.fixed_from = shot_as
         k2 = (night, row_key(filed))
         dest = rows.get(k2)
@@ -811,14 +776,15 @@ def _name_fixes(plan: Plan, rows: dict, keep: set) -> None:
         elif not kept:
             how = " (OBJECT fixed in the library copy, the old name kept as ORIGOBJ)."
         elif len(kept) == n:
-            how = (" (OBJECT left as shot: the file carries a CHECKSUM card, or a name that cannot be kept whole in "
-                   "ORIGOBJ; SHOBS-P will show the old name for it).")
+            how = (" (OBJECT left as shot: a CHECKSUM card, or a name a header card cannot hold whole; SHOBS-P will "
+                   "show the old name for it).")
         else:
             how = (f" (OBJECT fixed in the library copy, the old name kept as ORIGOBJ; {len(kept)} left as shot "
-                   "because of a CHECKSUM card or a name that cannot be kept whole).")
+                   "because of a CHECKSUM card or a name a card cannot hold whole).")
         g.checks.append((f"{n} name{'' if one else 's'} fixed",
-                         f"{nof(n, 'light')} named {names} {'points' if one else 'point'} here, so "
-                         f"{'it is' if one else 'they are'} filed with {g.label}{how}"))
+                         f"{nof(n, 'light')} named {names} {'was' if one else 'were'} shot here, more than "
+                         f"{SPLIT_DEG:g}° from the {names} lights just before (the ASIAIR kept the last target's name), "
+                         f"so {'it is' if one else 'they are'} filed with {g.label}{how}"))
 
 
 def _old_copies_note(plan: Plan) -> None:
@@ -842,20 +808,20 @@ def _old_copies_note(plan: Plan) -> None:
                 for k in range(1, 10):                 # also the "name (2).fit" an earlier ingest may have used
                     there = os.path.join(folder, "Lights", f"{stem}{ext}" if k == 1 else f"{stem} ({k}){ext}")
                     try:
-                        if os.path.getsize(there) == f.size and \
-                                str(fitsinfo.read_header(there).get("OBJECT") or "").strip() == f.obj:
-                            same = True
+                        if os.path.getsize(there) == f.size and sha256_file(there) == sha256_file(f.path):
+                            same = there              # byte for byte the same frame
                             break
-                    except (OSError, fitsinfo.BadFits):
+                    except OSError:
                         continue
-            if same:                                   # the same frame (size and OBJECT), not just the same name
-                found.setdefault((f.fixed_from, folder), []).append(f)
+            if same:
+                found.setdefault((f.fixed_from, folder), []).append(same)
     for (name, folder), fl in found.items():
         one = len(fl) == 1
+        names = ", ".join(os.path.basename(x) for x in fl[:3]) + (f" and {len(fl) - 3} more" if len(fl) > 3 else "")
         plan.notes.append(f"⚠ {nof(len(fl), 'light')} now filed by {'its' if one else 'their'} pointing "
-                          f"{'is' if one else 'are'} already in {folder} under {name} (from an earlier ingest). That "
-                          f"copy is left as it is: remove {'it' if one else 'them'} by hand so {name}'s reduction "
-                          "does not use the wrong frames.")
+                          f"{'is' if one else 'are'} already in {folder} under {name} (from an earlier ingest, byte "
+                          f"for byte the same: {names}). That copy is left as it is: remove {'it' if one else 'them'} "
+                          f"by hand so {name}'s reduction does not use the wrong frames.")
 
 
 def _focus_ok(a, b) -> bool:

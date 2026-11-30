@@ -57,11 +57,11 @@ Hover over a column heading for what it means.
 
 ### How a target finds its folder
 
-1. **By sky position.** SHOBS-DATA knows where each target folder in your library points (from one of its lights).
-   New lights pointing within 0.3° of one go into that folder, whatever the OBJECT name says. That is how
-   *HD 219134 b* goes into *Variables\HD219134*.
-2. **By name**, when no library folder points within 0.3° (or the frames carry no pointing): spaces, hyphens and case
-   are ignored, and so is a planet letter after a number (*TOI-2046 b* matches *TOI-2046b*).
+1. **By name.** A library folder of the same name: spaces, hyphens and case are ignored, and so is a planet letter
+   after a number (*TOI-2046 b* matches *TOI-2046b*, *HD 219134 b* matches *HD219134*).
+2. **By sky position**, when no folder has that name: SHOBS-DATA knows where each target folder in your library
+   points (from one of its lights), and lights pointing within 0.3° of one go into that folder, whatever the OBJECT
+   name says.
 3. Otherwise the target is **new**, and gets its own folder under its **Work** guess.
 
 ### The Work guess for a new target
@@ -100,32 +100,28 @@ lights' site; the computer's time zone is used only when no frame in the source 
 Every scan also looks for what the capture got wrong. What it finds shows in the **Checks** column and, as a full
 sentence, under the table. ⚠ is kept for what needs you before you reduce the night; the rest are plain notes.
 
-**Lights under the wrong name.** The ASIAIR's Autorun sometimes starts the next target before it changes the name,
-so its first lights carry the last target's OBJECT. SHOBS-DATA compares each light's pointing (the plate solution, else
-RA/DEC) and at **when** it was taken, because the Autorun mistake has a fingerprint in time: at a new place, the
-**first** lights still carry the last target's name, and the lights after them, at the same place, carry the new one.
+**Lights under the wrong name.** The ASIAIR's Autorun sometimes keeps the last target's name for the next target:
+on 13–14 October 2026 all 420 HD 219134 lights of the night came in named *HAT-P-23 b*. Its fingerprint: the
+telescope moved to a new place, but the name did not change. So SHOBS-DATA goes through each night's lights in the
+order they were taken, by name and by place (the plate solution, else RA/DEC):
 
-1. **The fingerprint.** In a run of lights at one place, lights before the first light of the run's last name,
-   all under another name, are filed with that last name, if something says their name really belongs elsewhere:
-   that name's other lights that night or on another night of this source, or your library's target of that name,
-   more than **1°** away. The note says, for example, *TOI-2046 b: 12 lights named HD 219134 b point here, so they
-   are filed with TOI-2046 b (OBJECT fixed in the library copy, the old name kept as ORIGOBJ).* Lights of the right
-   name are never moved by this, and a name with nothing to say it is elsewhere is left alone (the night's first
-   target under the last session's name, with no other trace of that name, stays as named).
-2. **Lights far from their name's place.** What is left of each name is grouped by place; the name's main place
-   is the one by your library's target of that name (within 1°), else the biggest. A group more than 1° from it goes
-   to the target at its place: another name's main place that night, or a target in your library under another name,
-   within **0.3°** (the same 0.3° that finds a target's library folder). With no target known there, it gets a row of
-   its own named by its pointing (*RA 83.63 Dec +22.02*), its OBJECT left as shot.
-3. **A whole night under the wrong name** moves only onto a target in your library under another name, when your
-   library's own target of that name is more than 1° away and no other name was shot at that place that night.
+1. **A carried-over name.** A run of lights that keeps the name of the run just before it (within an hour), at a
+   place more than **1°** away, is the carried one. It is filed with the target that is really at its place: another
+   name's lights there that night (when the ASIAIR caught up part-way through, or later), else a target in your
+   library under another name, within **0.3°** (the same 0.3° that finds a target's library folder). The note says,
+   for example, *HD 219134 b: 420 lights named HAT-P-23 b were shot here, more than 1° from the HAT-P-23 b lights
+   just before (the ASIAIR kept the last target's name), so they are filed with HD 219134 b (OBJECT fixed in the
+   library copy, the old name kept as ORIGOBJ).* With no target known there, they get a row of their own named by
+   their pointing (*RA 83.63 Dec +22.02*), their OBJECT left as shot.
+2. **The night's first run under the last session's name.** Moved only onto a target in your library under another
+   name at its place, when your library's own target of that name is more than 1° away and nothing else was shot
+   there that night. Without the library to say so, a carried name cannot be told from a real target (a comet moves
+   from night to night), so it is left as named.
 
-So a stale library position on its own (a comet that has moved on, a folder whose first light came from another
-observatory) never moves anything, and two names shot at one place with nothing to tell them apart are both left as
-named. A folder's lights' OBJECT counts as another name for that folder (a folder *Vega field* whose lights say
-*Alpha Lyr*) only when no other folder has that name.
-
-Small pointing changes (dithering, a re-centring after a flip, a target near the pole or across RA 0h) never count.
+Nothing else moves: lights of the right name, two names shot at one place, a target revisited later in the night,
+a meridian flip, a mosaic stepping across the sky, dithering, a comet whose library folder points where it was last
+month, a folder whose first light came from another observatory. A folder's lights' OBJECT counts as another name for
+that folder (a folder *Vega field* whose lights say *Alpha Lyr*) only when no other folder has that name.
 
 **Name fixes…** (beside Cancel) lists each group: its frames and times, the name on them, where they point, how far that
 is from each target, and where they are filed (with *OBJECT left as shot* where it is). Untick a group to file it by its name instead; **OK** reads the source

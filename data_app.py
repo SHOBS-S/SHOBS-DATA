@@ -542,9 +542,9 @@ class NameFixDialog:
         w.configure(background=style.CARD)
         body = ttk.Frame(w, style="Card.TFrame", padding=px(app, 16))
         body.pack(fill=tk.BOTH, expand=True)
-        ttk.Label(body, text="These lights carry an OBJECT name, but they point somewhere else. That usually means the "
-                             "ASIAIR Autorun started a new target before it changed the name. Each group is filed by "
-                             "where it points; untick one to file it by its name instead.",
+        ttk.Label(body, text="These lights kept the name of the lights just before them, although the telescope had "
+                             "moved more than 1°: the ASIAIR Autorun kept the last target's name. Each group is filed "
+                             "by where it points; untick one to file it by its name instead.",
                   style="Card.TLabel", wraplength=px(app, 820), justify=tk.LEFT).pack(anchor="w", fill=tk.X)
         holder = ttk.Frame(body, style="Card.TFrame")
         holder.pack(fill=tk.BOTH, expand=True, pady=(px(app, 12), px(app, 8)))
@@ -589,7 +589,7 @@ class NameFixDialog:
                      ra_dec_words(fx.ra, fx.dec),
                      (f"{fx.to_deg:.2f}° from {fx.filed_as}" if fx.to_deg is not None else
                       f"no target here or in the library within {ingest.FIX_MATCH_DEG:g}°")
-                     + f"\n{fx.off_deg:.1f}° from {fx.shot_as}",
+                     + f"\n{fx.off_deg:.1f}° from the {fx.shot_as} lights before",
                      fx.filed_as + ("\n(OBJECT left as shot)" if not fx.new_obj else
                                     "" if not fx.kept_obj else
                                     "\n(OBJECT left as shot)" if fx.kept_obj >= len(fx.paths) else

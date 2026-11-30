@@ -26,8 +26,8 @@ a lot of copying by hand.
 
 New in 0.2.0 (M2, fixing what the capture got wrong; chapter 4, *The checks*):
 
-- **Lights under the wrong name** (the ASIAIR Autorun starting a new target before it changes the name) are caught by
-  where the telescope pointed and filed with the target they really show. Their library copies get the right OBJECT,
+- **Lights under the wrong name** (the ASIAIR Autorun keeping the last target's name for the next one) are caught
+  because the telescope moved but the name did not, and are filed with the target they really show. Their library copies get the right OBJECT,
   with the name as shot kept in the header (ORIGOBJ); the originals are never changed. **Name fixes…** shows each one
   and lets you undo it.
 - **Flats by focus** as well as camera angle: defocused flats go with defocused lights, and one night's mixed flats are
