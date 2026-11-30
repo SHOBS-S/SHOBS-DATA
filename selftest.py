@@ -102,12 +102,12 @@ def s3_ingest():
     check("darks go to Darks\\120 Sec and will replace the old set (with its SHOBS-P masters)",
           dk.folder == os.path.join(lib, "Darks", "120 Sec") and len(dk.old_set) == 3)
     check("Preview folder left out", any("Preview" in n for n in plan.notes))
+    check("the frame cut short on the source was found at the scan and stays there (M2)",
+          [p for p, _w in plan.cut_short] == [bad] and any("cut short on the source" in n for n in plan.notes))
     res = ingest.run(plan, replace={g.label for g in plan.replacements()})
-    check(f"{res.copied} files copied and verified", res.copied == plan.files - 1)
-    check("the damaged frame was caught and not left in the library",
-          len(res.failed) == 1 and "cut short" in res.failed[0][1]
-          and not os.path.exists(os.path.join(lib, "Exoplanet", "TOI-2046b", "29Nov26", "Lights",
-                                              os.path.basename(bad))))
+    check(f"{res.copied} files copied and verified", res.copied == plan.files and not res.failed)
+    check("the damaged frame was not copied into the library",
+          not os.path.exists(os.path.join(lib, "Exoplanet", "TOI-2046b", "29Nov26", "Lights", os.path.basename(bad))))
     check("the damaged frame's original is not offered for deletion", bad not in res.verified_sources)
     names = os.listdir(os.path.join(lib, "Darks", "120 Sec"))
     check("old dark set and its masters replaced",
@@ -116,12 +116,41 @@ def s3_ingest():
                                                                              "Dark_120.0s_0000.fit")))
     plan2 = ingest.scan(src, lib, ask_vsx=lambda _n: None)
     res2 = ingest.run(plan2)
-    check("a second run finds the copies already there", res2.copied == 0 and res2.already == plan2.files - 1)
+    check("a second run finds the copies already there", res2.copied == 0 and res2.already == plan2.files)
     n, left = ingest.delete_originals(res2.verified_sources, res2.dests)
     check(f"{n} originals deleted on request (the damaged one kept)",
           not left and os.path.exists(bad) and not os.path.exists(os.path.join(src, "Autorun", "Dark",
                                                                                  "Dark_120.0s_0000.fit")))
     check("ingest log written", len(ingest.read_ingest_log()) == 2)
+
+
+def s3m2_fix():
+    """M2: lights filed by pointing (OBJECT fixed in the copy, ORIGOBJ kept), flats by focus, the dark check."""
+    from datetime import datetime, timedelta
+    import fitsinfo
+    import ingest
+    from tests import synth
+    src, lib = os.path.join(TMP, "ssd2"), os.path.join(TMP, "W2")
+    synth.ssd(src)
+    synth.library(lib)
+    late = [synth.frame(os.path.join(src, "Autorun", "Light", "HD 219134 b", f"Light_late_{i}.fit"), "light",
+                        datetime(2026, 11, 30, 3, 0) + timedelta(minutes=i), "HD 219134 b", 21.07, 74.12,
+                        exptime=60, seed=300 + i) for i in range(3)]
+    plan = ingest.scan(src, lib, ask_vsx=lambda _n: None)
+    toi = next(g for g in plan.groups if g.label == "TOI-2046 b")
+    check("Autorun lights named HD 219134 b but pointing at TOI-2046 b are filed with TOI-2046 b",
+          len(plan.fixes) == 1 and set(late) <= {f.path for f in toi.frames})
+    check("the dark check: TOI-2046 b's 60 s lights calibrate with the bias and the 120 s darks scaled",
+          any(c[0] == "✔ bias + 120 s darks" for c in toi.checks), "; ".join(c[0] for c in toi.checks))
+    res = ingest.run(plan, replace={g.label for g in plan.replacements()})
+    copy = os.path.join(toi.folder, "Lights", os.path.basename(late[0]))
+    h = fitsinfo.read_header(copy) if os.path.exists(copy) else {}
+    check("the library copy's OBJECT is fixed and the old name kept as ORIGOBJ",
+          h.get("OBJECT") == "TOI-2046 b" and h.get("ORIGOBJ") == "HD 219134 b")
+    check("the original on the source is unchanged", fitsinfo.read_header(late[0]).get("OBJECT") == "HD 219134 b")
+    check("the fixed copies are proven, so their originals may be deleted",
+          not res.failed and set(late) <= set(res.verified_sources))
+    check("a '.75 Sec' darks folder is read as 0.75 s", ingest._exp_of_folder(".75 Sec") == 0.75)
 
 
 def s4_window():
@@ -168,6 +197,7 @@ def main() -> int:
     section("1  Environment", s1_environment)
     section("2  Names and nights", s2_names)
     section("3  A whole ingest (synthetic SSD and library)", s3_ingest)
+    section("3b M2: fixing what the capture got wrong", s3m2_fix)
     section("4  The window", s4_window)
     section("5  Your settings and library (read only)", s5_yours)
     say("")

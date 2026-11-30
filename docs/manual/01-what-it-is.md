@@ -9,7 +9,7 @@ It exists because most of October's problems at Shiloh Hill were data handling, 
 wrong target, two flat sets in each other's folders, a dark cut short in copying that later stopped a calibration, and
 a lot of copying by hand.
 
-## What 0.1.0 does (milestone M1)
+## What 0.2.0 does (milestones M1 and M2)
 
 - **Reads every FITS frame's header** in the source: what it is (light, flat, dark, bias), when it was taken, what it
   points at, its exposure, gain and camera angle. It goes by the headers, not by the file or folder names.
@@ -24,11 +24,24 @@ a lot of copying by hand.
 - **Offers to delete the originals** whose copies verified.
 - **Keeps a log** of every ingest, in each night folder and on the Ingest log page.
 
+New in 0.2.0 (M2, fixing what the capture got wrong; chapter 4, *The checks*):
+
+- **Lights under the wrong name** (the ASIAIR Autorun starting a new target before it changes the name) are caught by
+  where the telescope pointed and filed with the target they really show. Their library copies get the right OBJECT,
+  with the name as shot kept in the header (ORIGOBJ); the originals are never changed. **Name fixes…** shows each one
+  and lets you undo it.
+- **Flats by focus** as well as camera angle: defocused flats go with defocused lights, and one night's mixed flats are
+  split.
+- **A dark check** for every target and night: can its lights be calibrated with the darks and bias in your library
+  (or in this source)?
+- **Frames cut short on the source itself**, and frames that are **already calibrated**, are kept apart from the raw
+  data.
+
 ## What comes later
 
 | Milestone | What it adds |
 |---|---|
-| M2 | Fixing what the capture got wrong: lights under the wrong OBJECT name (caught by sky position), flats matched by focus and camera angle, dark-library checks for each night |
+| M2 (0.2.0, done) | Fixing what the capture got wrong: lights under the wrong OBJECT name (caught by sky position), flats matched by focus and camera angle, dark-library checks for each night |
 | M3 | A catalogue: every night in the library, searchable |
 | M4 | A ledger: where each night's results were reported (AAVSO, ExoClock, ExoFOP…) and what is still pending |
 | M5 | Checking other observers' data (MicroObservatory and others) **before** anyone spends time reducing it |

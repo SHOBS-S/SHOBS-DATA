@@ -1,10 +1,10 @@
-# SHOBS-DATA User's Manual (version 0.1.0, M1)
+# SHOBS-DATA User's Manual (version 0.2.0, M2)
 
 **Shiloh Hill Observatory Data Ingest and Library (SHOBS-DATA)**
 *Brings each night's frames into your library, every copy proven against its original.*
 
-> 0.1.0 edition, 30 November 2026: the first milestone (M1, verified ingest). Written for SHOBS-DATA 0.1.0 and
-> checked against the program. Screenshots come with the first Windows screenshot session (list in `_shots.md`).
+> 0.2.0 edition, 30 November 2026: the second milestone (M2, fixing what the capture got wrong) on top of M1
+> (verified ingest). Written for SHOBS-DATA 0.2.0 and checked against the program. Screenshots come with the first Windows screenshot session (list in `_shots.md`).
 > Each chapter is its own file in this folder; this page is the table of contents.
 
 ## Part 1: Getting started
@@ -19,7 +19,8 @@
 ## Part 2: Ingesting
 
 4. **[Ingesting a night](04-ingest.md)**: the source, the table, where each frame goes and why, changing a target's
-   **Work**, **Copy and verify**, what "verified" means.
+   **Work**, the **Checks** (lights filed by where they point and **Name fixes…**, flats by focus, the dark check),
+   **Copy and verify**, what "verified" means.
 5. **[Darks and bias: replacing a set](05-darks-and-bias.md)**: the Darks and Bias folders, the question before a new
    set replaces an old one, the Recycle Bin.
 6. **[Deleting the originals](06-originals.md)**: the question after a verified ingest, what is and is not deleted.

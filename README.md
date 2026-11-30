@@ -9,7 +9,9 @@ Part of the SHOBS family with [SHOBS-P](https://github.com/SHOBS-S/SHOBS-P) (pho
 [SHOBS-SCHED](https://github.com/SHOBS-S/SHOBS-SCHED) (planning) and [SHOBS-FLUX](https://github.com/SHOBS-S/SHOBS-FLUX)
 (optical system characterization). Each works on its own.
 
-**Version 0.1.0 (milestone M1, verified ingest).** Later milestones: fixing capture mistakes (M2), a catalogue of every
+**Version 0.2.0 (milestones M1, verified ingest, and M2, fixing capture mistakes:** lights filed by where they point
+with OBJECT fixed in the library copy, flats matched by focus as well as camera angle, a dark check for every night,
+frames cut short on the source or already calibrated kept out of the targets**).** Later milestones: a catalogue of every
 night (M3), a reporting ledger (M4), checking other observers' data before reduction (M5), SHOBS-P and FLUX opening in
 the library (M6).
 

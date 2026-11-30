@@ -41,7 +41,7 @@ only to tell you off afterwards.
 | *No FITS frames to copy in E:\  (ASISSD).* | The source holds no frames to bring in (only Preview or Live ones, or nothing). |
 | *… is new to the library: Variables (a VSX star). Click its Work to change it.* | A new target and its Work guess (chapter 4). |
 | *VSX did not answer, so this is only a guess* | No internet or VSX was busy: the target went to Discovery. Change its Work if that is wrong. |
-| ⚠ *N FITS files could not be read and will not be copied* | Damaged or cut-short files in the source. They stay in the source. |
+| ⚠ *N FITS files could not be read and will not be copied* | Damaged files in the source (not FITS at all). They stay in the source. |
 | ⚠ *N FITS files with no frame type (IMAGETYP) are not copied* | The capture program did not say what they are. They stay in the source. |
 | *N frames share a file name with another frame going to the same folder: both are kept…* | Two capture runs numbered from 0001: the second is saved as *name (2).fit*. |
 | *Calling off the scan…* · *Scan called off.* | **Cancel** during a scan. Scan again when you are ready. |
@@ -50,6 +50,16 @@ only to tell you off afterwards.
 | ⚠ *N frames with no DATE-OBS go to an Undated night folder.* | The capture program did not write the time. |
 | ⚠ *Its flats are at another camera angle than its lights.* | The night's only flats do not match its lights' ROTATOR. Check before using them. |
 | ⚠ *This set mixes gains / temperatures / binnings.* | A dark or bias set that is not one setup (chapter 5). |
+| *N lights named for one target but pointing at another are filed by where they point (Name fixes… to see or undo).* | Chapter 4, *The checks*. Look at **Name fixes…** if you want to file any of them by their name. |
+| *…: N lights named … point here: filed with … (OBJECT fixed in the library copy, the old name kept as ORIGOBJ).* | The same, on the target's row. |
+| ⚠ *N files are cut short on the source itself, so no copy can be whole: …* | The capture did not finish writing them. They stay on the source and are listed in the ingest log. |
+| ⚠ *Nothing to calibrate the 180 s lights right: …* | No darks at that gain and offset, or none to scale and no bias. Shoot or ingest a matching set before reducing the night. |
+| *The 120 s lights are at -5 °C; the library 120 s darks are at -10 °C.* | Information: the darks are a few degrees off. |
+| ⚠ *Its flats are at another focus than its lights (more than 100 steps).* | The night's only flats at that angle were shot at another focus: check before using them. |
+| *Flats of 29Nov26: … at focus 3,125 and … at focus 3,000; …* | One night's flats were split by focus. |
+| *No lights that night, and the lights of the night next to it (…) are at another focus: …* | Dawn flats kept in Unsorted, not given to the wrong target. |
+| *No flats for this night in this source.* | Information: bring the night's flats in with another source, or reduce without. |
+| *Already calibrated (…), so not filed as raw frames: kept in Unsorted.* | Pre-calibrated frames (chapter 4). |
 | ✔ *Done: all N files copied and verified (…).* | Everything is in the library and proven. |
 | ✖ *N files did not verify; M did.* | The failed ones are listed under the table with the reason; their originals stay. |
 | ✖ *name: pixel data cut short (… of … bytes)* | The original itself is cut short (or the copy was): look at the original. |

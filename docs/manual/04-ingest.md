@@ -18,6 +18,9 @@ SHOBS-DATA reads every FITS file (`.fit`, `.fits`, `.fts`) in the source and eve
 - files that are not FITS (thumbnails and so on);
 - a FITS file it cannot read, or one with no frame type in its header (IMAGETYP): each kind is counted in a ⚠ note
   and not copied;
+- a frame **cut short on the source itself** (its header has no END, or its pixel data is shorter than the header
+  says): no copy of it could ever be whole, so a ⚠ note names it (*⚠ 2 files are cut short on the source itself, so
+  no copy can be whole: …*), it stays on the source, and the ingest log lists it;
 - your library's own folders, if the library happens to be inside the source (a note says so).
 
 The line under **Source** then says what it found, for example *E:\  (ASISSD): 506 FITS files to copy, 21.4 GB*. When
@@ -37,6 +40,7 @@ Each row is one thing to put away:
 | **Darks (120 s, gain 100, -10 °C)** | One dark set per exposure. |
 | **Bias (gain 100, -10 °C)** | The bias set. |
 | **Flats with no lights that night** | Flats from a night with no lights in this source: they go to `Unsorted\<night>\Flats`. |
+| **Pre-calibrated frames** | Frames that are already calibrated (CALSTAT in the header, a *Master* IMAGETYP, or a calibration HISTORY line): not raw data, so they go to `Unsorted\<night>\Pre-calibrated`, apart from the targets. |
 
 The columns:
 
@@ -44,6 +48,8 @@ The columns:
 - **Target**: the OBJECT name in the frames, and the library folder it goes into.
 - **Work**: Exoplanet, Variables or Discovery. *All work* for darks and bias.
 - **Lights, Flats, Darks, Bias**: how many of each.
+- **Checks**: what SHOBS-DATA found for the row, in a few words (*3 names fixed*, *✔ 0.75 s darks*, *no flats*);
+  the full sentence for anything that is not a plain ✔ is in the notes under the table (see *The checks* below).
 - **Goes to**: the folder, inside your library (its path is in the sidebar).
 - **State**: *Ready*, or *Replaces the old set* for darks and bias (chapter 5); while copying, how far it has got.
 
@@ -76,17 +82,53 @@ you move a target that was found in your library to another Work, it gets a new 
 ### Flats
 
 Flats go with the targets of that night whose lights were taken at the **same camera angle** (ROTATOR in the header,
-within 2°; a meridian flip keeps the angle, so 30° and 211° match). Flats that suit two targets that night are copied to
+within 2°; a meridian flip keeps the angle, so 30° and 211° match) **and the same focus** (FOCUSPOS within 100 steps,
+so the flats for a defocused campaign go with its defocused lights, not with the in-focus targets of the night). Flats that suit two targets that night are copied to
 both. When no target that night was shot at the flats' angle, the flats still go with every target that night, each
 with a ⚠ note (*Its flats are at another camera angle than its lights*): look at whether they suit.
 
 Flats shot when there were no lights that night (at dawn after a session, or in daylight before the next one) go with
-the targets at the same camera angle the night **before**, else the night **after**, if their lights are in the same
-source; a note under the table says so, for example *HD219134: Its flats are from the night of 14Nov26 (no lights
+the targets at the same camera angle and focus the night **before**, else the night **after**, if their lights are in
+the same source; a note under the table says so, for example *HD219134: Its flats are from the night of 14Nov26 (no lights
 that night).* Only flats with no such lights go to `Unsorted\<night>\Flats`.
 
 The ASIAIR writes the site's longitude only on lights, so flats, darks and bias get their night from the source's
 lights' site; the computer's time zone is used only when no frame in the source names a site.
+
+### The checks
+
+Every scan also looks for what the capture got wrong. What it finds shows in the **Checks** column and, as a full
+sentence, under the table. ⚠ is kept for what needs you before you reduce the night; the rest are plain notes.
+
+**Lights under the wrong name.** The ASIAIR's Autorun sometimes starts the next target before it changes the name,
+so its first lights carry the last target's OBJECT. SHOBS-DATA compares each light's pointing (the plate solution, else
+RA/DEC) with where its name points: the library's target of that name, or else the middle of that name's lights that
+night. A group of lights more than **1°** away is filed with the target it does point at: another target of that
+night, or a target in your library, within **0.25°**. The note says, for example, *TOI-2046 b: 12 lights named
+HD 219134 b point here: filed with TOI-2046 b (OBJECT fixed in the library copy, the old name kept as ORIGOBJ).* When
+nothing known is there, they get a row of their own named by their pointing (*RA 83.63 Dec +22.02*), their OBJECT
+left as shot. Small pointing changes (dithering, a re-centring after a flip) never count.
+
+**Name fixes…** (beside Cancel) lists each group: its frames and times, the name on them, where they point, how far that
+is from each target, and where they are filed. Untick a group to file it by its name instead; **OK** reads the source
+again so its flats and darks follow. The button is greyed (*No name fixes in this scan*) when every light points where
+its name says.
+
+A fixed light's **library copy** gets the new OBJECT, and its old name is kept in the header as **ORIGOBJ**; nothing
+else in it changes, and its pixel data is proven identical to the original's (see *What "verified" means*). The
+**original** on the source is never changed. Each fix is in the night folder's `ingest_log.txt`.
+
+**Flats by focus.** When one night's flats were shot at two focus settings, a note says so (*Flats of 29Nov26: 30
+flats at focus 3,125 and 20 flats at focus 3,000; each went with the lights within 100 steps of its focus.*). Flats
+from a night with no lights that the night next to it cannot use (another focus) stay in Unsorted, and the target's
+row says why (*flats at another focus*). A target with no flats at all says *no flats*.
+
+**Darks.** For each target and exposure, SHOBS-DATA looks for a way to calibrate the lights, as SHOBS-P does it: darks
+at the same exposure, gain, offset and binning (*✔ 120 s darks*), or else another exposure's darks scaled, with a bias
+set at the same gain and offset (*✔ bias + 20 s darks*). The darks coming in with this source count, and stand in for
+the library's set they replace. A ⚠ appears only when nothing can calibrate them right (*⚠ no darks to calibrate*:
+no darks at that gain and offset, or none to scale and no bias). Darks more than 2 °C from the lights' temperature are
+a plain note (*darks 5 °C off*).
 
 ## 3. Copy and verify
 
@@ -115,6 +157,10 @@ For every frame:
    promise) and **decode** (Astropy). Astropy's warnings (a stray non-ASCII character in a header value, say) do not
    fail a frame: by then the copy is proven identical to the original byte for byte.
 5. Only then does it get its real name. A copy that fails any check is removed, and the frame is listed as ✖.
+
+For a light whose name was fixed, the copy is the original with only its OBJECT card changed and an ORIGOBJ card
+added: SHOBS-DATA reads the original whole, proves its pixel data is all there, makes the fixed copy, proves the
+copy's pixel data is byte for byte the original's, writes it, and reads it back against its own checksum.
 
 A file of the same name already in the library is compared, not overwritten: an identical one counts as verified
 (*already there*), a different one is left as it is and the frame is listed as ✖ *a different file with this name is

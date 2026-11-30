@@ -16,7 +16,8 @@ If some files are not in that number (they did not verify, or you kept a dark or
   originals: 120 of 506…*, and the status strip then says *✔ Deleted the 506 originals from the source.* **Cancel**
   stops between files (*Stopped: 120 originals deleted, 386 kept.*).
 
-Just before deleting each original, SHOBS-DATA looks again for its copy in the library, at the original's size. If a
+Just before deleting each original, SHOBS-DATA looks again for its copy in the library, at the size it was proven at
+(the original's size, or a little more for a light whose OBJECT was fixed). If a
 copy has gone (moved by hand in the meantime, say), that original is kept: *✖ 1 original not deleted (its copy in the
 library is not where it was proven)*.
 

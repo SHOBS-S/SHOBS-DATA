@@ -662,7 +662,7 @@ class IngestPage:
                     "to the library's Darks and Bias folders.",
             "night": "The local date the night starts (noon to noon).",
             "checks": "What SHOBS-DATA checked for this row: lights filed by where they point, flats by focus, darks "
-                      "against the library. The full sentence for each is in the notes below the table."})
+                      "against the library. The full sentence for anything not ✔ is in the notes below the table."})
         self.tree.bind("<ButtonRelease-1>", self.on_click, add="+")
         self.tree.bind("<ButtonPress-1>", self._press, add="+")
         for ev in ("<MouseWheel>", "<Button-4>", "<Button-5>", "<Configure>"):
