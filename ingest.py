@@ -61,7 +61,11 @@ def safe_name(name: str, fallback: str = "Unnamed") -> str:
     if n.split(".")[0].upper() in {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)),
                                    *(f"LPT{i}" for i in range(1, 10))}:
         n = "_" + n
-    return n[:120]
+    if len(n) > 120:                                  # cut the stem, keep the extension (.fit)
+        stem, ext = os.path.splitext(n)
+        ext = ext if len(ext) <= 8 else ""
+        n = stem[:120 - len(ext)].rstrip(". ") + ext
+    return n
 
 
 def norm_name(name: str) -> str:
@@ -205,7 +209,7 @@ def _first_light(folder: str, depth: int = 4) -> str | None:
     return best
 
 
-def library_targets(library: str, step=None) -> list[Target]:
+def library_targets(library: str, step=None, cancel=None) -> list[Target]:
     """Every target folder under the library's Exoplanet / Variables / Discovery folders, with its pointing when a
     light frame in it says. Cached per folder in ~/.shobs/data_index.json (re-read when the folder changes)."""
     cache_path = os.path.join(settings.data_dir(), "data_index.json")
@@ -227,6 +231,8 @@ def library_targets(library: str, step=None) -> list[Target]:
             if os.path.isdir(p) and not n.startswith((".", "_")):
                 folders.append((work, n, p))
     for i, (work, n, p) in enumerate(folders):
+        if cancel is not None and cancel.is_set():
+            return out
         if step:
             step(f"Reading the library: target {i + 1} of {len(folders)}")
         try:
@@ -284,6 +290,7 @@ class Group:
     flats: list = field(default_factory=list)            # target rows: Frame (flats + dark flats)
     folder: str = ""             # the night folder / Darks\\<exp> / Bias / Unsorted\\<night>
     old_set: list = field(default_factory=list)          # darks/bias: what a replacement takes away
+    names: dict = field(default_factory=dict)            # source path → file name in the library (unique per folder)
     note: str = ""
     state: str = "Ready"
     copied: int = 0
@@ -311,7 +318,12 @@ class Plan:
 
     @property
     def files(self) -> int:
+        """Copies to make (a flat that suits two targets is copied twice)."""
         return sum(g.files for g in self.groups)
+
+    @property
+    def unique_files(self) -> int:
+        return len({f.path for g in self.groups for f in g.frames + g.flats})
 
     def replacements(self) -> list:
         return [g for g in self.groups if g.kind in ("darks", "bias") and g.old_set]
@@ -350,16 +362,48 @@ def _night_folder(target_dir: str, night: date | None, style: str) -> str:
     return night_name(night, style)
 
 
-def list_fits(source: str) -> tuple[list[str], list[tuple[str, str]]]:
-    """Every FITS file under source (sorted), and what was skipped (preview/live folders, other files)."""
+def real(p: str) -> str:
+    """A path as the file system sees it: links and subst drives followed, case folded on Windows."""
+    return os.path.normcase(os.path.realpath(os.path.abspath(p)))
+
+
+def inside(child: str, parent: str) -> bool:
+    c, p = real(child), real(parent)
+    return c == p or c.startswith(p.rstrip("\\/") + os.sep)
+
+
+LIBRARY_DIRS = (*WORK_DIRS, "Darks", "Bias", "Unsorted")
+
+
+def source_problem(source: str, library: str) -> str:
+    """Why this source can't be read into this library ('' when it can): the source inside the library's own
+    folders (Exoplanet, Variables, Discovery, Darks, Bias, Unsorted). A capture folder elsewhere on the same drive
+    (W:\\Incoming with the library W:\\) is fine; a library inside the source is left out of the scan."""
+    if not library:
+        return ""
+    if real(source) == real(library):
+        return "That is the library itself. Pick the SSD or capture folder."
+    for d in LIBRARY_DIRS:
+        if inside(source, os.path.join(library, d)):
+            return f"That folder is inside the library ({d}). Pick the SSD or capture folder."
+    return ""
+
+
+def list_fits(source: str, library: str = "") -> tuple[list[str], list[tuple[str, str]]]:
+    """Every FITS file under source (sorted), and what was skipped (preview/live folders, other files). The library's
+    own folders are never read as a source, even when the library is inside it."""
     found, skipped = [], []
     if os.path.isfile(source):
         return ([source] if source.lower().endswith(FITS_EXT) else []), []
+    lib_dirs = {real(os.path.join(library, d)) for d in LIBRARY_DIRS} if library else set()
     for root, dirs, files in os.walk(source):
         keep = []
         for d in sorted(dirs):
-            if d.lower() in SKIP_DIRS or d.startswith("."):
-                skipped.append((os.path.join(root, d), "folder skipped"))
+            full = os.path.join(root, d)
+            if d.lower() in SKIP_DIRS or d.startswith(".") or d.startswith("_Replaced "):
+                skipped.append((full, "folder skipped"))
+            elif lib_dirs and real(full) in lib_dirs:
+                skipped.append((full, "the library"))
             else:
                 keep.append(d)
         dirs[:] = keep
@@ -376,13 +420,12 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
     """Read every frame's header in source and sort them into groups with their destinations."""
     step = step or (lambda _t: None)
     plan = Plan(source=source, library=library, style=style)
-    src = os.path.abspath(source)
-    lib = os.path.abspath(library) if library else ""
-    if lib and (src == lib or src.startswith(lib.rstrip(os.sep) + os.sep)):
-        plan.notes.append("✖ The source is inside the library. Pick the SSD or capture folder, not the library.")
+    why = source_problem(source, library)
+    if why:
+        plan.notes.append("✖ " + why)
         return plan
     step("Looking for frames")
-    paths, skipped = list_fits(source)
+    paths, skipped = list_fits(source, library)
     plan.skipped.extend(skipped)
     frames: list[Frame] = []
     for i, p in enumerate(paths):
@@ -411,20 +454,34 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
             if f.sitelong is None:
                 f.night = night_of(f.when, site)
     plan.total_bytes = sum(f.size for f in frames)
-    plan.targets = library_targets(library, step) if library else []
-    _group(plan, frames, ask_vsx or lookup.in_vsx, step)
+    plan.targets = library_targets(library, step, cancel) if library else []
+    if cancel is not None and cancel.is_set():
+        plan.notes.append("Scan called off.")
+        return plan
+    _group(plan, frames, ask_vsx or lookup.in_vsx, step, cancel)
+    if cancel is not None and cancel.is_set():
+        plan.groups.clear()
+        plan.notes.append("Scan called off.")
+        return plan
+    _name_files(plan)
     bad = [s for s in plan.skipped if s[1].startswith("unreadable")]
     if bad:
         plan.notes.append(f"⚠ {len(bad)} FITS file{'s' if len(bad) != 1 else ''} could not be read and will not be "
                           f"copied (e.g. {os.path.basename(bad[0][0])}: {bad[0][1][12:]}).")
-    previews = [s for s in plan.skipped if s[1] == "folder skipped"]
+    untyped = [s for s in plan.skipped if s[1].startswith("no frame type")]
+    if untyped:
+        plan.notes.append(f"⚠ {len(untyped)} FITS file{'s' if len(untyped) != 1 else ''} have no frame type (IMAGETYP) "
+                          f"and are not copied (e.g. {os.path.basename(untyped[0][0])}).")
+    previews = sorted({os.path.basename(s[0]) for s in plan.skipped if s[1] == "folder skipped"
+                       and os.path.basename(s[0]).lower() in ("preview", "live")})
     if previews:
-        plan.notes.append("Preview and live-stack folders are not copied: "
-                          + ", ".join(sorted({os.path.basename(s[0]) for s in previews})) + ".")
+        plan.notes.append("Preview and live-stack folders are not copied: " + ", ".join(previews) + ".")
+    if any(s[1] == "the library" for s in plan.skipped):
+        plan.notes.append("The library is inside this source: its folders were left out.")
     return plan
 
 
-def _group(plan: Plan, frames: list[Frame], ask_vsx, step) -> None:
+def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None) -> None:
     lights = [f for f in frames if f.kind == "light"]
     flats = [f for f in frames if f.kind in ("flat", "darkflat")]
     darks = [f for f in frames if f.kind == "dark"]
@@ -454,6 +511,8 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step) -> None:
             g.work, g.work_why, g.target_name = g.existing.work, "already in the library", g.existing.name
         else:
             if g.label not in looked:
+                if cancel is not None and cancel.is_set():
+                    return
                 step(f"Guessing the kind of work for {g.label}")
                 looked[g.label] = lookup.guess_work(g.label, ask_vsx)
             g.work, g.work_why = looked[g.label]
@@ -464,18 +523,24 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step) -> None:
     for g in rows.values():
         by_night.setdefault(g.night, []).append(g)
     loose: dict = {}
+    off_angle: set = set()
     for f in flats:
         cands = by_night.get(f.night, [])
-        if f.rotator is not None:
-            same = [g for g in cands if any(x.rotator is not None and _angle_close(x.rotator, f.rotator)
+        if f.rotator is not None and cands:
+            same = [g for g in cands if any(x.rotator is None or _angle_close(x.rotator, f.rotator)
                                             for x in g.frames)]
             if same:
                 cands = same
+            else:
+                off_angle.update(id(g) for g in cands)    # no target that night at the flats' angle
         if cands:
             for g in cands:
                 g.flats.append(f)
         else:
             loose.setdefault(f.night, []).append(f)
+    for g in rows.values():
+        if id(g) in off_angle:
+            g.note = "⚠ Its flats are at another camera angle than its lights."
     # flats from a night with no lights (shot at dawn after a session, or in daylight before the next): with the
     # targets at the same camera angle the night before, else the night after, in this source
     for night, fl in list(loose.items()):
@@ -492,13 +557,6 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step) -> None:
                                         "(no lights that night).")
                 del loose[night]
                 break
-    # one target that night with flats at another angle only: still goes with it, with a note
-    for night, fl in list(loose.items()):
-        cands = by_night.get(night, [])
-        if len(cands) == 1:
-            cands[0].flats.extend(fl)
-            cands[0].note = "⚠ Its flats are at another camera angle than its lights."
-            del loose[night]
     targets = sorted(rows.values(), key=lambda g: (g.night or date.min, g.label.lower()))
     for g in targets:
         shared = [f for f in g.flats if sum(f in o.flats for o in targets) > 1]
@@ -574,21 +632,40 @@ def _dark_folder(library: str, exp) -> str:
 
 
 def old_set(folder: str, incoming: list) -> list[str]:
-    """What a new dark/bias set replaces in folder: its FITS files (not ones identical to an incoming file's name)
-    and the folders made from them (SHOBS-P masters, Debayered)."""
+    """What a new dark/bias set replaces in folder: every FITS file there that is not identical to an incoming one
+    (a file of the same name with other content belongs to the old set too), and the folders made from the old set
+    (SHOBS-P masters, Debayered). When the incoming set is exactly what is there already, nothing is replaced (its
+    masters stay)."""
     try:
         names = sorted(os.listdir(folder))
     except OSError:
         return []
-    new_names = {safe_name(os.path.basename(f.path)) for f in incoming}
-    out = []
+    by_name = {safe_name(os.path.basename(f.path)): f for f in incoming}
+    old_fits, derived, same = [], [], 0
     for n in names:
         p = os.path.join(folder, n)
-        if os.path.isfile(p) and n.lower().endswith(FITS_EXT) and n not in new_names:
-            out.append(p)
+        if os.path.isfile(p) and n.lower().endswith(FITS_EXT):
+            f = by_name.get(n)
+            if f is not None and _identical(f.path, p):
+                same += 1
+            else:
+                old_fits.append(p)
         elif os.path.isdir(p) and n in DERIVED_DIRS:
-            out.append(p)
-    return out
+            derived.append(p)
+    if not old_fits and same == len(by_name) and same:
+        return []                                     # the same set again: nothing to replace
+    if not old_fits and not derived:
+        return []
+    return old_fits + derived
+
+
+def _identical(a: str, b: str) -> bool:
+    try:
+        if os.path.samefile(a, b):
+            return False                              # one file, not two copies
+        return os.path.getsize(a) == os.path.getsize(b) and sha256_file(a) == sha256_file(b)
+    except OSError:
+        return False
 
 
 def describe_old_set(paths: list[str]) -> str:
@@ -607,6 +684,34 @@ def describe_old_set(paths: list[str]) -> str:
     if dirs:
         s += ", with " + " and ".join(dirs)
     return s
+
+
+def _name_files(plan: Plan) -> None:
+    """Each frame's file name in its folder: its own name made Windows-safe; two different frames that would get the
+    same name in one folder (two capture runs both numbering from 0001) keep both, the second as "name (2).fit"."""
+    renamed = 0
+    for g in plan.groups:
+        used: dict = {}
+        for f in g.frames + g.flats:
+            sub = SUBFOLDER.get(f.kind, "")
+            name = safe_name(os.path.basename(f.path))
+            key = (sub, name.lower())
+            if key in used and used[key] != f.path:
+                stem, ext = os.path.splitext(name)
+                k = 2
+                while (sub, f"{stem} ({k}){ext}".lower()) in used:
+                    k += 1
+                name = f"{stem} ({k}){ext}"
+                key = (sub, name.lower())
+                renamed += 1
+            used[key] = f.path
+            g.names[f.path] = name
+    if renamed:
+        plan.notes.append(f"{renamed} frame{'s' if renamed != 1 else ''} share a file name with another frame going to "
+                          "the same folder; they keep both, the second as \"name (2).fit\".")
+
+
+SUBFOLDER = {"light": "Lights", "flat": "Flats", "darkflat": "Flats"}
 
 
 # ---- copying and verifying ------------------------------------------------------------------------------------------
@@ -628,12 +733,14 @@ def sha256_file(path: str, cancel=None) -> str:
 
 
 def verify_fits(data: bytes) -> str:
-    """'' when data is a whole FITS frame (header to END, all its pixel data, decodes), else why not."""
+    """'' when data is a whole FITS frame (header to END, all its pixel data, decodes), else why not. Astropy's
+    warnings (a non-ASCII header byte, no final padding) are not failures: the copy is already proven identical to
+    the original byte for byte, and the pixel data is all there."""
     try:
         head, hlen = fitsinfo.parse_header_bytes(data)
+        need = fitsinfo.data_bytes(head)
     except fitsinfo.BadFits as exc:
         return str(exc)
-    need = fitsinfo.data_bytes(head)
     if len(data) - hlen < need:
         return f"pixel data cut short ({len(data) - hlen:,} of {need:,} bytes)"
     if need:
@@ -641,7 +748,7 @@ def verify_fits(data: bytes) -> str:
             import warnings
             from astropy.io import fits
             with warnings.catch_warnings():
-                warnings.simplefilter("error")
+                warnings.simplefilter("ignore")
                 with fits.open(io.BytesIO(data), memmap=False) as hdul:
                     arr = hdul[0].data
                     if arr is None or arr.size * abs(int(head.get("BITPIX"))) // 8 != need:
@@ -654,18 +761,17 @@ def verify_fits(data: bytes) -> str:
 def copy_verified(src: str, dst: str, cancel=None) -> tuple[str, str]:
     """Copy src to dst and prove the copy. Returns (state, why): state is 'copied', 'already' (an identical file was
     already there) or 'failed' (why says what; nothing is left at dst then, and an existing different file is never
-    overwritten)."""
-    if os.path.exists(dst):
-        try:
+    overwritten). The source and the destination being one file is a failure, never 'already'."""
+    part = dst + ".part"
+    try:
+        if os.path.exists(dst):
+            if os.path.samefile(src, dst):
+                return "failed", "the source and the library are the same file"
             if os.path.getsize(dst) == os.path.getsize(src) and sha256_file(dst, cancel) == sha256_file(src, cancel):
                 return "already", ""
-        except OSError as exc:
-            return "failed", f"cannot compare with the file already there ({exc})"
-        return "failed", "a different file with this name is already there (left as it is)"
-    os.makedirs(os.path.dirname(dst), exist_ok=True)
-    part = dst + ".part"
-    h = hashlib.sha256()
-    try:
+            return "failed", "a different file with this name is already there (left as it is)"
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        h = hashlib.sha256()
         with open(src, "rb") as fi, open(part, "wb") as fo:
             while True:
                 if cancel is not None and cancel.is_set():
@@ -686,6 +792,8 @@ def copy_verified(src: str, dst: str, cancel=None) -> tuple[str, str]:
         why = verify_fits(back)
         if why:
             raise OSError(why)
+        if os.path.exists(dst):                       # appeared meanwhile: never overwrite
+            raise OSError("a file with this name appeared in the library meanwhile (left as it is)")
         os.replace(part, dst)
         try:
             st = os.stat(src)
@@ -696,9 +804,9 @@ def copy_verified(src: str, dst: str, cancel=None) -> tuple[str, str]:
     except Cancelled:
         _rm(part)
         raise
-    except OSError as exc:
+    except Exception as exc:                          # any trouble with this one file: it failed, the run goes on
         _rm(part)
-        return "failed", str(exc)
+        return "failed", str(exc) or type(exc).__name__
 
 
 def _rm(p: str) -> None:
@@ -719,46 +827,59 @@ def _has_recycle_bin(path: str) -> bool:
         return False
 
 
-def to_recycle_bin(paths: list[str]) -> list[str]:
-    """Send files/folders to the Recycle Bin (Windows); elsewhere, or when that fails, move them into the library's
-    _Replaced folder beside them. Returns the paths that could not be moved."""
+RECYCLE_BIN = "the Recycle Bin"
+
+
+def set_aside(paths: list[str]) -> tuple[list[str], str]:
+    """Move an old set out of the way, restorable: to the Recycle Bin on a fixed Windows drive (Windows asks first if
+    something is too big for it, instead of deleting it for good), else, or when that is refused, into a
+    "_Replaced <date-time>" folder beside it. Returns (what could not be moved, where the rest went)."""
     left = [p for p in paths if os.path.exists(p)]
     if not left:
-        return []
+        return [], RECYCLE_BIN
     if sys.platform == "win32" and _has_recycle_bin(left[0]):
         try:
             import ctypes
             from ctypes import wintypes
 
             class SHFILEOPSTRUCTW(ctypes.Structure):
+                if ctypes.sizeof(ctypes.c_void_p) == 4:
+                    _pack_ = 1                        # as shellapi.h on 32-bit Windows
                 _fields_ = [("hwnd", wintypes.HWND), ("wFunc", wintypes.UINT), ("pFrom", wintypes.LPCWSTR),
-                            ("pTo", wintypes.LPCWSTR), ("fFlags", ctypes.c_uint16), ("fAnyOperationsAborted",
-                                                                                     wintypes.BOOL),
-                            ("hNameMappings", ctypes.c_void_p), ("lpszProgressTitle", wintypes.LPCWSTR)]
+                            ("pTo", wintypes.LPCWSTR), ("fFlags", ctypes.c_uint16),
+                            ("fAnyOperationsAborted", wintypes.BOOL), ("hNameMappings", ctypes.c_void_p),
+                            ("lpszProgressTitle", wintypes.LPCWSTR)]
             FO_DELETE, FOF_SILENT, FOF_NOCONFIRMATION, FOF_ALLOWUNDO, FOF_NOERRORUI = 3, 4, 16, 64, 1024
+            FOF_WANTNUKEWARNING = 0x4000                  # ask before anything would be deleted for good
             op = SHFILEOPSTRUCTW()
             op.wFunc = FO_DELETE
             op.pFrom = "\0".join(os.path.abspath(p) for p in left) + "\0\0"
-            op.fFlags = FOF_SILENT | FOF_NOCONFIRMATION | FOF_ALLOWUNDO | FOF_NOERRORUI
+            op.fFlags = FOF_SILENT | FOF_NOCONFIRMATION | FOF_ALLOWUNDO | FOF_NOERRORUI | FOF_WANTNUKEWARNING
             rc = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
-            if rc == 0 and not op.fAnyOperationsAborted:
-                left = [p for p in left if os.path.exists(p)]
-                if not left:
-                    return []
+            gone = [p for p in left if not os.path.exists(p)]
+            left = [p for p in left if os.path.exists(p)]
+            if not left:
+                return [], RECYCLE_BIN
+            if gone:                                  # some went, some not: the rest go beside them below
+                settings.log(f"Recycle Bin took {len(gone)} of {len(gone) + len(left)} (rc {rc})")
         except Exception as exc:
             settings.log(f"Recycle Bin failed: {exc!r}")
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    failed = []
+    failed, where = [], ""
     for p in left:
-        base = os.path.dirname(p)
-        dest = os.path.join(base, "_Replaced " + stamp, os.path.basename(p))
+        aside = os.path.join(os.path.dirname(p), "_Replaced " + stamp)
         try:
-            os.makedirs(os.path.dirname(dest), exist_ok=True)
-            shutil.move(p, dest)
+            os.makedirs(aside, exist_ok=True)
+            shutil.move(p, os.path.join(aside, os.path.basename(p)))
+            where = aside
         except OSError as exc:
             settings.log(f"could not set aside {p}: {exc!r}")
             failed.append(p)
-    return failed
+    return failed, where or RECYCLE_BIN
+
+
+def to_recycle_bin(paths: list[str]) -> list[str]:
+    return set_aside(paths)[0]
 
 
 # ---- the run --------------------------------------------------------------------------------------------------------
@@ -767,12 +888,15 @@ class Result:
     copied: int = 0
     already: int = 0
     failed: list = field(default_factory=list)           # (source, why)
-    verified_sources: list = field(default_factory=list)  # originals whose copy is proven (safe to delete)
-    replaced: list = field(default_factory=list)          # (group label, description of the old set)
+    verified_sources: list = field(default_factory=list)  # originals whose every copy is proven and in place
+    dests: dict = field(default_factory=dict)             # source → [library files holding its proven copy]
+    replaced: list = field(default_factory=list)          # (group label, description of the old set, where it went)
     replace_problems: list = field(default_factory=list)
     cancelled: bool = False
     seconds: float = 0.0
     bytes: int = 0
+    files_ok: int = 0                                     # distinct frames now proven in the library
+    files_failed: int = 0
 
     @property
     def verified(self) -> int:
@@ -780,9 +904,9 @@ class Result:
 
 
 def _dest_for(g: Group, f: Frame, staging: bool) -> str:
-    sub = {"light": "Lights", "flat": "Flats", "darkflat": "Flats"}.get(f.kind, "")
+    sub = SUBFOLDER.get(f.kind, "")
     base = os.path.join(g.folder, STAGING) if staging else g.folder
-    return os.path.join(base, sub, safe_name(os.path.basename(f.path)))
+    return os.path.join(base, sub, g.names.get(f.path) or safe_name(os.path.basename(f.path)))
 
 
 def run(plan: Plan, step=None, cancel=None, replace: set | None = None, group_done=None) -> Result:
@@ -801,12 +925,14 @@ def run(plan: Plan, step=None, cancel=None, replace: set | None = None, group_do
         for f in g.frames + g.flats:
             todo.append((g, f))
     n = len(todo)
-    by_group: dict[int, list] = {}
+    placed: dict[int, list] = {}                          # group → [(source, its file in the library or staging)]
+    done_count: dict[int, int] = {}
     try:
         for i, (g, f) in enumerate(todo):
             if cancel is not None and cancel.is_set():
                 raise Cancelled()
-            step(f"Copying and verifying: file {i + 1} of {n} ({g.label}{', ' + night_name(g.night, plan.style) if g.night and g.kind == 'target' else ''})")
+            where = f", {night_name(g.night, plan.style)}" if g.night and g.kind == "target" else ""
+            step(f"Copying and verifying: file {i + 1} of {n} ({g.label}{where})")
             g.state = "Copying and verifying"
             staging = g.kind in ("darks", "bias") and bool(g.old_set)
             dst = _dest_for(g, f, staging)
@@ -818,53 +944,105 @@ def run(plan: Plan, step=None, cancel=None, replace: set | None = None, group_do
             else:
                 g.copied += 1
                 g.verified += 1
-                res.verified_sources.append(f.path)
-                res.bytes += f.size
-                if state == "copied":
-                    res.copied += 1
-                else:
-                    res.already += 1
-            by_group.setdefault(id(g), []).append(f)
-            if len(by_group[id(g)]) == g.files:
-                _finish_group(plan, g, res, step)
+                placed.setdefault(id(g), []).append((f.path, dst, state, f.size))
+            done_count[id(g)] = done_count.get(id(g), 0) + 1
+            if done_count[id(g)] == g.files:
+                _finish_group(plan, g, res, step, placed.get(id(g), []))
                 if group_done:
                     group_done(g)
     except Cancelled:
         res.cancelled = True
+    except Exception as exc:                              # never leave a run without its logs
+        settings.log(f"run stopped: {exc!r}")
+        res.replace_problems.append(("Copying", f"stopped: {exc}"))
+    finally:
         for g in plan.groups:
             if g.state == "Copying and verifying":
-                g.state = "Called off"
-            if g.kind in ("darks", "bias") and g.old_set:
-                _drop_staging(g)
-    # an original is safe to delete only when EVERY copy of it verified (a flat shared by two targets has two)
-    bad = {p for p, _w in res.failed}
-    res.verified_sources = [p for p in dict.fromkeys(res.verified_sources) if p not in bad]
-    res.seconds = time.time() - t0
-    _write_logs(plan, res)
+                g.state = "Called off" if res.cancelled else "✖ stopped"
+                if g.kind in ("darks", "bias") and g.old_set:
+                    _drop_staging(g)
+                    g.state += " (old set kept)"
+                else:
+                    for src, dst, state, size in placed.get(id(g), []):
+                        _count(res, src, dst, state, size)
+        # an original may be deleted only when EVERY copy of it is proven and in place (a flat shared by two
+        # targets has two; a dark whose set was not moved in has none)
+        bad = {p for p, _w in res.failed}
+        every = {f.path for g in plan.groups for f in g.frames + g.flats
+                 if not (g.kind in ("darks", "bias") and g.old_set and g.label not in replace)}
+        needed: dict = {}
+        for g in plan.groups:
+            for f in g.frames + g.flats:
+                needed[f.path] = needed.get(f.path, 0) + (0 if g.state.startswith("Skipped") else 1)
+        res.verified_sources = [p for p in dict.fromkeys(res.dests) if p not in bad and p in every
+                                and len(res.dests[p]) >= needed.get(p, 1)]
+        res.files_ok = len(res.verified_sources)
+        res.files_failed = len(bad)
+        res.seconds = time.time() - t0
+        _write_logs(plan, res)
     return res
 
 
-def _finish_group(plan: Plan, g: Group, res: Result, step) -> None:
-    if g.failed:
-        g.state = f"✖ {g.failed} failed"
-        if g.kind in ("darks", "bias") and g.old_set:
-            _drop_staging(g)
-            g.state += " (old set kept)"
+def _count(res: Result, src: str, dst: str, state: str, size: int) -> None:
+    res.dests.setdefault(src, []).append(dst)
+    res.bytes += size
+    if state == "copied":
+        res.copied += 1
+    else:
+        res.already += 1
+
+
+def _finish_group(plan: Plan, g: Group, res: Result, step, placed: list) -> None:
+    staged = g.kind in ("darks", "bias") and bool(g.old_set)
+    if not staged:
+        for src, dst, state, size in placed:
+            _count(res, src, dst, state, size)
+        g.state = f"✖ {g.failed} failed" if g.failed else "✔ Verified"
         return
-    if g.kind in ("darks", "bias") and g.old_set:
-        step(f"Replacing the old {g.kind} set in {g.folder}")
-        desc = describe_old_set(g.old_set)
-        left = to_recycle_bin(g.old_set)
-        if left:
-            res.replace_problems.append((g.label, f"{len(left)} old item(s) could not be moved: the new set waits in "
-                                                  f"{os.path.join(g.folder, STAGING)}"))
-            g.state = "✖ old set not replaced"
+    if g.failed:                                     # a set is all or nothing: the old set stays
+        _drop_staging(g)
+        g.state = f"✖ {g.failed} failed (old set kept)"
+        g.verified = 0
+        return
+    step(f"Replacing the old {g.kind} set in {g.folder}")
+    desc = describe_old_set(g.old_set)
+    stage = os.path.join(g.folder, STAGING)
+    # nothing in the folder may be overwritten unless it is the same file (old_set holds every different one)
+    for name in os.listdir(stage):
+        there = os.path.join(g.folder, name)
+        if os.path.exists(there) and there not in g.old_set and not _identical(os.path.join(stage, name), there):
+            _drop_staging(g)
+            res.replace_problems.append((g.label, f"{name} in {g.folder} changed since the scan; nothing replaced"))
+            g.state, g.verified = "✖ old set kept", 0
             return
-        stage = os.path.join(g.folder, STAGING)
-        for name in sorted(os.listdir(stage)):
-            os.replace(os.path.join(stage, name), os.path.join(g.folder, name))
-        _rmdir(stage)
-        res.replaced.append((g.label, desc))
+    left, where = set_aside(g.old_set)
+    if left:
+        res.replace_problems.append((g.label, f"{len(left)} old item(s) could not be moved, so the new set waits in "
+                                              f"{stage}: move it in by hand once the old one is out"))
+        g.state, g.verified = "✖ old set not replaced", 0
+        return
+    moved, trouble = [], ""
+    for src, dst, state, size in placed:
+        final = os.path.join(g.folder, os.path.basename(dst))
+        try:
+            if os.path.exists(final) and not _identical(dst, final):
+                raise OSError(f"{os.path.basename(final)} is there and differs")
+            os.replace(dst, final)
+            moved.append((src, final, state, size))
+        except OSError as exc:
+            trouble = str(exc)
+            break
+    if trouble:
+        res.replace_problems.append((g.label, f"moving the new set in stopped ({trouble}): the old set is in {where}, "
+                                              f"the rest of the new set in {stage}"))
+        for m in moved:
+            _count(res, *m)
+        g.state = "✖ new set only partly moved in"
+        return
+    _rmdir(stage)
+    for m in moved:
+        _count(res, *m)
+    res.replaced.append((g.label, desc, where))
     g.state = "✔ Verified"
 
 
@@ -890,16 +1068,18 @@ def _write_logs(plan: Plan, res: Result) -> None:
         lines = [f"{stamp}  {settings.WRITTEN_BY}  from {plan.source}",
                  f"  {g.label}: {g.verified} of {g.files} verified, {g.failed} failed  ({g.state})"]
         for f in g.frames + g.flats:
-            lines.append(f"    {f.kind:8s} {os.path.basename(f.path)}")
+            lines.append(f"    {f.kind:8s} {g.names.get(f.path) or os.path.basename(f.path)}")
         try:
             os.makedirs(g.folder, exist_ok=True)
             with open(os.path.join(g.folder, "ingest_log.txt"), "a", encoding="utf-8") as fh:
                 fh.write("\n".join(lines) + "\n\n")
         except OSError as exc:
             settings.log(f"ingest log in {g.folder}: {exc!r}")
-    entry = {"when": stamp, "source": plan.source, "library": plan.library, "files": plan.files,
-             "copied": res.copied, "already": res.already, "failed": len(res.failed), "cancelled": res.cancelled,
-             "replaced": [f"{a}: {b}" for a, b in res.replaced], "seconds": round(res.seconds, 1),
+    entry = {"when": stamp, "source": plan.source, "library": plan.library, "files": plan.unique_files,
+             "copies": plan.files, "copied": res.copied, "already": res.already, "verified": res.files_ok,
+             "failed": res.files_failed, "cancelled": res.cancelled,
+             "replaced": [f"{a}: {b} (to {c})" for a, b, c in res.replaced]
+             + [f"✖ {a}: {b}" for a, b in res.replace_problems], "seconds": round(res.seconds, 1),
              "groups": [{"label": g.label, "night": night_name(g.night, plan.style) if g.night else "",
                          "work": g.work, "folder": g.folder, "files": g.files, "verified": g.verified,
                          "failed": g.failed, "state": g.state} for g in plan.groups],
@@ -943,18 +1123,40 @@ def note_deleted(n: int) -> None:
         settings.log(f"ingest log: {exc!r}")
 
 
-def delete_originals(paths: list[str], step=None) -> list[tuple[str, str]]:
-    """Delete the source files (only ones whose copies verified; the caller passes Result.verified_sources).
-    Returns (path, why) for each that could not be deleted."""
-    failed = []
+def delete_originals(paths: list[str], dests: dict | None = None, step=None, cancel=None) -> tuple[int, list]:
+    """Delete the source files whose copies are proven (Result.verified_sources). Just before each delete, every copy
+    of it (dests) must still be in the library at the original's size, and must not be the original itself; a file
+    that fails that check is kept. Stops between files on cancel. Returns (deleted, [(path, why) kept])."""
+    kept, deleted = [], 0
     uniq = list(dict.fromkeys(paths))
     for i, p in enumerate(uniq):
+        if cancel is not None and cancel.is_set():
+            kept.extend((q, "not deleted: stopped") for q in uniq[i:])
+            break
         if step and (i % 10 == 0 or i == len(uniq) - 1):
             step(f"Deleting the originals: {i + 1} of {len(uniq)}")
         try:
-            os.remove(p)
+            size = os.path.getsize(p)
         except FileNotFoundError:
             continue
         except OSError as exc:
-            failed.append((p, str(exc)))
-    return failed
+            kept.append((p, str(exc)))
+            continue
+        copies = (dests or {}).get(p, [])
+        if dests is not None:
+            ok = bool(copies)
+            for c in copies:
+                try:
+                    if os.path.samefile(c, p) or os.path.getsize(c) != size:
+                        ok = False
+                except OSError:
+                    ok = False
+            if not ok:
+                kept.append((p, "its copy in the library is not where it was proven"))
+                continue
+        try:
+            os.remove(p)
+            deleted += 1
+        except OSError as exc:
+            kept.append((p, str(exc)))
+    return deleted, kept

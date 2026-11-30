@@ -117,8 +117,8 @@ def s3_ingest():
     plan2 = ingest.scan(src, lib, ask_vsx=lambda _n: None)
     res2 = ingest.run(plan2)
     check("a second run finds the copies already there", res2.copied == 0 and res2.already == plan2.files - 1)
-    left = ingest.delete_originals(res.verified_sources)
-    check("originals deleted on request (the damaged one kept)",
+    n, left = ingest.delete_originals(res2.verified_sources, res2.dests)
+    check(f"{n} originals deleted on request (the damaged one kept)",
           not left and os.path.exists(bad) and not os.path.exists(os.path.join(src, "Autorun", "Dark",
                                                                                  "Dark_120.0s_0000.fit")))
     check("ingest log written", len(ingest.read_ingest_log()) == 2)

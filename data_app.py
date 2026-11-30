@@ -85,6 +85,57 @@ def open_folder(path: str) -> None:
         settings.log(f"open folder {path}: {exc!r}")
 
 
+class Probe:
+    """Answers about folders (is it there? how much room?) looked up off the window's thread, so a sleeping or
+    unreachable drive never freezes the window; the gates read the last answer."""
+
+    def __init__(self):
+        self.want: set = set()
+        self.exists: dict = {}
+        self.free: dict = {}
+        self.lock = threading.Lock()
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def is_dir(self, path: str):
+        """True / False, or None while not yet known."""
+        if not path:
+            return False
+        with self.lock:
+            self.want.add(path)
+            return self.exists.get(path)
+
+    def room(self, path: str):
+        with self.lock:
+            self.want.add(path)
+            return self.free.get(path)
+
+    def now(self, path: str) -> None:
+        """Look again at once (after a Browse or a Save)."""
+        self._look(path)
+
+    def _look(self, p: str) -> None:
+        import shutil as _sh
+        try:
+            ok = os.path.isdir(p)
+        except OSError:
+            ok = False
+        try:
+            fr = _sh.disk_usage(p).free if ok else None
+        except OSError:
+            fr = None
+        with self.lock:
+            self.exists[p], self.free[p] = ok, fr
+
+    def _loop(self):
+        import time
+        while True:
+            with self.lock:
+                paths = list(self.want)[-20:]
+            for p in paths:
+                self._look(p)
+            time.sleep(1.5)
+
+
 # ---- small parts ----------------------------------------------------------------------------------------------------
 class Tip:
     """A hover note on a widget; text is words or a function giving them ("" = none)."""
@@ -331,6 +382,7 @@ class SettingsPage:
                                     initialdir=self.library.get() or os.path.expanduser("~"))
         if p:
             self.library.set(os.path.normpath(p))
+            self.app.probe.now(self.library.get())
             self.update_hint()
 
     def save_why(self) -> str:
@@ -339,7 +391,10 @@ class SettingsPage:
         p = self.library.get().strip()
         if not p:
             return "Pick the library folder first."
-        if not os.path.isdir(p):
+        there = self.app.probe.is_dir(p)
+        if there is None:
+            return "Looking for that folder…"
+        if not there:
             return "That folder does not exist. Pick one that does (or make it first)."
         if (p == (self.app.prefs.get("library") or "") and self.night_style.get() == self.app.prefs.get("night_style")
                 and not self.first_run):
@@ -351,7 +406,8 @@ class SettingsPage:
         if p and os.path.isdir(p):
             have = [w for w in ingest.WORK_DIRS if os.path.isdir(os.path.join(p, w))]
             if have:
-                self.hint.set(f"Found {', '.join(have)} here. New nights go into them; nothing already here is moved "
+                said = have[0] if len(have) == 1 else ", ".join(have[:-1]) + " and " + have[-1]
+                self.hint.set(f"Found {said} here. New nights go into them; nothing already here is moved "
                               "or renamed.")
             else:
                 self.hint.set("Exoplanet, Variables and Discovery folders will be made here as nights come in.")
@@ -365,9 +421,12 @@ class SettingsPage:
         self.app.refresh_gates()
 
     def save(self):
+        self.app.probe.now(self.library.get().strip())
         if self.save_why():
             return
         first = self.first_run
+        changed = (os.path.normpath(self.library.get().strip()) != (self.app.prefs.get("library") or "")
+                   or self.night_style.get() != self.app.prefs.get("night_style"))
         self.app.prefs["library"] = os.path.normpath(self.library.get().strip())
         self.app.prefs["night_style"] = self.night_style.get()
         if settings.save(self.app.prefs):
@@ -375,6 +434,8 @@ class SettingsPage:
         else:
             self.app.set_status(f"✖ The settings could not be saved in {settings.settings_path()}.")
         settings.log(f"library {self.app.prefs['library']}, night style {self.app.prefs['night_style']}")
+        if changed:
+            self.app.ingest_page.reset("Library or night names changed: scan the source again.")
         self.app.refresh_steps()
         if first:
             self.app.show_page(0)
@@ -432,6 +493,9 @@ class IngestPage:
                     "to the library's Darks and Bias folders.",
             "night": "The local date the night starts (noon to noon)."})
         self.tree.bind("<ButtonRelease-1>", self.on_click, add="+")
+        self.tree.bind("<ButtonPress-1>", self._press, add="+")
+        for ev in ("<MouseWheel>", "<Button-4>", "<Button-5>", "<Configure>"):
+            self.tree.bind(ev, lambda _e: self.close_work_box(), add="+")
         self.work_box = None
         self.notes = tk.StringVar()
         self.notes_label = ttk.Label(f, textvariable=self.notes, style="Card.TLabel", wraplength=px(f, 900),
@@ -455,17 +519,31 @@ class IngestPage:
     def refresh(self):
         self.fill()
 
+    def reset(self, why: str = ""):
+        """Forget the scanned plan (the library or the night names changed)."""
+        if self.app.jobs.busy:
+            return
+        self.plan, self.result = None, None
+        self.scanned.set(why)
+        self.notes.set("")
+        self.go_button.configure(text="Copy and verify")
+        self.fill()
+
     # -- scanning
     def scan_why(self) -> str:
         if self.app.jobs.busy:
             return "Wait for the running job to finish."
         if not self.app.prefs.get("library"):
             return "Choose your library first (Settings)."
-        if not self.source.get().strip():
+        src = self.source.get().strip()
+        if not src:
             return "Pick the source first (Browse…)."
-        if not os.path.exists(self.source.get().strip()):
+        there = self.app.probe.is_dir(src)
+        if there is None:
+            return "Looking for that folder…"
+        if not there:
             return "That source folder is not there (is the SSD plugged in?)."
-        return ""
+        return ingest.source_problem(src, self.app.prefs["library"])
 
     def browse(self):
         start = self.source.get().strip() or os.path.expanduser("~")
@@ -473,9 +551,11 @@ class IngestPage:
                                     initialdir=start if os.path.isdir(start) else os.path.expanduser("~"))
         if p:
             self.source.set(os.path.normpath(p))
+            self.app.probe.now(self.source.get())
             self.scan()
 
     def scan(self):
+        self.app.probe.now(self.source.get().strip())        # a press: look now (the gates' answers may be old)
         if self.scan_why():
             return
         src = os.path.normpath(self.source.get().strip())
@@ -496,12 +576,12 @@ class IngestPage:
             self.app.set_status(f"✖ The scan stopped: {exc}. Details are in {settings.log_path()}.")
             return
         self.plan = plan
-        n = plan.files
+        n = plan.unique_files
         src = volume_label(plan.source)
         if plan.groups:
-            uniq = len({f.path for g in plan.groups for f in g.frames + g.flats})
-            self.scanned.set(f"{src}: {uniq} FITS files, {human_bytes(plan.total_bytes)}. Nights by local date at the "
-                             "start of the night (noon to noon).")
+            copies = (f" ({plan.files} copies: flats that suit two targets go to both)" if plan.files != n else "")
+            self.scanned.set(f"{src}: {n} FITS files to copy{copies}, {human_bytes(plan.total_bytes)}. Nights by local "
+                             "date at the start of the night (noon to noon).")
             self.app.set_status(f"Ready: {len(plan.groups)} row{'s' if len(plan.groups) != 1 else ''} found. Check "
                                 "the table, then press Copy and verify.")
         else:
@@ -574,6 +654,11 @@ class IngestPage:
             return
         self.open_work_box(iid, g)
 
+    def _press(self, e):
+        """A press anywhere in the table but on the open drop-down closes it."""
+        if self.work_box is not None and e.widget is not self.work_box:
+            self.close_work_box()
+
     def open_work_box(self, iid, g):
         self.close_work_box()
         x, y, w, h = self.tree.bbox(iid, "work")
@@ -592,7 +677,6 @@ class IngestPage:
                 self.app.set_status(f"{g.label} goes to {g.folder}.")
         box.bind("<<ComboboxSelected>>", chosen)
         box.bind("<Escape>", lambda _e: self.close_work_box())
-        box.bind("<FocusOut>", lambda _e: self.close_work_box())
         box.focus_set()
         try:
             box.event_generate("<Button-1>")
@@ -617,9 +701,11 @@ class IngestPage:
             return "Pick the source first (Browse…); SHOBS-DATA reads it and shows where everything goes."
         if not self.plan.files:
             return "There is nothing to copy from this source."
-        try:
-            free = __import__("shutil").disk_usage(self.plan.library).free
-        except OSError:
+        there = self.app.probe.is_dir(self.plan.library)
+        if there is None:
+            return "Looking at the library…"
+        free = self.app.probe.room(self.plan.library)
+        if not there or free is None:
             return f"The library {self.plan.library} cannot be reached."
         need = sum(f.size for g in self.plan.groups for f in g.frames + g.flats)
         if need > free:
@@ -628,6 +714,8 @@ class IngestPage:
         return ""
 
     def go(self):
+        if self.plan:
+            self.app.probe.now(self.plan.library)
         if self.go_why():
             return
         plan = self.plan
@@ -680,26 +768,31 @@ class IngestPage:
         self.fill()
         p = self.plan
         size = human_bytes(res.bytes)
+        ok = res.files_ok
         if res.cancelled:
-            self.app.set_status(f"Called off: {res.verified} file{'s' if res.verified != 1 else ''} copied and "
-                                "verified before the stop; nothing half-copied was left.")
-        elif res.failed:
-            self.app.set_status(f"✖ {len(res.failed)} file{'s' if len(res.failed) != 1 else ''} did not verify; "
-                                f"{res.verified} did ({size}). The failed ones are listed below.")
+            self.app.set_status(f"Called off: {ok} file{'s' if ok != 1 else ''} copied and verified before the stop; "
+                                "nothing half-copied was left.")
+        elif res.failed or res.replace_problems:
+            k = res.files_failed
+            if k:
+                self.app.set_status(f"✖ {k} file{'s' if k != 1 else ''} did not verify; {ok} did ({size}). "
+                                    "The failed ones are listed below.")
+            else:
+                self.app.set_status(f"✖ {ok} files verified ({size}), but a set was not moved in: see below.")
         else:
-            extra = f" ({res.already} were already there)" if res.already else ""
-            self.app.set_status(f"✔ Done: all {res.verified} files copied and verified{extra} ({size}, "
+            extra = f" ({res.already} copies were already there)" if res.already else ""
+            self.app.set_status(f"✔ Done: all {ok} files copied and verified{extra} ({size}, "
                                 f"{human_time(res.seconds)}).")
         lines = []
-        for a, b in res.replaced:
-            lines.append(f"{a}: replaced {b} (in the Recycle Bin).")
+        for a, b, where in res.replaced:
+            lines.append(f"{a}: replaced {b} (now in {where}).")
         for a, b in res.replace_problems:
             lines.append(f"✖ {a}: {b}")
         for path, why in res.failed[:12]:
             lines.append(f"✖ {os.path.basename(path)}: {why}")
         if len(res.failed) > 12:
             lines.append(f"✖ … and {len(res.failed) - 12} more (all in {settings.log_path()}).")
-        if res.verified:
+        if res.files_ok:
             lines.append("An ingest log is in each night folder (ingest_log.txt).")
         self.notes.set("\n".join(lines))
         try:
@@ -714,31 +807,38 @@ class IngestPage:
     def offer_delete(self, res):
         n = len(res.verified_sources)
         src = volume_label(self.plan.source)
-        size = sum(os.path.getsize(p) for p in res.verified_sources if os.path.exists(p))
-        text = (f"All {n} of these files were copied to the library and verified, so the copies in {src} are no "
+        size = sum(f.size for f in {f.path: f for g in self.plan.groups for f in g.frames + g.flats}.values()
+                   if f.path in set(res.verified_sources))
+        text = (f"These {n} files were copied to the library and verified, so their originals in {src} are no "
                 f"longer needed. Deleting them frees {human_bytes(size)}.")
-        if res.failed:
-            text += f"\n\nThe {len(res.failed)} that did not verify stay where they are."
+        stay = self.plan.unique_files - n
+        if stay > 0:
+            text += (f"\n\nThe other {stay} (any that did not verify, or a set you kept out) stay where they are.")
         text += "\n\nDeleting can't be undone."
         key = ask(self.app, f"Delete the originals from {src}?", text,
                   [("keep", "Keep them"), ("delete", f"Delete the {n} originals")], safe="keep")
         if key != "delete":
             self.app.set_status(self.app.status_var.get() + "  Originals kept.")
             return
-        paths = list(res.verified_sources)
-        self.app.jobs.run(lambda step, cancel: ingest.delete_originals(paths, step), self.deleted,
+        paths, dests = list(res.verified_sources), dict(res.dests)
+        self.app.jobs.run(lambda step, cancel: ingest.delete_originals(paths, dests, step, cancel), self.deleted,
                           "Deleting the originals")
 
-    def deleted(self, failed, exc):
-        n = len(self.result.verified_sources) if self.result else 0
-        if exc is not None or failed:
-            k = len(failed or [])
-            self.app.set_status(f"✖ {k} original{'s' if k != 1 else ''} could not be deleted"
-                                + (f" ({failed[0][1]})" if failed else f": {exc}") + ".")
-            ingest.note_deleted(n - k)
+    def deleted(self, got, exc):
+        if exc is not None:
+            self.app.set_status(f"✖ Deleting stopped: {exc}. Details are in {settings.log_path()}.")
+            return
+        n, kept = got
+        ingest.note_deleted(n)
+        stopped = [k for k in kept if k[1] == "not deleted: stopped"]
+        other = [k for k in kept if k[1] != "not deleted: stopped"]
+        if stopped:
+            self.app.set_status(f"Stopped: {n} original{'s' if n != 1 else ''} deleted, {len(stopped)} kept.")
+        elif other:
+            self.app.set_status(f"✖ {len(other)} original{'s' if len(other) != 1 else ''} not deleted "
+                                f"({other[0][1]}); {n} deleted.")
         else:
             self.app.set_status(f"✔ Deleted the {n} originals from the source.")
-            ingest.note_deleted(n)
         self.app.log_page.refresh()
 
 
@@ -780,7 +880,8 @@ class LogPage:
         self.open_button = ttk.Button(row, text="Open this folder", command=self.open_selected)
         self.open_button.pack(side=tk.LEFT)
         app.gates.add(self.open_button, lambda: "" if self.selected_folder() else
-                      "Select an ingest, then a line in it with a folder (or the ingest's first folder is used).")
+                      "Select an ingest above. (None of its folders is there any more.)" if self.current() else
+                      "Select an ingest above.")
         self.entries: list = []
 
     def refresh(self):
@@ -847,6 +948,7 @@ class App(tk.Tk):
         self._set_window_icon()
         style.setup(self)
         self.prefs = settings.load()
+        self.probe = Probe()
         self.gates = Gates()
         self.jobs = Jobs(self)
         self._build()
@@ -856,7 +958,28 @@ class App(tk.Tk):
         self.set_status("First run: choose a library folder to start." if not self.prefs.get("library") else
                         f"Library: {self.prefs['library']}")
         settings.log(f"opened {settings.WRITTEN_BY}")
+        self.protocol("WM_DELETE_WINDOW", self.close)
         self._gate_tick()
+
+    def close(self):
+        """Closing while copying or deleting: ask, then stop after the current file and close."""
+        if not self.jobs.busy:
+            self.destroy()
+            return
+        key = ask(self, "Stop and close?", "SHOBS-DATA is still working. Close now and it stops after the current "
+                  "file: nothing half-copied is left, and an old dark or bias set is replaced only when its new set "
+                  "is complete.", [("keep", "Keep going"), ("stop", "Stop and close")], safe="keep")
+        if key != "stop":
+            return
+        self.jobs.cancel.set()
+        self.set_status("Stopping after the current file, then closing…")
+
+        def wait():
+            if self.jobs.busy:
+                self.after(200, wait)
+            else:
+                self.destroy()
+        wait()
 
     def _gate_tick(self):
         """Typing in a box changes what a button can do: the gates are looked at twice a second."""
@@ -911,17 +1034,15 @@ class App(tk.Tk):
             self.refresh_steps()
 
     def refresh_steps(self):
-        """Ingest and Ingest log are greyed until there is a library, and every page button while a job runs."""
-        if not getattr(self, "step_buttons", None):
-            return
-        for i, b in enumerate(self.step_buttons):
-            off = self.jobs.busy and i != getattr(self, "page_index", None)
-            if i < 2 and not self.prefs.get("library"):
-                off = True
-            try:
-                b.state(["disabled"] if off else ["!disabled"])
-            except tk.TclError:
-                pass
+        pass                                     # the page buttons are gates (step_why), refreshed with the others
+
+    def step_why(self, i: int) -> str:
+        """Ingest and Ingest log are greyed until there is a library; the other pages while a job runs."""
+        if i < 2 and not self.prefs.get("library"):
+            return "Choose your library first (Settings)."
+        if self.jobs.busy and i != getattr(self, "page_index", None):
+            return "Wait for the running job to finish."
+        return ""
 
     def _build(self):
         self.status_var = tk.StringVar(value="")
@@ -950,6 +1071,7 @@ class App(tk.Tk):
             b = ttk.Button(side, text=f"{i + 1}   {name}", style="Step.TButton", command=lambda n=i: self.show_page(n))
             b.pack(fill=tk.X, padx=px(self, 10), pady=px(self, 2))
             self.step_buttons.append(b)
+            self.gates.add(b, lambda n=i: self.step_why(n))
         self.library_var = tk.StringVar()
         ttk.Label(side, text=f"Version {settings.APP_VERSION}", style="SideHint.TLabel").pack(
             side=tk.BOTTOM, anchor="w", padx=px(self, 16), pady=px(self, 10))

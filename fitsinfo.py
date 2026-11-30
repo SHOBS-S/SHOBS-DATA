@@ -85,13 +85,19 @@ def read_header(path: str) -> dict:
 
 def data_bytes(h: dict) -> int:
     """Bytes of primary data the header promises (not counting the padding to a whole block)."""
-    n = int(h.get("NAXIS") or 0)
-    if n <= 0:
-        return 0
-    count = 1
-    for i in range(1, n + 1):
-        count *= int(h.get(f"NAXIS{i}") or 0)
-    return abs(int(h.get("BITPIX") or 0)) // 8 * count
+    try:
+        n = int(h.get("NAXIS") or 0)
+        if n <= 0:
+            return 0
+        count = 1
+        for i in range(1, n + 1):
+            count *= int(h.get(f"NAXIS{i}") or 0)
+        bitpix = int(h.get("BITPIX") or 0)
+    except (TypeError, ValueError):
+        raise BadFits("the header's NAXIS or BITPIX is not a number") from None
+    if bitpix not in (8, 16, 32, 64, -32, -64) or count < 0:
+        raise BadFits(f"the header's BITPIX ({bitpix}) or NAXIS is not a FITS value")
+    return abs(bitpix) // 8 * count
 
 
 # ---- what a frame is ---------------------------------------------------------------------------------------------
@@ -115,16 +121,26 @@ def frame_kind(h: dict, name: str = "") -> str | None:
 
 
 def num(h: dict, *keys):
+    """The first of keys that holds a number (a sexagesimal string such as '-81 56 24' or '-81:56:24' counts)."""
     for k in keys:
         v = h.get(k)
-        if isinstance(v, bool):
+        if v is None or isinstance(v, bool):
             continue
         if isinstance(v, (int, float)):
             return float(v)
+        t = str(v).strip()
         try:
-            return float(str(v).strip())
-        except (TypeError, ValueError):
-            continue
+            return float(t)
+        except ValueError:
+            pass
+        parts = t.replace(":", " ").split()
+        if 2 <= len(parts) <= 3:
+            try:
+                sign = -1.0 if parts[0].startswith("-") else 1.0
+                vals = [abs(float(parts[0]))] + [float(x) for x in parts[1:]]
+                return sign * (vals[0] + vals[1] / 60 + (vals[2] / 3600 if len(vals) > 2 else 0))
+            except ValueError:
+                pass
     return None
 
 
@@ -134,6 +150,8 @@ def date_obs(h: dict) -> datetime | None:
     if not v:
         return None
     v = v.replace("Z", "")
+    if len(v) > 19 and v[-6] in "+-" and v[-3] == ":":     # '+00:00': FITS times are UTC
+        v = v[:-6]
     if "T" not in v and " " in v:
         v = v.replace(" ", "T", 1)
     if "." in v:

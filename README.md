@@ -2,8 +2,8 @@
 
 **Shiloh Hill Observatory Data Ingest and Library**: brings each night's frames from the ASIAIR SSD (or any capture
 folder) into your library, sorted the way SHOBS-P expects, every copy proven against its original (size, SHA-256
-checksum read back, header to END, full pixel data decoded). The originals are never changed, and are deleted only when
-you say so after everything has verified.
+checksum read back, header to END, full pixel data decoded). The originals are never changed; once copies have verified, it
+offers to delete those originals, and deletes them only if you say so.
 
 Part of the SHOBS family with [SHOBS-P](https://github.com/SHOBS-S/SHOBS-P) (photometry),
 [SHOBS-SCHED](https://github.com/SHOBS-S/SHOBS-SCHED) (planning) and [SHOBS-FLUX](https://github.com/SHOBS-S/SHOBS-FLUX)

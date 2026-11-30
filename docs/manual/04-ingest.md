@@ -14,12 +14,16 @@ SHOBS-DATA reads every FITS file (`.fit`, `.fits`, `.fts`) in the source and eve
 - **Preview** and **Live** folders (the ASIAIR's preview frames and live stacks), and folders of things made from
   frames (**SHOBS-P masters**, **Debayered**);
 - files that are not FITS (thumbnails and so on);
-- a FITS file it cannot read: it is named in a ⚠ note and not copied.
+- a FITS file it cannot read, or one with no frame type in its header (IMAGETYP): each kind is counted in a ⚠ note
+  and not copied;
+- your library's own folders, if the library happens to be inside the source (a note says so).
 
-The line under **Source** then says what it found, for example *E:\  (ASISSD): 506 FITS files, 21.4 GB*.
+The line under **Source** then says what it found, for example *E:\  (ASISSD): 506 FITS files to copy, 21.4 GB*. When
+a flat suits two targets it is copied to both, and the line adds how many copies that makes.
 
-> **Note:** SHOBS-DATA refuses a source inside the library itself (✖ *The source is inside the library*). Pick the SSD
-> or capture folder.
+> **Note:** A source inside the library's own folders (Exoplanet, Variables, Discovery, Darks, Bias, Unsorted), or the
+> library itself, cannot be scanned: **Scan** is greyed and says why. A capture folder elsewhere on the library's drive
+> (say `W:\Incoming` with the library `W:\`) is fine.
 
 ## 2. Check the table
 
@@ -48,8 +52,8 @@ Hover over a column heading for what it means.
 1. **By sky position.** SHOBS-DATA knows where each target folder in your library points (from one of its lights).
    New lights pointing within 0.3° of one go into that folder, whatever the OBJECT name says. That is how
    *HD 219134 b* goes into *Variables\HD219134*.
-2. **By name**, when the frames carry no pointing: spaces, hyphens and case are ignored, and so is a planet letter
-   after a number (*TOI-2046 b* matches *TOI-2046b*).
+2. **By name**, when no library folder points within 0.3° (or the frames carry no pointing): spaces, hyphens and case
+   are ignored, and so is a planet letter after a number (*TOI-2046 b* matches *TOI-2046b*).
 3. Otherwise the target is **new**, and gets its own folder under its **Work** guess.
 
 ### The Work guess for a new target
@@ -86,12 +90,16 @@ lights' site; the computer's time zone is used only when no frame in the source 
 
 The button says how many files will be copied, for example **Copy and verify (506 files)**. It is greyed, with the
 reason on hover, while there is nothing to copy or the library has no room:
-*Not enough room in the library: it needs 21.4 GB and 12.0 GB free.*
+*Not enough room in the library: it needs 21.4 GB and 12.0 GB is free.*
+
+Two different frames that would get the same name in one folder (two capture runs both numbering from 0001) are both
+kept: the second becomes *name (2).fit*, and a note under the table says so.
 
 If a dark or bias set would replace an old one, SHOBS-DATA asks first (chapter 5). Then it copies, one file at a time.
 The busy bar says *Copying and verifying: file 453 of 506 (TOI-2046 b, 29Nov26)…*, the table's **State** column shows
 each row's progress, and **Cancel** stops after the current file. While it runs, Browse, Scan and the other pages are
-greyed.
+greyed. Closing the window while it copies asks first (**Keep going** or **Stop and close**); stopping waits for the
+current file, so nothing half-copied is left.
 
 ### What "verified" means
 
@@ -101,7 +109,8 @@ For every frame:
 2. The copy's **size** must match the original's.
 3. The copy is **read back** whole and its **SHA-256 checksum** must match the original's, read as it was copied.
 4. Its **header** must read to its END card, and its **pixel data** must be all there (the size BITPIX and NAXIS
-   promise) and **decode** (Astropy).
+   promise) and **decode** (Astropy). Astropy's warnings (a stray non-ASCII character in a header value, say) do not
+   fail a frame: by then the copy is proven identical to the original byte for byte.
 5. Only then does it get its real name. A copy that fails any check is removed, and the frame is listed as ✖.
 
 A file of the same name already in the library is compared, not overwritten: an identical one counts as verified
@@ -113,7 +122,8 @@ The originals are only read, never changed.
 ## 4. When it is done
 
 The status strip says, for example, *✔ Done: all 506 files copied and verified (21.4 GB, 6 min 12 s).* Frames that did
-not verify are listed under the table with the reason, and the whole list is in `data.log` (chapter 9). An
+not verify are listed under the table with the reason, and the whole list is in `data.log` (chapter 9). If one frame
+of a target fails, the target's other frames are still copied; a dark or bias set is all or nothing (chapter 5). An
 `ingest_log.txt` in each night folder lists what came in.
 
 Then SHOBS-DATA asks whether to delete the originals (chapter 6). **Copy and verify** stays greyed (*Done. Scan again to

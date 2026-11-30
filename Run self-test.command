@@ -1,6 +1,6 @@
 #!/bin/bash
 # SHOBS-DATA self-test on a Mac double-click this file in Finder (the first time: right-click, Open).
-# Checks this copy of SHOBS-DATA with the same Python "Start SHOBS-DATA.command" uses (NumPy, SciPy, Astropy, Tk).
+# Checks this copy of SHOBS-DATA with the same Python "Start SHOBS-DATA.command" uses (NumPy, Astropy, Tk).
 # It changes no data. The log goes to selftest_log.txt here and to ~/Downloads/SHOBS-DATA_selftest_log.txt (when that
 # folder exists).
 cd "$(dirname "$0")" || exit 1

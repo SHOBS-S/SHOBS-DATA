@@ -21,14 +21,26 @@ When you press **Copy and verify** and a new set would replace an old one, SHOBS
 - **Replace**: the new set is copied into a staging folder inside the Darks or Bias folder and verified. Only when
   **every** new frame has verified does the old set go to the **Recycle Bin**, together with the folders made from
   it (**SHOBS-P masters**, and TransitLab's **Debayered** copies), and the new set moves in. If any new frame fails,
-  the old set stays, the staging folder is removed, and the row says ✖ *(old set kept)*.
+  the old set stays, the staging folder is removed, the row says ✖ *(old set kept)*, and none of that set's
+  originals is offered for deletion.
+  An old frame with the same name as a new one but other content counts as part of the old set: it goes to the
+  Recycle Bin with the rest, never overwritten.
 - **Keep the old sets**: the new darks and bias are not copied this time; everything else is. Their originals stay
   in the source and are not offered for deletion.
 - **Cancel** (or Escape): nothing is copied.
 
-The Recycle Bin is Windows'; you can restore the old set from there. Where there is no Recycle Bin (a network drive,
-Linux, a Mac), the old set is moved into a `_Replaced <date-time>` folder beside it instead; delete that folder yourself
-when you are happy with the new set.
+The Recycle Bin is Windows'; you can restore the old set from there. If the set is too big for the Recycle Bin, Windows
+asks before deleting it for good; say **No** and the set is moved aside instead. Where there is no Recycle Bin (a
+network or removable drive, Linux, a Mac), the old set is moved into a `_Replaced <date-time>` folder beside it; delete
+that folder yourself when you are happy with the new set. The note after copying says where the old set went, for
+example *Darks (120 s, …): replaced 51 frames from 6 Oct 2026, with SHOBS-P masters (now in the Recycle Bin).*
+
+Bringing in the **same** set again (the frames already in the folder, identical) replaces nothing, so SHOBS-P's masters
+made from it stay.
+
+If something goes wrong after the old set has gone (a file held open by another program while the new set moves in),
+the note says ✖ which part of the new set is still in the `_staging_SHOBS-DATA` folder and where the old set went;
+move them by hand.
 
 ## Sets that mix
 

@@ -119,6 +119,7 @@ def test_scan_sorts_into_existing_folders(world):
     assert {g.label for g in plan.replacements()} == {dk.label, bi.label}
     # the Preview frame and the jpg are not copied
     assert plan.files == c["lights_hd"] + c["lights_toi"] + 2 * c["flats"] + c["darks"] + c["bias"]
+    assert plan.unique_files == plan.files - c["flats"]
     assert any("Preview" in n for n in plan.notes)
 
 
@@ -181,8 +182,8 @@ def test_run_copies_verifies_replaces_and_logs(world):
     res2 = ingest.run(plan2)
     assert res2.copied == 0 and res2.already == plan2.files and not res2.failed
     # delete the originals
-    left = ingest.delete_originals(res2.verified_sources)
-    assert not left
+    n, left = ingest.delete_originals(res2.verified_sources, res2.dests)
+    assert not left and n == len(res2.verified_sources)
     assert not os.path.exists(os.path.join(src, "Autorun", "Dark", "Dark_120.0s_0000.fit"))
     assert os.path.isfile(os.path.join(src, "Preview", "Preview_0001.fit"))   # never touched
 
@@ -284,3 +285,154 @@ def test_morning_flats_go_with_the_next_nights_lights(tmp_path):
     assert g.night == date(2026, 11, 15) and len(g.flats) == 2
     assert "night of 14Nov26" in g.note
     assert all(f.night == date(2026, 11, 14) for f in g.flats)
+
+
+# ---- the review's findings (Fable, 30 Nov 2026) --------------------------------------------------------------------
+def test_failed_dark_set_is_not_offered_for_deletion(world):
+    """M1: one new dark cut short: the set is not moved in, so none of its originals may be deleted."""
+    src, lib, _ = world
+    bad = os.path.join(src, "Autorun", "Dark", "Dark_120.0s_0001.fit")
+    data = open(bad, "rb").read()
+    open(bad, "wb").write(data[:-3000])
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    res = ingest.run(plan, replace={g.label for g in plan.replacements()})
+    assert not any("Dark_120" in p for p in res.verified_sources)
+    dk = next(g for g in plan.groups if g.kind == "darks")
+    assert dk.state.endswith("(old set kept)")
+    assert os.path.isdir(os.path.join(lib, "Darks", "120 Sec", "SHOBS-P masters"))
+
+
+def test_library_inside_source_is_left_out(tmp_path):
+    """M2.1: library under the source: its frames are never read as originals."""
+    src = str(tmp_path / "Astro")
+    lib = os.path.join(src, "Library")
+    synth.library(lib)
+    synth.frame(os.path.join(src, "Capture", "L.fit"), "light", datetime(2026, 11, 30, 1, 0), "X", 10.0, 10.0)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert all(not ingest.inside(f.path, lib) for g in plan.groups for f in g.frames + g.flats)
+    assert plan.unique_files == 1 and any("library is inside" in n for n in plan.notes)
+
+
+def test_source_in_library_any_spelling_refused(world, tmp_path):
+    """M2.2 / S10: a link to a library folder is refused; a capture folder elsewhere on the library drive is fine."""
+    _, lib, _ = world
+    link = str(tmp_path / "link")
+    os.symlink(os.path.join(lib, "Variables"), link)
+    assert ingest.source_problem(link, lib).startswith("That folder is inside the library")
+    os.makedirs(os.path.join(lib, "Incoming"))
+    assert ingest.source_problem(os.path.join(lib, "Incoming"), lib) == ""
+    assert ingest.source_problem(lib, lib).startswith("That is the library itself")
+
+
+def test_same_file_is_never_already(tmp_path):
+    p = synth.frame(str(tmp_path / "a.fit"), "light", datetime(2026, 11, 30, 1, 0))
+    assert ingest.copy_verified(p, p)[0] == "failed"
+
+
+def test_same_named_old_dark_goes_with_the_old_set(world):
+    """M3: an old dark with a new dark's name but other content is replaced into the Recycle Bin, not overwritten."""
+    src, lib, _ = world
+    old = os.path.join(lib, "Darks", "120 Sec", "Dark_120.0s_0000.fit")
+    synth.frame(old, "dark", datetime(2026, 10, 1), exptime=120, seed=77)
+    before = open(old, "rb").read()
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    dk = next(g for g in plan.groups if g.kind == "darks")
+    assert old in dk.old_set
+    res = ingest.run(plan, replace={g.label for g in plan.replacements()})
+    aside = [r for r in os.listdir(os.path.join(lib, "Darks", "120 Sec")) if r.startswith("_Replaced ")]
+    assert open(os.path.join(lib, "Darks", "120 Sec", aside[0], "Dark_120.0s_0000.fit"), "rb").read() == before
+    assert res.replaced and res.replaced[0][2].endswith(aside[0])
+
+
+def test_same_set_again_keeps_its_masters(world):
+    """S4: the same dark set ingested twice: nothing to replace, SHOBS-P's new masters stay."""
+    src, lib, _ = world
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    ingest.run(plan, replace={g.label for g in plan.replacements()})
+    os.makedirs(os.path.join(lib, "Darks", "120 Sec", "SHOBS-P masters"))
+    plan2 = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert not plan2.replacements()
+
+
+def test_unexpected_error_fails_one_file_and_logs(world):
+    """M5: a file where a night folder should be: that target's frames fail, the run goes on, the logs are written."""
+    src, lib, _ = world
+    os.makedirs(os.path.join(lib, "Exoplanet", "TOI-2046b"), exist_ok=True)
+    open(os.path.join(lib, "Exoplanet", "TOI-2046b", "29Nov26"), "w").write("in the way")
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    res = ingest.run(plan, replace=set())
+    assert len(res.failed) == 7 and res.files_ok > 0             # 4 TOI lights + 3 flats copies
+    assert ingest.read_ingest_log()[-1]["failed"] == 4 + 3      # the flats' other copies (HD) did fine, but an
+    #                                                             original counts as failed if any copy failed
+
+
+def test_bad_naxis_is_a_failure_not_a_crash():
+    data = bytearray(b" " * 2880)
+    cards = ["SIMPLE  =                    T", "BITPIX  =                   16", "NAXIS   =                    2",
+             "NAXIS1  = 'abc'", "NAXIS2  =                    2", "END"]
+    for i, c in enumerate(cards):
+        data[i * 80:i * 80 + len(c)] = c.encode()
+    assert "not a number" in ingest.verify_fits(bytes(data))
+
+
+def test_astropy_warning_is_not_a_failure(tmp_path):
+    """S6: a non-ASCII byte in a header value: copied, verified."""
+    p = synth.frame(str(tmp_path / "a.fit"), "light", datetime(2026, 11, 30, 1, 0), "Xx")
+    data = bytearray(open(p, "rb").read())
+    i = data.index(b"'Xx")
+    data[i + 1] = 0xE9
+    open(p, "wb").write(bytes(data))
+    assert ingest.copy_verified(p, str(tmp_path / "out" / "a.fit")) == ("copied", "")
+
+
+def test_flats_at_another_angle_get_the_warning(tmp_path):
+    """S3: the night's only target is at 120°, its flats at 30°: they go with it, with the ⚠ note."""
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    os.makedirs(lib)
+    synth.frame(os.path.join(src, "L.fit"), "light", datetime(2026, 11, 30, 1, 0), "X", 10.0, 10.0, rotator=120)
+    synth.frame(os.path.join(src, "F.fit"), "flat", datetime(2026, 11, 30, 2, 0), rotator=30)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert plan.groups[0].flats and plan.groups[0].note.startswith("⚠ Its flats are at another camera angle")
+
+
+def test_same_name_twice_keeps_both(tmp_path):
+    """S11: two runs both numbering from 0001 for one target and night."""
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    os.makedirs(lib)
+    for run_, seed in (("run1", 1), ("run2", 2)):
+        synth.frame(os.path.join(src, run_, "Light_0001.fit"), "light", datetime(2026, 11, 30, 1, seed), "X", 10.0,
+                    10.0, seed=seed)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    res = ingest.run(plan)
+    assert not res.failed and sorted(os.listdir(os.path.join(plan.groups[0].folder, "Lights"))) == [
+        "Light_0001 (2).fit", "Light_0001.fit"]
+
+
+def test_delete_checks_the_copies_and_stops_on_cancel(world):
+    """S1 / S12: a copy gone from the library keeps its original; Cancel stops between files."""
+    src, lib, _ = world
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    res = ingest.run(plan, replace={g.label for g in plan.replacements()})
+    victim = res.verified_sources[0]
+    os.remove(res.dests[victim][0])
+    stop = threading.Event()
+    calls = []
+
+    def step(t):
+        calls.append(t)
+        if len(calls) == 2:
+            stop.set()
+    n, kept = ingest.delete_originals(res.verified_sources, res.dests, step, stop)
+    assert os.path.exists(victim)
+    assert any(w == "not deleted: stopped" for _p, w in kept) and n < len(res.verified_sources)
+
+
+def test_safe_name_keeps_extension():
+    n = ingest.safe_name("x" * 200 + ".fit")
+    assert n.endswith(".fit") and len(n) == 120
+
+
+def test_sexagesimal_sitelong_and_offset_dates():
+    h = {"IMAGETYP": "Light", "DATE-OBS": "2026-11-30T01:00:00+00:00", "SITELONG": "-81 56 24"}
+    f = ingest.frame_from_header("x.fit", h, 1)
+    assert f.night == date(2026, 11, 29)

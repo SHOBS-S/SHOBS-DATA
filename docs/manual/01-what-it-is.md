@@ -2,8 +2,8 @@
 
 SHOBS-DATA takes the frames from a night of observing (the ASIAIR SSD, a camera's capture folder, or a folder someone
 sent you) and puts them away in **your library**, sorted the way SHOBS-P expects to find them. Every copy is
-**proven** against its original before it counts, and the originals are never changed. Only when everything has
-verified does SHOBS-DATA offer to delete the originals, and only if you say so.
+**proven** against its original before it counts, and the originals are never changed. Once copies have verified,
+SHOBS-DATA offers to delete those originals (only those), and only if you say so.
 
 It exists because most of October's problems at Shiloh Hill were data handling, not photometry: lights filed under the
 wrong target, two flat sets in each other's folders, a dark cut short in copying that later stopped a calibration, and
@@ -21,7 +21,7 @@ a lot of copying by hand.
 - **Copies and verifies** every frame (chapter 4 says exactly what is checked), and never overwrites a file that is
   different.
 - **Replaces** an old dark or bias set with a new one, after asking, once the new set has verified.
-- **Offers to delete the originals** when everything has verified.
+- **Offers to delete the originals** whose copies verified.
 - **Keeps a log** of every ingest, in each night folder and on the Ingest log page.
 
 ## What comes later

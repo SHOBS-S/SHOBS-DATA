@@ -41,6 +41,7 @@ def test_first_run_then_ingest(app, tmp_path):
     sp = app.settings_page
     assert sp.save_button.instate(["disabled"]) and sp.save_button.cget("text") == "Use this library"
     sp.library.set(lib)
+    app.probe.now(lib)
     sp.update_hint()
     assert "Variables" in sp.hint.get() and not sp.save_button.instate(["disabled"])
     sp.save_button.invoke()
@@ -57,9 +58,14 @@ def test_first_run_then_ingest(app, tmp_path):
     rows = {ip.tree.set(i, "target"): i for i in ip.tree.get_children()}
     hd = next(i for t, i in rows.items() if t.startswith("HD 219134 b"))
     assert ip.tree.set(hd, "work") == "Variables" and ip.tree.set(hd, "dest").endswith("29Nov26")
-    # change a Work through the drop-down
+    # change a Work through the drop-down: a real click opens it and it stays open (review M4)
     g = ip.plan.groups[int(rows["TOI-2046 b → TOI-2046b"])]
-    ip.open_work_box(rows["TOI-2046 b → TOI-2046b"], g)
+    x, y, w, h = ip.tree.bbox(rows["TOI-2046 b → TOI-2046b"], "work")
+    ip.tree.event_generate("<ButtonPress-1>", x=x + 5, y=y + 5)
+    ip.tree.event_generate("<ButtonRelease-1>", x=x + 5, y=y + 5)
+    for _ in range(5):
+        app.update()
+    assert ip.work_box is not None and ip.work_box.winfo_exists()
     ip.work_box.set("Discovery")
     ip.work_box.event_generate("<<ComboboxSelected>>")
     app.update()
@@ -71,6 +77,7 @@ def test_first_run_then_ingest(app, tmp_path):
     assert app.jobs.wait(60)
     assert app.asked[0][0] == "Replace the old sets?"
     assert app.asked[1][0].startswith("Delete the originals from")
+    assert "These " in app.asked[1][1]
     assert app.status_var.get().startswith("✔ Done: all ")
     assert "Originals kept." in app.status_var.get()
     assert os.path.isfile(os.path.join(src, "Autorun", "Dark", "Dark_120.0s_0000.fit"))
@@ -93,6 +100,8 @@ def test_delete_originals_after_yes(app, tmp_path):
     ip.scan()
     assert app.jobs.wait(30)
     app.answers = ["delete"]
+    app.probe.now(lib)
+    app.refresh_gates()
     ip.go_button.invoke()
     assert app.jobs.wait(60)
     assert app.jobs.wait(30)
@@ -112,6 +121,8 @@ def test_cancel_at_replacement_question_copies_nothing(app, tmp_path):
     ip.scan()
     assert app.jobs.wait(30)
     app.answers = ["cancel"]
+    app.probe.now(lib)
+    app.refresh_gates()
     ip.go_button.invoke()
     app.update()
     assert not app.jobs.busy and app.status_var.get() == "Nothing copied."
