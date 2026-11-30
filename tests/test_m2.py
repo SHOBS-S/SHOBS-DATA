@@ -570,3 +570,162 @@ def test_review_grown_copy_without_sizes_is_kept(world):
     open(grown, "wb").write(open(p, "rb").read() + b" " * 2880)
     n, kept = ingest.delete_originals([p], {p: [grown]})
     assert n == 0 and kept and os.path.exists(p)
+
+
+# ---- recheck findings (Fable check 2, 30 Nov 2026) -------------------------------------------------------------------
+@pytest.mark.parametrize("lib_name", ["C2025 A6", "AAA first"])
+def test_check2_m1_stale_library_and_misnamed_group_do_not_swap_rows(tmp_path, lib_name):
+    """Comet folder at last month's place, and tonight's Autorun group of it still named StdStar: the comet's own
+    lights stay with the comet, only the mis-named group moves (folder read order both ways)."""
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    os.makedirs(lib)
+    if lib_name == "AAA first":
+        synth.frame(os.path.join(lib, "Discovery", "AAA", "1Nov26", "Lights", "a.fit"), "light",
+                    datetime(2026, 11, 2, 3), "AAA", 10.0, 10.0)
+    synth.frame(os.path.join(lib, "Discovery", "C2025 A6", "20Oct26", "Lights", "old.fit"), "light",
+                datetime(2026, 10, 21, 3), "C2025 A6", 200.0, 30.0)
+    std = _lights(src, "StdStar", (100.0, 20.0), 8, T0, seed=10)
+    wrong = _lights(src, "StdStar", (205.0, 27.0), 3, T0 + timedelta(hours=1), seed=30, sub="x")
+    comet = _lights(src, "C2025 A6", (205.0, 27.0), 8, T0 + timedelta(hours=1, minutes=5), seed=50)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert {f.path for f in group(plan, "StdStar").frames} == set(std)
+    assert {f.path for f in group(plan, "C2025 A6").frames} == set(comet) | set(wrong)
+    assert all(f.new_obj == "" for f in group(plan, "C2025 A6").frames if f.path in comet)
+
+
+def test_check2_m1_wrong_first_light_folder_and_misnamed_group(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    os.makedirs(lib)
+    synth.frame(os.path.join(lib, "Exoplanet", "WASP-99", "1Nov26", "Lights", "a.fit"), "light",
+                datetime(2026, 11, 2, 3), "WASP-99", 10.0, 40.0)      # RA in hours: 150° stored as 10
+    std = _lights(src, "StdStar", (100.0, 20.0), 8, T0, seed=10)
+    wrong = _lights(src, "StdStar", (150.0, 40.0), 3, T0 + timedelta(hours=1), seed=30, sub="x")
+    good = _lights(src, "WASP-99", (150.0, 40.0), 8, T0 + timedelta(hours=1, minutes=5), seed=50)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert {f.path for f in group(plan, "StdStar").frames} == set(std)
+    assert {f.path for f in group(plan, "WASP-99").frames} == set(good) | set(wrong)
+
+
+def test_check2_s1_folder_first_light_with_another_name_does_not_poison(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    synth.library(lib)
+    # TOI-2046b's folder: its first light (sorted first) was a mis-named frame filed by hand: OBJECT 'HD 219134 b'
+    synth.frame(os.path.join(lib, "Exoplanet", "TOI-2046b", "01Oct26", "Lights", "a.fit"), "light",
+                datetime(2026, 10, 2, 3), "HD 219134 b", *TOI)
+    import shutil
+    shutil.rmtree(os.path.join(lib, "Exoplanet", "TOI-2046b", "14-15Oct26"))
+    _lights(src, "StdStar", (100.0, 20.0), 6, T0, seed=10)
+    moved = _lights(src, "StdStar", TOI, 3, T0 + timedelta(hours=1), seed=30, sub="x")
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    fx = plan.fixes[0]
+    assert fx.filed_as == "TOI-2046b" and fx.new_obj == "TOI-2046b"
+    hd = _lights(src, "HD 219134 b", HD, 4, T0 + timedelta(hours=2), seed=60, exptime=0.75)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert {f.path for f in group(plan, "HD 219134 b").frames} == set(hd)
+    assert set(moved) <= {f.path for f in group(plan, "TOI-2046b").frames}
+
+
+def test_check2_s2_other_night_of_the_source_says_where_a_name_is(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    os.makedirs(lib)                                     # the library knows neither target
+    n1 = _lights(src, "HD 219134 b", HD, 4, T0, seed=10, exptime=0.75)
+    later = T0 + timedelta(days=1)
+    wrong = _lights(src, "HD 219134 b", TOI, 3, later, seed=30, sub="x", exptime=0.75)
+    toi = _lights(src, "TOI-2046 b", TOI, 6, later + timedelta(minutes=5), seed=50)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    toi_row = next(g for g in plan.groups if g.kind == "target" and g.label == "TOI-2046 b")
+    assert {f.path for f in toi_row.frames} == set(toi) | set(wrong)
+    hd_row = next(g for g in plan.groups if g.kind == "target" and g.label == "HD 219134 b")
+    assert {f.path for f in hd_row.frames} == set(n1)
+
+
+def test_check2_s2_two_names_one_place_with_no_evidence_are_left(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    os.makedirs(lib)
+    _lights(src, "Alpha", (150.0, 40.0), 3, T0, seed=10)
+    _lights(src, "Beta", (150.0, 40.0), 6, T0 + timedelta(minutes=5), seed=30)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert plan.fixes == []
+
+
+def test_check2_s3_no_dark_recheck_after_a_cancel(tmp_path):
+    import threading
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    os.makedirs(lib)
+    synth.frame(os.path.join(src, "a.fit"), "light", T0, "TOI-2046 b", *TOI, exptime=60)
+    synth.frame(os.path.join(src, "d.fit"), "dark", T0, exptime=60)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    g = group(plan, "TOI-2046 b")
+    cancel = threading.Event()
+    cancel.set()
+    res = ingest.run(plan, cancel=cancel)
+    assert res.cancelled and [c[0] for c in g.dark_checks] == ["✔ 60 s darks"]
+
+
+def test_check2_s4_wide_mosaic_is_one_place(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    os.makedirs(lib)
+    for i in range(6):
+        synth.frame(os.path.join(src, f"m{i}.fit"), "light", T0 + timedelta(minutes=i), "M31 mosaic",
+                    10.0 + 0.4 * i, 41.0, seed=i)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert plan.fixes == []
+
+
+def test_check2_n1_old_copy_must_be_the_same_frame(world):
+    src, lib = world
+    late = autorun(src)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    hd = group(plan, "HD 219134 b")
+    os.makedirs(os.path.join(hd.folder, "Lights"), exist_ok=True)
+    with open(os.path.join(hd.folder, "Lights", os.path.basename(late[0])), "wb") as fh:
+        fh.write(b"something else entirely")             # same name, different file: not flagged
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert not any("already in" in n for n in plan.notes)
+
+
+def test_check2_n2_dawn_flats_in_small_focus_steps_each_find_their_lights(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    synth.library(lib)
+    _lights(src, "TOI-2046 b", TOI, 3, T0, seed=10, extra={"FOCUSPOS": 10000})
+    day = datetime(2026, 11, 30, 19, 0)
+    for i, foc in enumerate((10000, 10090, 10180, 10270)):
+        synth.frame(os.path.join(src, "F", f"f{i}.fit"), "flat", day + timedelta(seconds=i), exptime=0.01,
+                    extra={"FOCUSPOS": foc}, seed=70 + i)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert sorted(os.path.basename(f.path) for f in group(plan, "TOI-2046 b").flats) == ["f0.fit", "f1.fit"]
+    loose = next(g for g in plan.groups if g.kind == "flats")
+    assert sorted(os.path.basename(f.path) for f in loose.frames) == ["f2.fit", "f3.fit"]
+    assert "2 flats at focus" in loose.note
+
+
+def test_check2_n3_history_recall():
+    assert fitsinfo.precalibrated({"HISTORY": "Dark subtracted, flat fielded; WCS solved\n"})
+    assert fitsinfo.precalibrated({"HISTORY": "Dark corrected with master_dark.fits\n"})
+    assert fitsinfo.precalibrated({"HISTORY": "Bias corrected with bias.fits\n"})
+    assert fitsinfo.precalibrated({"HISTORY": "Calibrated\n"})
+    assert fitsinfo.precalibrated({"HISTORY": "Astrometrically calibrated (WCS)\n"}) == ""
+
+
+def test_check2_n4_cut_short_only_scan_logged_once(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    os.makedirs(lib)
+    p = synth.frame(os.path.join(src, "a.fit"), "light", T0, "HD 219134 b", *HD)
+    data = open(p, "rb").read()
+    open(p, "wb").write(data[:-3000])
+    before = len(ingest.read_ingest_log())
+    for _ in range(3):
+        ingest.log_scan_only(ingest.scan(src, lib, ask_vsx=no_vsx))
+    assert len(ingest.read_ingest_log()) == before + 1
+
+
+def test_check2_n6_long_names_are_not_rewritten(world):
+    src, lib = world
+    long = "HD 219134 b " + "x" * 70
+    _lights(src, long, HD, 5, T0, seed=90, exptime=0.75, sub="home")   # the long name's own lights, at its home
+    late = autorun(src, obj=long)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    toi = group(plan, "TOI-2046 b")
+    moved = [f for f in toi.frames if f.path in late]
+    assert moved and all(f.new_obj == "" for f in moved)
+    assert any("too long" in c[1] for c in toi.checks)

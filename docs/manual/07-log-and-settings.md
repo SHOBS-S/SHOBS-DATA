@@ -6,7 +6,8 @@ Every ingest is listed, newest first: **When**, **Source**, **Files**, **Verifie
 **Originals deleted** and how long it **Took**. Click one to see its rows underneath: each target night, dark set and
 bias set, how many verified, its state and its folder, then each **Name fix** (how many lights, the name on them,
 where they point, whether they were filed by pointing) and any frame **Left on the source** because it was cut short
-there. A scan that found only cut-short frames is listed too, so they are on record. **Open this folder** opens the
+there. A scan that found only cut-short frames is listed too (once, however often you scan it), so they are on
+record. **Open this folder** opens the
 first folder that ingest filled.
 
 The check results (name fixes, flats, darks) are in each night folder's `ingest_log.txt` as *check:* lines. If you

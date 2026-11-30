@@ -564,6 +564,12 @@ class NameFixDialog:
                              height=min(h_, px(app, 360)) if len(plan.fixes) > 6 else h_)
             canvas.itemconfigure(win_id, width=w_)
         grid.bind("<Configure>", sized)
+        if len(plan.fixes) > 6:
+            def wheel(e):
+                step_ = -1 if (getattr(e, "num", 0) == 4 or getattr(e, "delta", 0) > 0) else 1
+                canvas.yview_scroll(step_ * 3, "units")
+            for ev in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+                self.win.bind(ev, wheel, add="+")
         heads = ("Fix", "Frames", "Named", "Points at", "How far", "Filed as")
         for c, t in enumerate(heads):
             ttk.Label(grid, text=t, style="Bold.TLabel").grid(row=0, column=c, sticky="w", padx=px(app, 6),
@@ -701,7 +707,7 @@ class IngestPage:
         self.fixes_button = ttk.Button(btns, text="Name fixes…", command=self.show_fixes)
         self.fixes_button.pack(side=tk.LEFT, padx=(px(f, 24), 0))
         app.gates.add(self.fixes_button, self.fixes_why, "Lights named for one target but pointing at another")
-        self.work_choice: dict = {}                      # target label → Work the user chose (kept over a rescan)
+        self.work_choice: dict = {}                      # (target label, night) → Work the user chose (kept over a rescan)
         self.keep_names: set = set()                     # lights the user wants filed by their name
         self.open_button = ttk.Button(btns, text="Open the library", command=lambda: open_folder(
             app.prefs.get("library") or ""))

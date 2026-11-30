@@ -102,18 +102,23 @@ sentence, under the table. ⚠ is kept for what needs you before you reduce the 
 
 **Lights under the wrong name.** The ASIAIR's Autorun sometimes starts the next target before it changes the name,
 so its first lights carry the last target's OBJECT. SHOBS-DATA compares each light's pointing (the plate solution, else
-RA/DEC). The lights of one name that night are grouped by where they point:
+RA/DEC). The lights of one name that night are grouped by where they point (a mosaic stepping across the sky stays
+one group), and:
 
-- A group within **0.3°** of **another** target (another name's lights that night, or a target in your library under
-  another name; the same 0.3° that finds a target's library folder) is that target's, and is filed with it. The note
-  says, for example, *TOI-2046 b: 12 lights named HD 219134 b point here, so they are filed with TOI-2046 b (OBJECT
-  fixed in the library copy, the old name kept as ORIGOBJ).*
-- Of the groups that land on nothing else, the one nearest your library's target of that name (if within 1°), else
-  the biggest, is the name's own and stays. Any other group more than **1°** from it gets a row of its own named by
-  its pointing (*RA 83.63 Dec +22.02*), its OBJECT left as shot, because no name is known there.
-- A night that is all in one place is never moved just because your library's folder of that name points somewhere
-  else (a comet that has moved on, or a folder whose first light came from another observatory): only when it lands
-  on another known target.
+1. **The name's home** is the group nearest your library's target of that name (if within 1°), else nearest the
+   same name on another night in this source, else the biggest group.
+2. **Two names at one place that night:** the one that also has a group somewhere else keeps that as its home. If
+   neither has, and your library or another night of this source puts one of the names more than 1° away, that one
+   is the mis-named one. If nothing says which, both are left as named.
+3. **Every other group** within **0.3°** of another name's home that night, or of a target in your library under
+   another name (the same 0.3° that finds a target's library folder), is filed with that target. The note says, for
+   example, *TOI-2046 b: 12 lights named HD 219134 b point here, so they are filed with TOI-2046 b (OBJECT fixed in
+   the library copy, the old name kept as ORIGOBJ).* A group that lands on nothing known, more than **1°** from the
+   home, gets a row of its own named by its pointing (*RA 83.63 Dec +22.02*), its OBJECT left as shot.
+
+So a night all in one place is never moved just because your library's folder of that name points somewhere else (a
+comet that has moved on, or a folder whose first light came from another observatory): only when it lands on another
+known target and your library or another night says the name is elsewhere.
 
 Small pointing changes (dithering, a re-centring after a flip, a target near the pole or across RA 0h) never count.
 
@@ -124,8 +129,11 @@ its name says.
 
 A fixed light's **library copy** gets the new OBJECT, and its old name, exactly as shot, is kept in the header as
 **ORIGOBJ**; every other header card and all the pixel data are proven unchanged (see *What "verified" means*). A
-frame that carries a **CHECKSUM** card (written by some programs, not the ASIAIR) is filed by its pointing but copied
-byte for byte, OBJECT and all, so its checksum stays true. The **original** on the source is never changed. Each fix
+frame that carries a **CHECKSUM** card (written by some programs, not the ASIAIR), or a name too long to keep whole
+in ORIGOBJ (over 60 characters), is filed by its pointing but copied byte for byte, OBJECT and all, so nothing is
+lost; its row says so. SHOBS-P will show the old name for such a frame: type the right Star ID on SHOBS-P's Input
+page when you reduce that night (the frame's line in `ingest_log.txt` says *OBJECT '…' kept, but it points
+elsewhere*). The **original** on the source is never changed. Each fix
 is in the night folder's `ingest_log.txt` and on the Ingest log page.
 
 If an earlier ingest (0.1.0, or with a fix unticked) already put such lights under the wrong name, a ⚠ note says
@@ -136,8 +144,8 @@ If the source is gone when you press **OK** (the SSD unplugged), nothing changes
 
 **Flats by focus.** When one night's flats were shot at two focus settings, a note says so (*Flats of 29Nov26: 20
 flats at focus 3,000 and 30 flats at focus 3,125; each set went with the lights within 100 steps of its focus.*).
-Flats from a night with no lights are matched one focus set at a time, so an in-focus set and a defocused set shot
-the next afternoon each find their own lights. A set the night next to it cannot use (another focus) stays in
+Flats from a night with no lights are matched one flat at a time, as same-night flats are, so an in-focus set and a
+defocused set shot the next afternoon each find their own lights. A set the night next to it cannot use (another focus) stays in
 Unsorted, and the target's row says why (*flats at another focus*). A target with no flats at all says *no flats*.
 
 **Darks.** For each target and exposure, SHOBS-DATA looks for a way to calibrate the lights, as SHOBS-P does it: darks
@@ -147,7 +155,7 @@ the library's set they replace; a set that mixes gains is judged by its frames a
 when nothing can calibrate them right (*⚠ no darks to calibrate*: no darks at that gain and offset, or none to scale
 and no bias). Darks more than 2 °C from the lights' temperature are a plain note (*darks 5 °C off*). If you then keep
 the new set out (*Keep the old sets*) or it does not verify, the check is done again after copying, and the notes say
-what your library really has. Lights with no exposure time in the header say *darks not checked*.
+what your library really has (not after **Cancel**: the run simply stopped). Lights with no exposure time in the header say *darks not checked*.
 
 **Pre-calibrated frames** are found by CALSTAT, a *Master* IMAGETYP, or a calibration program's own HISTORY words
 (*ImageCalibration*, *dark subtracted*, *flat fielded*, *master dark*); HISTORY such as *uncalibrated* or an

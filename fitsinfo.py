@@ -58,6 +58,7 @@ def parse_header_bytes(data: bytes) -> tuple[dict, int]:
     if not data.startswith(b"SIMPLE  ="):
         raise BadFits("not a FITS file (no SIMPLE card)")
     cards: dict = {}
+    last = None                                       # the key a CONTINUE card would extend (a long string)
     for b in range(min(len(data) // BLOCK, MAX_HEADER_BLOCKS)):
         block = data[b * BLOCK:(b + 1) * BLOCK]
         for i in range(0, BLOCK, 80):
@@ -65,8 +66,14 @@ def parse_header_bytes(data: bytes) -> tuple[dict, int]:
             key = card[:8].strip().upper()
             if key == "END":
                 return cards, (b + 1) * BLOCK
+            if key == "CONTINUE" and last and isinstance(cards.get(last), str) and cards[last].endswith("&"):
+                more = _value(card[8:])
+                cards[last] = cards[last][:-1] + (more if isinstance(more, str) else "")
+                continue
+            last = None
             if card[8:10] == "= " and key and key not in cards:
                 cards[key] = _value(card[10:])
+                last = key
             elif key == "HISTORY":
                 cards["HISTORY"] = (cards.get("HISTORY") or "") + card[8:].strip() + "\n"
     raise CutShort("no END card in the header (the file is cut short or damaged)")
@@ -238,18 +245,19 @@ def ra_dec(h: dict) -> tuple[float | None, float | None]:
     return None, None
 
 
-CAL_WORDS = ("imagecalibration", "dark subtract", "dark-subtract", "darksubtract", "flat field", "flat-field",
-             "flatfield", "flat correct", "flat-correct", "flat divid", "bias subtract", "bias-subtract",
-             "master dark", "master flat", "master bias", "calibrated with", "calibrated using", "calibrated by",
-             "ccdproc")
-NOT_CAL = ("uncalibrat", "not calibrat", "non-calibrat", "astrometr", "photometric calibration", "wcs", "plate solv",
-           "zero point", "zeropoint")
+CAL_STRONG = ("imagecalibration", "dark subtract", "dark-subtract", "darksubtract", "dark correct", "bias correct",
+              "flat correct", "flat-correct", "flat field", "flat-field", "flatfield", "flat divid", "bias subtract",
+              "bias-subtract", "master dark", "master flat", "master bias", "ccdproc", "calibration frames applied")
+CAL_WEAK = ("calibrated with", "calibrated using", "calibrated by", "calibrated")
+NOT_CAL = ("uncalibrat", "not calibrat", "non-calibrat")
+OTHER_CAL = ("astrometr", "photometric calibration", "wcs", "plate solv", "zero point", "zeropoint")
 
 
 def precalibrated(h: dict) -> str:
-    """Why a frame looks already calibrated (dark/flat applied or a master), or "" for a raw frame. HISTORY counts
-    only for a calibration program's own words (ImageCalibration, "dark subtracted", "flat fielded", "master
-    dark"…), never "uncalibrated" or an astrometric / photometric calibration of a raw frame."""
+    """Why a frame looks already calibrated (dark/flat applied or a master), or "" for a raw frame. In HISTORY a
+    calibration program's own words count (ImageCalibration, "dark subtracted", "flat fielded", AstroImageJ's
+    "Dark corrected with", "master dark"…), even beside a WCS note; a bare "calibrated" counts only when the line is
+    not about an astrometric or photometric calibration; "uncalibrated" / "not calibrated" never count."""
     if str(h.get("CALSTAT") or "").strip():
         return f"CALSTAT '{str(h.get('CALSTAT')).strip()}' in the header"
     t = str(h.get("IMAGETYP") or h.get("FRAMETYP") or "").lower()
@@ -258,7 +266,9 @@ def precalibrated(h: dict) -> str:
     for line in str(h.get("HISTORY") or "").lower().splitlines():
         if any(w in line for w in NOT_CAL):
             continue
-        if any(w in line for w in CAL_WORDS):
+        if any(w in line for w in CAL_STRONG):
+            return "a calibration HISTORY line in the header"
+        if any(w in line for w in CAL_WEAK) and not any(w in line for w in OTHER_CAL):
             return "a calibration HISTORY line in the header"
     return ""
 
@@ -288,6 +298,15 @@ def _card(key: str, value: str, comment: str = "") -> bytes:
     if comment and len(text) + 3 < 80:
         text += " / " + comment
     return text[:80].ljust(80).encode("ascii", "replace")
+
+
+def card_holds(value: str) -> bool:
+    """True when a string card can hold value whole (ASCII, and short enough with its quotes doubled)."""
+    try:
+        value.encode("ascii")
+    except UnicodeEncodeError:
+        return False
+    return len(value.replace("'", "''")) <= 60
 
 
 def set_object(data: bytes, new: str, old: str) -> bytes:

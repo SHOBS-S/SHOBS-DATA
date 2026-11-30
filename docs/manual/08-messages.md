@@ -54,7 +54,7 @@ only to tell you off afterwards.
 | *N lights named for one target but pointing at another are filed by where they point (Name fixes… to see or undo).* | Chapter 4, *The checks*. Look at **Name fixes…** if you want to file any of them by their name. |
 | *…: N lights named … point here, so they are filed with … (OBJECT fixed in the library copy, the old name kept as ORIGOBJ).* | The same, on the target's row. |
 | *…: N lights named … point here, so they are filed with RA … Dec …: no target is known there, so OBJECT is left as shot.* | Lights pointing at a place with no known target: a row of their own, named by the pointing. |
-| *… (OBJECT left as shot: the file carries a CHECKSUM card).* | Filed by pointing, but the copy stays byte for byte so the file's own checksum stays true. |
+| *… (OBJECT left as shot: the file carries a CHECKSUM card, or a name too long to keep whole; SHOBS-P will show the old name for it).* | Filed by pointing, but copied byte for byte. Type the right Star ID in SHOBS-P when you reduce it (chapter 4). |
 | ⚠ *N lights now filed by their pointing are already in … under … (from an earlier ingest). …* | An earlier ingest (0.1.0, or with the fix unticked) put them under the wrong name. That copy is left as it is: remove it by hand so that target's reduction does not use the wrong frames. |
 | ✖ *The source could not be read again, so the name fixes are as they were: …* | You changed **Name fixes…** but the source is not there now (SSD unplugged?). Plug it back in and untick again. |
 | ⚠ *N files are cut short on the source itself, so no copy can be whole: …* | The capture did not finish writing them. They stay on the source and are listed on the Ingest log page (*Left on the source*). |
