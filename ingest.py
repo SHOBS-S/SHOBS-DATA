@@ -152,6 +152,7 @@ class Frame:
     dec: float | None = None
     rotator: float | None = None
     filter: str = ""
+    sitelong: float | None = None
 
 
 def frame_from_header(path: str, h: dict, size: int) -> Frame | None:
@@ -161,8 +162,9 @@ def frame_from_header(path: str, h: dict, size: int) -> Frame | None:
     when = fitsinfo.date_obs(h)
     ra, dec = fitsinfo.ra_dec(h)
     b = fitsinfo.num(h, "XBINNING", "CCDXBIN")
+    lon = fitsinfo.num(h, "SITELONG", "LONG-OBS", "OBSGEO-L")
     return Frame(path=path, size=size, kind=kind, obj=str(h.get("OBJECT") or "").strip(), when=when,
-                 night=night_of(when, fitsinfo.num(h, "SITELONG", "LONG-OBS", "OBSGEO-L")),
+                 night=night_of(when, lon), sitelong=lon,
                  exptime=fitsinfo.num(h, "EXPTIME", "EXPOSURE"), gain=fitsinfo.num(h, "GAIN"),
                  temp=fitsinfo.num(h, "SET-TEMP", "CCD-TEMP"), binning=int(b) if b else 1, ra=ra, dec=dec,
                  rotator=fitsinfo.num(h, "ROTATOR", "ROTANG", "POSANGLE"), filter=str(h.get("FILTER") or "").strip())
@@ -400,6 +402,14 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
             plan.skipped.append((p, "no frame type in the header (IMAGETYP)"))
             continue
         frames.append(fr)
+    # ASIAIR writes SITELONG on lights only: flats, darks and bias get the site of the source's own lights (the
+    # computer's time zone only when no frame in the source says)
+    lons = [round(f.sitelong, 2) for f in frames if f.sitelong is not None]
+    if lons:
+        site = max(set(lons), key=lons.count)
+        for f in frames:
+            if f.sitelong is None:
+                f.night = night_of(f.when, site)
     plan.total_bytes = sum(f.size for f in frames)
     plan.targets = library_targets(library, step) if library else []
     _group(plan, frames, ask_vsx or lookup.in_vsx, step)
@@ -466,6 +476,22 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step) -> None:
                 g.flats.append(f)
         else:
             loose.setdefault(f.night, []).append(f)
+    # flats from a night with no lights (shot at dawn after a session, or in daylight before the next): with the
+    # targets at the same camera angle the night before, else the night after, in this source
+    for night, fl in list(loose.items()):
+        if night is None or by_night.get(night):
+            continue
+        for other in (night - timedelta(days=1), night + timedelta(days=1)):
+            cands = [g for g in by_night.get(other, []) if all(
+                f.rotator is None or any(x.rotator is None or _angle_close(x.rotator, f.rotator) for x in g.frames)
+                for f in fl)]
+            if cands:
+                for g in cands:
+                    g.flats.extend(fl)
+                    g.note = g.note or (f"Its flats are from the night of {night_name(night, plan.style)} "
+                                        "(no lights that night).")
+                del loose[night]
+                break
     # one target that night with flats at another angle only: still goes with it, with a note
     for night, fl in list(loose.items()):
         cands = by_night.get(night, [])
@@ -502,7 +528,7 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step) -> None:
         plan.groups.append(g)
 
 
-def _angle_close(a: float, b: float, tol: float = 1.0) -> bool:
+def _angle_close(a: float, b: float, tol: float = 2.0) -> bool:
     d = abs((a - b) % 180.0)
     return min(d, 180.0 - d) <= tol
 

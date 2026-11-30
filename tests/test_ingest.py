@@ -264,3 +264,23 @@ def test_settings_roundtrip():
     s["library"] = "W:\\"
     assert settings.save(s)
     assert settings.load()["library"] == "W:\\"
+
+
+def test_morning_flats_go_with_the_next_nights_lights(tmp_path):
+    """John's 15Nov26: flats shot at 07:43 on 15 Nov (night of 14 Nov, no lights then), lights that evening. The flats
+    carry no SITELONG (ASIAIR writes it on lights only): the night comes from the lights' site, not the computer."""
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    os.makedirs(lib)
+    synth.frame(os.path.join(src, "Light", "L1.fit"), "light", datetime(2026, 11, 16, 0, 55), "HD219134", 348.2,
+                57.2, rotator=30)
+    for i in range(2):
+        p = synth.frame(os.path.join(src, "Flat", f"F{i}.fit"), "flat", datetime(2026, 11, 15, 12, 43), rotator=211)
+        from astropy.io import fits
+        with fits.open(p, mode="update") as h:
+            del h[0].header["SITELONG"]
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert [g.kind for g in plan.groups] == ["target"]
+    g = plan.groups[0]
+    assert g.night == date(2026, 11, 15) and len(g.flats) == 2
+    assert "night of 14Nov26" in g.note
+    assert all(f.night == date(2026, 11, 14) for f in g.flats)

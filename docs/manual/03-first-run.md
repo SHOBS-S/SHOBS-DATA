@@ -41,7 +41,8 @@ W:\
 A **night** is the local date at the start of the night, noon to noon: the observing convention. Frames taken at 04:00
 on 30 November belong to the night of 29 November. SHOBS-DATA works the local time out from the frame's time
 (DATE-OBS, in UTC) and the site longitude in its header (SITELONG), so it is right anywhere in the world and is never
-thrown by daylight saving time. A frame with no SITELONG uses the computer's time zone.
+thrown by daylight saving time. A frame with no SITELONG (the ASIAIR writes it on lights only) uses the site of
+the other frames in the source, and the computer's time zone only when none says.
 
 | Style | Looks like |
 |---|---|

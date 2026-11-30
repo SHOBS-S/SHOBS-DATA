@@ -549,6 +549,8 @@ class IngestPage:
             for g in p.groups:
                 if g.note.startswith("⚠"):
                     lines.append(f"{g.note} ({g.label})")
+                elif g.note and g.kind == "target":
+                    lines.append(f"{g.label}: {g.note}")
                 if g.kind == "target" and not g.existing:
                     lines.append(f"{g.label} is new to the library: {g.work} ({g.work_why}). Click its Work to "
                                  "change it.")

@@ -69,9 +69,18 @@ you move a target that was found in your library to another Work, it gets a new 
 
 ### Flats
 
-Flats go with the targets of that night whose lights were taken at the **same camera angle** (ROTATOR in the header;
-a meridian flip keeps the angle, so 30° and 210° match). Flats that suit two targets that night are copied to both. A
-night with one target whose flats are at another angle still gets them, with a ⚠ note: look at whether they suit.
+Flats go with the targets of that night whose lights were taken at the **same camera angle** (ROTATOR in the header,
+within 2°; a meridian flip keeps the angle, so 30° and 211° match). Flats that suit two targets that night are copied to
+both. A night with one target whose flats are at another angle still gets them, with a ⚠ note: look at whether they
+suit.
+
+Flats shot when there were no lights that night (at dawn after a session, or in daylight before the next one) go with
+the targets at the same camera angle the night **before**, else the night **after**, if their lights are in the same
+source; a note under the table says so, for example *HD219134: Its flats are from the night of 14Nov26 (no lights
+that night).* Only flats with no such lights go to `Unsorted\<night>\Flats`.
+
+The ASIAIR writes the site's longitude only on lights, so flats, darks and bias get their night from the source's
+lights' site; the computer's time zone is used only when no frame in the source names a site.
 
 ## 3. Copy and verify
 
