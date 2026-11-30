@@ -590,7 +590,10 @@ class NameFixDialog:
                      (f"{fx.to_deg:.2f}° from {fx.filed_as}" if fx.to_deg is not None else
                       f"no target here or in the library within {ingest.FIX_MATCH_DEG:g}°")
                      + f"\n{fx.off_deg:.1f}° from {fx.shot_as}",
-                     fx.filed_as + ("" if fx.new_obj else "\n(OBJECT left as shot)"))
+                     fx.filed_as + ("\n(OBJECT left as shot)" if not fx.new_obj else
+                                    "" if not fx.kept_obj else
+                                    "\n(OBJECT left as shot)" if fx.kept_obj >= len(fx.paths) else
+                                    f"\n(OBJECT left as shot for {fx.kept_obj})"))
             for c, t in enumerate(cells, start=1):
                 ttk.Label(grid, text=t, style="Card.TLabel", justify=tk.LEFT).grid(row=r, column=c, sticky="nw",
                                                                                     padx=px(app, 6),

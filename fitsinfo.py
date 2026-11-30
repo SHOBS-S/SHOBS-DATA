@@ -66,7 +66,8 @@ def parse_header_bytes(data: bytes) -> tuple[dict, int]:
             key = card[:8].strip().upper()
             if key == "END":
                 return cards, (b + 1) * BLOCK
-            if key == "CONTINUE" and last and isinstance(cards.get(last), str) and cards[last].endswith("&"):
+            if key == "CONTINUE" and card[8:10] != "= " and last and isinstance(cards.get(last), str) \
+                    and cards[last].endswith("&"):
                 more = _value(card[8:])
                 cards[last] = cards[last][:-1] + (more if isinstance(more, str) else "")
                 continue
@@ -248,16 +249,17 @@ def ra_dec(h: dict) -> tuple[float | None, float | None]:
 CAL_STRONG = ("imagecalibration", "dark subtract", "dark-subtract", "darksubtract", "dark correct", "bias correct",
               "flat correct", "flat-correct", "flat field", "flat-field", "flatfield", "flat divid", "bias subtract",
               "bias-subtract", "master dark", "master flat", "master bias", "ccdproc", "calibration frames applied")
-CAL_WEAK = ("calibrated with", "calibrated using", "calibrated by", "calibrated")
-NOT_CAL = ("uncalibrat", "not calibrat", "non-calibrat")
-OTHER_CAL = ("astrometr", "photometric calibration", "wcs", "plate solv", "zero point", "zeropoint")
+CAL_WEAK = ("calibrated with", "calibrated using", "calibrated by")
+NOT_CAL = ("uncalibrat", "not calibrat", "non-calibrat", "not been calibrat", "not yet calibrat")
+OTHER_CAL = ("astrometr", "photometric", "wcs", "plate solv", "zero point", "zeropoint", "flux", "mount")
 
 
 def precalibrated(h: dict) -> str:
     """Why a frame looks already calibrated (dark/flat applied or a master), or "" for a raw frame. In HISTORY a
     calibration program's own words count (ImageCalibration, "dark subtracted", "flat fielded", AstroImageJ's
-    "Dark corrected with", "master dark"…), even beside a WCS note; a bare "calibrated" counts only when the line is
-    not about an astrometric or photometric calibration; "uncalibrated" / "not calibrated" never count."""
+    "Dark corrected with", "master dark"…), even beside a WCS note; "calibrated with / using / by" counts only when
+    the line is not about an astrometric, photometric, flux or mount calibration; a bare "calibrated",
+    "uncalibrated" and "not (yet / been) calibrated" never count."""
     if str(h.get("CALSTAT") or "").strip():
         return f"CALSTAT '{str(h.get('CALSTAT')).strip()}' in the header"
     t = str(h.get("IMAGETYP") or h.get("FRAMETYP") or "").lower()

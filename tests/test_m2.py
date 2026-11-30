@@ -703,7 +703,6 @@ def test_check2_n3_history_recall():
     assert fitsinfo.precalibrated({"HISTORY": "Dark subtracted, flat fielded; WCS solved\n"})
     assert fitsinfo.precalibrated({"HISTORY": "Dark corrected with master_dark.fits\n"})
     assert fitsinfo.precalibrated({"HISTORY": "Bias corrected with bias.fits\n"})
-    assert fitsinfo.precalibrated({"HISTORY": "Calibrated\n"})
     assert fitsinfo.precalibrated({"HISTORY": "Astrometrically calibrated (WCS)\n"}) == ""
 
 
@@ -728,4 +727,146 @@ def test_check2_n6_long_names_are_not_rewritten(world):
     toi = group(plan, "TOI-2046 b")
     moved = [f for f in toi.frames if f.path in late]
     assert moved and all(f.new_obj == "" for f in moved)
-    assert any("too long" in c[1] for c in toi.checks)
+    assert any("cannot be kept whole" in c[1] for c in toi.checks)
+
+
+# ---- check 3 (Fable, 30 Nov 2026): the Autorun fingerprint in time --------------------------------------------------
+COMET_OLD, COMET = (200.0, 30.0), (205.0, 27.0)
+
+
+def _comet_lib(lib, with_std=False):
+    synth.frame(os.path.join(lib, "Discovery", "C2025 A6", "20Oct26", "Lights", "old.fit"), "light",
+                datetime(2026, 10, 21, 3), "C2025 A6", *COMET_OLD)
+    if with_std:
+        synth.frame(os.path.join(lib, "Variables", "StdStar", "1Nov26", "Lights", "s.fit"), "light",
+                    datetime(2026, 11, 2, 3), "StdStar", 100.0, 20.0)
+
+
+@pytest.mark.parametrize("with_std", [False, True])
+def test_check3_e1_night_starts_under_the_last_sessions_name(tmp_path, with_std):
+    """3 lights named StdStar on the comet, then 8 named C2025 A6; the comet's library place is stale."""
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    os.makedirs(lib)
+    _comet_lib(lib, with_std)
+    wrong = _lights(src, "StdStar", COMET, 3, T0, seed=10)
+    comet = _lights(src, "C2025 A6", COMET, 8, T0 + timedelta(minutes=5), seed=30)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    g = group(plan, "C2025 A6")
+    got = {f.path for f in g.frames}
+    assert set(comet) <= got
+    assert all(not f.new_obj for f in g.frames if f.path in comet)       # the comet's own lights never renamed
+    if with_std:                                          # the library says StdStar is elsewhere: the 3 are fixed
+        assert set(wrong) <= got and all(f.new_obj == "C2025 A6" for f in g.frames if f.path in wrong)
+    else:                                                 # nothing says StdStar is elsewhere: left as named
+        assert plan.fixes == []
+
+
+def test_check3_e2_wasp99_folder_with_ra_in_hours(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    os.makedirs(lib)
+    synth.frame(os.path.join(lib, "Exoplanet", "WASP-99", "1Nov26", "Lights", "a.fit"), "light",
+                datetime(2026, 11, 2, 3), "WASP-99", 10.0, 40.0)
+    _lights(src, "StdStar", (150.0, 40.0), 3, T0, seed=10)
+    good = _lights(src, "WASP-99", (150.0, 40.0), 8, T0 + timedelta(minutes=5), seed=30)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert set(good) <= {f.path for f in group(plan, "WASP-99").frames}
+    assert all(not f.new_obj for g in plan.groups for f in g.frames if f.path in good)
+
+
+def test_check3_e3_comet_moved_between_nights(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    os.makedirs(lib)
+    n1 = _lights(src, "C2025 A6", (203.0, 28.0), 6, T0, seed=10)
+    t2 = T0 + timedelta(days=1)
+    wrong = _lights(src, "StdStar", COMET, 3, t2, seed=30)
+    comet2 = _lights(src, "C2025 A6", COMET, 8, t2 + timedelta(minutes=5), seed=50)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    for g in plan.groups:
+        for f in g.frames:
+            if f.path in comet2 or f.path in n1:
+                assert not f.new_obj and not f.fixed_from
+
+
+def test_check3_two_library_fields_close_together_and_a_stray(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    os.makedirs(lib)
+    synth.frame(os.path.join(lib, "Variables", "F1", "1Nov26", "Lights", "a.fit"), "light", datetime(2026, 11, 2, 3),
+                "F1", 100.0, 20.0)
+    synth.frame(os.path.join(lib, "Variables", "F2", "1Nov26", "Lights", "a.fit"), "light", datetime(2026, 11, 2, 3),
+                "F2", 100.0, 20.25)
+    f1 = _lights(src, "F1", (100.0, 20.0), 8, T0, seed=10)
+    f2 = _lights(src, "F2", (100.0, 20.25), 8, T0 + timedelta(minutes=10), seed=30)
+    _lights(src, "F1", (130.0, 20.0), 1, T0 + timedelta(minutes=30), seed=50, sub="stray")
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    for g in plan.groups:
+        for f in g.frames:
+            if f.path in f1 or f.path in f2:
+                assert not f.new_obj and not f.fixed_from
+
+
+def test_check3_chain_of_misnamed_runs(tmp_path):
+    """T1 real, then T1 carried onto T2, T2 real, a stray T2: the carried T1 lights go to T2, nothing else."""
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    os.makedirs(lib)
+    t1 = _lights(src, "T1", (100.0, 20.0), 3, T0, seed=10)
+    carried = _lights(src, "T1", (150.0, 40.0), 8, T0 + timedelta(minutes=10), seed=30, sub="c")
+    t2 = _lights(src, "T2", (150.0, 40.0), 3, T0 + timedelta(minutes=20), seed=50)
+    _lights(src, "T2", (180.0, 40.0), 1, T0 + timedelta(minutes=30), seed=70, sub="s")
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert {f.path for f in group(plan, "T1").frames} == set(t1)
+    assert set(carried) | set(t2) <= {f.path for f in group(plan, "T2").frames}
+
+
+def test_check3_vega_field_folder_named_differently(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    os.makedirs(lib)
+    synth.frame(os.path.join(lib, "Variables", "Vega field", "1Nov26", "Lights", "a.fit"), "light",
+                datetime(2026, 11, 2, 3), "Alpha Lyr", 279.23, 38.78)
+    real = _lights(src, "Alpha Lyr", (279.23, 38.78), 3, T0, seed=10)
+    _lights(src, "Alpha Lyr", (100.0, 20.0), 8, T0 + timedelta(minutes=10), seed=30, sub="x")
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    for g in plan.groups:
+        for f in g.frames:
+            if f.path in real:
+                assert not f.new_obj and not f.fixed_from
+
+
+def test_check3_misnamed_lights_join_an_existing_pointing_row(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    os.makedirs(lib)
+    _lights(src, "StdStar", (100.0, 20.0), 6, T0, seed=10)
+    for i in range(3):
+        synth.frame(os.path.join(src, "noname", f"n{i}.fit"), "light", T0 + timedelta(hours=1, minutes=i), "",
+                    150.0, 40.0, seed=60 + i)
+    _lights(src, "StdStar", (150.02, 40.01), 3, T0 + timedelta(hours=2), seed=30, sub="x")
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert len([g for g in plan.groups if g.kind == "target" and g.label.startswith("RA ")]) == 1
+
+
+def test_check3_n3_bare_calibrated_is_not_enough():
+    for line in ("Image has not been calibrated", "Not yet calibrated", "Mount calibrated", "Flux calibrated",
+                 "Photometrically calibrated", "Calibrated"):
+        assert fitsinfo.precalibrated({"HISTORY": line + "\n"}) == "", line
+    assert fitsinfo.precalibrated({"HISTORY": "Calibrated with master_dark.fits\n"})
+
+
+def test_check3_n5_continue_with_equals_is_not_joined():
+    h = fits.Header()
+    h["OBJECT"] = "abc&"
+    raw = fits.PrimaryHDU(None, h).header.tostring().encode("ascii").replace(
+        b"END" + b" " * 77, b"CONTINUE= 'zz'".ljust(80) + b"END".ljust(80), 1)
+    raw = raw.ljust(-(-len(raw) // 2880) * 2880, b" ")
+    assert fitsinfo.parse_header_bytes(raw)[0]["OBJECT"] == "abc&"
+
+
+def test_check3_n4_old_copy_found_under_its_unique_name(world):
+    src, lib = world
+    late = autorun(src)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    hd = group(plan, "HD 219134 b")
+    import shutil
+    os.makedirs(os.path.join(hd.folder, "Lights"), exist_ok=True)
+    stem, ext = os.path.splitext(ingest.safe_name(os.path.basename(late[0])))
+    shutil.copy2(late[0], os.path.join(hd.folder, "Lights", f"{stem} (2){ext}"))
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert any("already in" in n for n in plan.notes)

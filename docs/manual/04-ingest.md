@@ -102,35 +102,40 @@ sentence, under the table. ⚠ is kept for what needs you before you reduce the 
 
 **Lights under the wrong name.** The ASIAIR's Autorun sometimes starts the next target before it changes the name,
 so its first lights carry the last target's OBJECT. SHOBS-DATA compares each light's pointing (the plate solution, else
-RA/DEC). The lights of one name that night are grouped by where they point (a mosaic stepping across the sky stays
-one group), and:
+RA/DEC) and at **when** it was taken, because the Autorun mistake has a fingerprint in time: at a new place, the
+**first** lights still carry the last target's name, and the lights after them, at the same place, carry the new one.
 
-1. **The name's home** is the group nearest your library's target of that name (if within 1°), else nearest the
-   same name on another night in this source, else the biggest group.
-2. **Two names at one place that night:** the one that also has a group somewhere else keeps that as its home. If
-   neither has, and your library or another night of this source puts one of the names more than 1° away, that one
-   is the mis-named one. If nothing says which, both are left as named.
-3. **Every other group** within **0.3°** of another name's home that night, or of a target in your library under
-   another name (the same 0.3° that finds a target's library folder), is filed with that target. The note says, for
-   example, *TOI-2046 b: 12 lights named HD 219134 b point here, so they are filed with TOI-2046 b (OBJECT fixed in
-   the library copy, the old name kept as ORIGOBJ).* A group that lands on nothing known, more than **1°** from the
-   home, gets a row of its own named by its pointing (*RA 83.63 Dec +22.02*), its OBJECT left as shot.
+1. **The fingerprint.** In a run of lights at one place, lights before the first light of the run's last name,
+   all under another name, are filed with that last name, if something says their name really belongs elsewhere:
+   that name's other lights that night or on another night of this source, or your library's target of that name,
+   more than **1°** away. The note says, for example, *TOI-2046 b: 12 lights named HD 219134 b point here, so they
+   are filed with TOI-2046 b (OBJECT fixed in the library copy, the old name kept as ORIGOBJ).* Lights of the right
+   name are never moved by this, and a name with nothing to say it is elsewhere is left alone (the night's first
+   target under the last session's name, with no other trace of that name, stays as named).
+2. **Lights far from their name's place.** What is left of each name is grouped by place; the name's main place
+   is the one by your library's target of that name (within 1°), else the biggest. A group more than 1° from it goes
+   to the target at its place: another name's main place that night, or a target in your library under another name,
+   within **0.3°** (the same 0.3° that finds a target's library folder). With no target known there, it gets a row of
+   its own named by its pointing (*RA 83.63 Dec +22.02*), its OBJECT left as shot.
+3. **A whole night under the wrong name** moves only onto a target in your library under another name, when your
+   library's own target of that name is more than 1° away and no other name was shot at that place that night.
 
-So a night all in one place is never moved just because your library's folder of that name points somewhere else (a
-comet that has moved on, or a folder whose first light came from another observatory): only when it lands on another
-known target and your library or another night says the name is elsewhere.
+So a stale library position on its own (a comet that has moved on, a folder whose first light came from another
+observatory) never moves anything, and two names shot at one place with nothing to tell them apart are both left as
+named. A folder's lights' OBJECT counts as another name for that folder (a folder *Vega field* whose lights say
+*Alpha Lyr*) only when no other folder has that name.
 
 Small pointing changes (dithering, a re-centring after a flip, a target near the pole or across RA 0h) never count.
 
 **Name fixes…** (beside Cancel) lists each group: its frames and times, the name on them, where they point, how far that
-is from each target, and where they are filed. Untick a group to file it by its name instead; **OK** reads the source
+is from each target, and where they are filed (with *OBJECT left as shot* where it is). Untick a group to file it by its name instead; **OK** reads the source
 again so its flats and darks follow. The button is greyed (*No name fixes in this scan*) when every light points where
 its name says.
 
 A fixed light's **library copy** gets the new OBJECT, and its old name, exactly as shot, is kept in the header as
 **ORIGOBJ**; every other header card and all the pixel data are proven unchanged (see *What "verified" means*). A
 frame that carries a **CHECKSUM** card (written by some programs, not the ASIAIR), or a name too long to keep whole
-in ORIGOBJ (over 60 characters), is filed by its pointing but copied byte for byte, OBJECT and all, so nothing is
+in ORIGOBJ (over 60 characters, or with characters other than plain ASCII), is filed by its pointing but copied byte for byte, OBJECT and all, so nothing is
 lost; its row says so. SHOBS-P will show the old name for such a frame: type the right Star ID on SHOBS-P's Input
 page when you reduce that night (the frame's line in `ingest_log.txt` says *OBJECT '…' kept, but it points
 elsewhere*). The **original** on the source is never changed. Each fix
