@@ -105,23 +105,32 @@ on 13–14 October 2026 all 420 HD 219134 lights of the night came in named *HAT
 telescope moved to a new place, but the name did not change. So SHOBS-DATA goes through each night's lights in the
 order they were taken, by name and by place (the plate solution, else RA/DEC):
 
-1. **A carried-over name.** A run of lights that keeps the name of the run just before it (within an hour), at a
-   place more than **1°** away, is the carried one. It is filed with the target that is really at its place: another
-   name's lights there that night (when the ASIAIR caught up part-way through, or later), else a target in your
-   library under another name, within **0.3°** (the same 0.3° that finds a target's library folder). The note says,
-   for example, *HD 219134 b: 420 lights named HAT-P-23 b were shot here, more than 1° from the HAT-P-23 b lights
-   just before (the ASIAIR kept the last target's name), so they are filed with HD 219134 b (OBJECT fixed in the
-   library copy, the old name kept as ORIGOBJ).* With no target known there, they get a row of their own named by
-   their pointing (*RA 83.63 Dec +22.02*), their OBJECT left as shot.
+1. **A carried-over name.** Each name has a place: where its last run of at least 3 lights was (a run on another
+   known target does not count). A run that keeps a name within an hour of that name's last run, more than **1°**
+   from the name's place, is the carried one, unless your library or another night of this source has that name
+   there. It is filed with the target **known** to be at its place: another name's lights there that night (when the
+   ASIAIR caught up part-way through, or later), else a target in your library under another name, within **0.3°**
+   (the same 0.3° that finds a target's library folder). A carried run that drifts on a little (a re-centring) goes
+   with it. The note says, for example, *HD 219134 b: 420 lights named HAT-P-23 b were shot here, more than 1° from
+   the HAT-P-23 b lights just before (the ASIAIR kept the last target's name), so they are filed with HD 219134 b
+   (OBJECT fixed in the library copy, the old name kept as ORIGOBJ).*
+
+   With **no known target** at that place, nothing is moved: a mosaic, or a second field of the same target, looks
+   the same. The lights stay under their name with a ⚠: *⚠ 12 lights named HAT-P-23 b were shot 51.0° from the
+   HAT-P-23 b lights just before, with no known target there: the ASIAIR may have kept the last target's name (or it
+   is a second field of HAT-P-23 b). They stay under HAT-P-23 b: check them.*
 2. **The night's first run under the last session's name.** Moved only onto a target in your library under another
    name at its place, when your library's own target of that name is more than 1° away and nothing else was shot
    there that night. Without the library to say so, a carried name cannot be told from a real target (a comet moves
    from night to night), so it is left as named.
 
-Nothing else moves: lights of the right name, two names shot at one place, a target revisited later in the night,
-a meridian flip, a mosaic stepping across the sky, dithering, a comet whose library folder points where it was last
-month, a folder whose first light came from another observatory. A folder's lights' OBJECT counts as another name for
-that folder (a folder *Vega field* whose lights say *Alpha Lyr*) only when no other folder has that name.
+Nothing else moves: lights of the right name, going back to a target after a carried run, a single stray frame, two
+names shot at one place, a target revisited later in the night, a meridian flip, dithering, a comet whose library
+folder points where it was last month, a folder whose first light came from another observatory. Lights that stay
+under their name although they sit on another known target, while that name is elsewhere tonight or in your library,
+get a ⚠ to check them (*⚠ 6 lights named A were shot at HD 219134 b's place, …: nothing showed which name is right, so
+they stay under A: check them.*). A folder's lights' OBJECT counts as another name for that folder (a folder *Vega
+field* whose lights say *Alpha Lyr*) only when no other folder has that name.
 
 **Name fixes…** (beside Cancel) lists each group: its frames and times, the name on them, where they point, how far that
 is from each target, and where they are filed (with *OBJECT left as shot* where it is). Untick a group to file it by its name instead; **OK** reads the source
@@ -138,7 +147,8 @@ elsewhere*). The **original** on the source is never changed. Each fix
 is in the night folder's `ingest_log.txt` and on the Ingest log page.
 
 If an earlier ingest (0.1.0, or with a fix unticked) already put such lights under the wrong name, a ⚠ note says
-where: that copy is left as it is, for you to remove by hand.
+where and names the files (the same exposures: same DATE-OBS and pixel data, even if their headers were repaired
+since): that copy is left as it is, for you to remove by hand.
 
 If the source is gone when you press **OK** (the SSD unplugged), nothing changes and the status line says so
 (*✖ The source could not be read again, so the name fixes are as they were: …*).

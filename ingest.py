@@ -723,7 +723,7 @@ def _name_fixes(plan: Plan, rows: dict, keep: set) -> None:
             if len(sg) >= ANCHOR_MIN and not on_other_target(i):
                 anchor[a] = i
         # the night's first segment: a name carried over from the last session (library only)
-        if segs and 0 not in carried:
+        if segs:                                      # (segment 0 has no run before it to be carried from)
             a = norm_name(segs[0][0].obj)
             lib = _lib_for(segs[0][0].obj, plan.targets)
             if lib and sep_deg(cen[0][0], cen[0][1], lib.ra, lib.dec) > SPLIT_DEG:
