@@ -732,10 +732,16 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
     _focus_note(plan, flats)
     # flats from a night with no lights (shot at dawn after a session, or in daylight before the next): with the
     # targets at the same camera angle the night before, else the night after, in this source
+    focus_off: dict = {}                              # night → targets at the flats' angle but another focus
     for night, fl in list(loose.items()):
         if night is None or by_night.get(night):
             continue
         for other in (night - timedelta(days=1), night + timedelta(days=1)):
+            near = [g for g in by_night.get(other, []) if all(any(  # at the flats' angle, whatever the focus
+                f.rotator is None or x.rotator is None or _angle_close(x.rotator, f.rotator) for x in g.frames)
+                for f in fl)]
+            if near:
+                focus_off.setdefault(night, []).extend(near)
             cands = [g for g in by_night.get(other, []) if all(any(_suits(f, x) for x in g.frames) for f in fl)]
             if cands:
                 for g in cands:
@@ -752,8 +758,26 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
     plan.groups.extend(targets)
     for night, fl in sorted(loose.items(), key=lambda x: x[0] or date.min):
         folder = os.path.join(plan.library, "Unsorted", night_name(night, plan.style) if night else "Undated")
+        note = "No lights that night: kept in Unsorted."
+        off = [g for g in focus_off.get(night, []) if not any(f in g.flats for f in fl)]
+        foc = [f.focus for f in fl if f.focus is not None]
+        if off and foc:
+            mid = round(sorted(foc)[len(foc) // 2])
+            lf = [x.focus for g in off for x in g.frames if x.focus is not None]
+            at = f" (the lights are at {round(sorted(lf)[len(lf) // 2]):,})" if lf else ""
+            names = ", ".join(dict.fromkeys(g.label for g in off))
+            note = (f"No lights that night, and the lights of the night next to it ({names}) are at another focus: these "
+                    f"flats are at {mid:,}{at}, more than {FLAT_FOCUS_STEPS} steps off. Kept in Unsorted.")
+            for g in off:
+                g.checks.append(("flats at another focus",
+                                 f"The flats of {night_name(night, plan.style)} are at focus {mid:,}, more than "
+                                 f"{FLAT_FOCUS_STEPS} steps from these lights, so they were not used (kept in "
+                                 "Unsorted)."))
         plan.groups.append(Group(kind="flats", label="Flats with no lights that night", night=night, frames=fl,
-                                 folder=folder, note="No lights that night: kept in Unsorted."))
+                                 folder=folder, note=note))
+    for g in targets:
+        if not g.flats and not any(c[0] == "flats at another focus" for c in g.checks):
+            g.checks.insert(0, ("no flats", "No flats for this night in this source."))
     # darks: one set per exposure; bias: one set
     by_exp: dict = {}
     for f in darks:

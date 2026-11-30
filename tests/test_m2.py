@@ -198,6 +198,37 @@ def test_flats_at_another_focus_are_flagged(tmp_path):
     assert len(hd.flats) == 1 and "another focus" in hd.note and hd.note.startswith("⚠")
 
 
+def test_dawn_flats_at_another_focus_are_held_back_and_said(tmp_path):
+    """Real case (MP UMa / AA LMi, 15 Nov 2026): dawn flats at focus 6,303 (the defocused HD 219134 setting) and the
+    next night's in-focus lights at 6,181: not joined, kept in Unsorted, and both rows say why."""
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    synth.library(lib)
+    synth.frame(os.path.join(src, "F", "flat.fit"), "flat", datetime(2026, 11, 15, 12, 40), exptime=0.0167,
+                rotator=211, extra={"FOCUSPOS": 6303})
+    synth.frame(os.path.join(src, "L", "mp.fit"), "light", datetime(2026, 11, 16, 9, 38), "MP UMa", 166.0, 60.0,
+                exptime=120, rotator=30, extra={"FOCUSPOS": 6181})
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    mp = group(plan, "MP UMa")
+    loose = next(g for g in plan.groups if g.kind == "flats")
+    assert not mp.flats
+    assert [c[0] for c in mp.checks][0] == "flats at another focus"
+    assert "no flats" not in [c[0] for c in mp.checks]
+    assert "6,303" in loose.note and "6,181" in loose.note and "MP UMa" in loose.note
+    # within ±100 steps the same dawn flats join as in M1
+    synth.frame(os.path.join(src, "F", "flat.fit"), "flat", datetime(2026, 11, 15, 12, 40), exptime=0.0167,
+                rotator=211, extra={"FOCUSPOS": 6250})
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert len(group(plan, "MP UMa").flats) == 1
+
+
+def test_no_flats_is_a_plain_note(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    synth.library(lib)
+    synth.frame(os.path.join(src, "a.fit"), "light", T0, "HD 219134 b", *HD, exptime=120)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert [c[0] for c in group(plan, "HD 219134 b").checks] == ["no flats", "✔ 120 s darks"]
+
+
 # ---- the dark check --------------------------------------------------------------------------------------------------
 def test_dark_check(tmp_path):
     src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
@@ -208,6 +239,7 @@ def test_dark_check(tmp_path):
     synth.frame(os.path.join(src, "d.fit"), "light", T0, "Qatar-1 b", 303.38, 65.16, exptime=120, temp=-5)
     plan = ingest.scan(src, lib, ask_vsx=no_vsx)
     short = {g.label: [c[0] for c in g.checks] for g in plan.groups if g.kind == "target"}
+    short = {k: [x for x in v if x != "no flats"] for k, v in short.items()}
     assert short["HD 219134 b"] == ["✔ 120 s darks"]
     assert short["TOI-2046 b"] == ["✔ bias + 120 s darks"]       # SHOBS-P scales: no ⚠ every short-exposure night
     assert short["WASP-12 b"] == ["⚠ no darks to calibrate"]
@@ -222,7 +254,7 @@ def test_dark_check_needs_bias_to_scale(tmp_path):
     synth.frame(os.path.join(src, "b.fit"), "light", T0, "TOI-2046 b", *TOI, exptime=180)
     plan = ingest.scan(src, lib, ask_vsx=no_vsx)
     g = group(plan, "TOI-2046 b")
-    assert [c[0] for c in g.checks] == ["⚠ no darks to calibrate"] and "no bias" in g.checks[0][1]
+    assert [c[0] for c in g.checks] == ["no flats", "⚠ no darks to calibrate"] and "no bias" in g.checks[1][1]
 
 
 def test_dark_check_no_darks_at_all(tmp_path):
@@ -230,7 +262,7 @@ def test_dark_check_no_darks_at_all(tmp_path):
     os.makedirs(lib)
     synth.frame(os.path.join(src, "b.fit"), "light", T0, "TOI-2046 b", *TOI, exptime=180)
     plan = ingest.scan(src, lib, ask_vsx=no_vsx)
-    assert "no darks in the library" in group(plan, "TOI-2046 b").checks[0][1]
+    assert "no darks in the library" in group(plan, "TOI-2046 b").checks[1][1]
 
 
 def test_dark_check_uses_the_new_set(world):
