@@ -97,6 +97,7 @@ class Probe:
         self.sync = sync                      # tests: answer at once on the asking thread
         self.asked: dict = {}                 # key → (when asked, function)
         self.answers: dict = {}
+        self._logged: set = set()
         self.lock = threading.Lock()
         self.wake = threading.Event()
         threading.Thread(target=self._loop, daemon=True).start()
@@ -149,7 +150,9 @@ class Probe:
         try:
             ans = fn()
         except Exception as exc:                  # an answer every time, never "not known" for good
-            settings.log(f"probe {key!r}: {exc!r}")
+            if key not in self._logged:
+                self._logged.add(key)
+                settings.log(f"probe {key!r}: {exc!r}")
             ans = {"dir": False, "problem": "", "free": -1}.get(key[0])
         with self.lock:
             self.answers[key] = ans
@@ -161,12 +164,13 @@ class Probe:
             with self.lock:
                 for k in [k for k, (t, _f) in self.asked.items() if now - t > self.KEEP_S]:
                     del self.asked[k]
+                    self.answers.pop(k, None)     # an old answer is not kept: the next ask gets a fresh one
                 todo = sorted(self.asked.items(), key=lambda kv: -kv[1][0])
             for key, (_t, fn) in todo:
                 if self.wake.is_set():            # a new question came in: start again, newest first
                     break
                 with self.lock:
-                    alive = key in self.asked
+                    alive = key in self.asked and time.time() - self.asked[key][0] <= self.KEEP_S
                 if alive:
                     self._answer(key, fn)
             self.wake.wait(1.0)
@@ -451,6 +455,8 @@ class SettingsPage:
         there = self.app.probe.is_dir(p) if p else False
         subs = [self.app.probe.is_dir(os.path.join(p, w)) for w in ingest.WORK_DIRS] if there else []
         if there is None or None in subs:          # answers on their way: look again shortly (never a wrong line)
+            self.hint.set("")
+            self.where.set("")
             if self._hint_job is None:
                 self._hint_job = self.frame.after(250, self._hint_again)
             return
@@ -864,7 +870,11 @@ class IngestPage:
                                 f"{extra} ({size}, {human_time(res.seconds)}).")
         lines = []
         for a, b, where in res.replaced:
-            lines.append(f"{a}: replaced {b}" + (f" (now in {where})." if where else "."))
+            if where == ingest.RECYCLE_BIN:
+                lines.append(f"{a}: replaced {b}. The old set is in the Recycle Bin (unless Windows asked to delete it "
+                             "for good and you said Yes).")
+            else:
+                lines.append(f"{a}: replaced {b}" + (f" (now in {where})." if where else "."))
         for a, b in res.replace_problems:
             lines.append(f"✖ {a}: {b}")
         for path, why in res.failed[:12]:

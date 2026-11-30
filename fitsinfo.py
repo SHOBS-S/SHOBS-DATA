@@ -159,15 +159,8 @@ def longitude(h: dict) -> float | None:
     return None
 
 
-def date_obs(h: dict) -> datetime | None:
-    """DATE-OBS as an aware UTC datetime (FITS DATE-OBS is UTC), or None."""
-    v = str(h.get("DATE-OBS") or h.get("DATE_OBS") or "").strip()
-    if not v:
-        return None
-    t = str(h.get("TIME-OBS") or h.get("UT") or h.get("UTSTART") or "").strip()
-    if len(v) == 10 and t:                                 # old style: the date here, the time in TIME-OBS / UT
-        v = f"{v}T{t}"
-    v = v.replace("Z", "")
+def _parse_when(v: str) -> datetime | None:
+    v = v.strip().replace("Z", "")
     if len(v) > 19 and v[-6] in "+-" and v[-3] == ":":     # '+00:00': FITS times are UTC
         v = v[:-6]
     if "T" not in v and " " in v:
@@ -175,12 +168,35 @@ def date_obs(h: dict) -> datetime | None:
     if "." in v:
         head, frac = v.split(".", 1)
         v = head + "." + (frac + "000000")[:6]
-    for fmt in ("%Y-%m-%dT%H:%M:%S.%f", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d"):
+    for fmt in ("%Y-%m-%dT%H:%M:%S.%f", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d"):
         try:
             return datetime.strptime(v, fmt).replace(tzinfo=timezone.utc)
         except ValueError:
             continue
     return None
+
+
+def date_obs_info(h: dict) -> tuple[datetime | None, bool]:
+    """(DATE-OBS as an aware UTC datetime, date_only). An old-style date-only DATE-OBS takes its time from TIME-OBS /
+    UT / UTSTART when one of those reads as hh:mm[:ss]; when none does, the date alone (date_only True)."""
+    v = str(h.get("DATE-OBS") or h.get("DATE_OBS") or "").strip()
+    if not v:
+        return None, False
+    if len(v) == 10:
+        for k in ("TIME-OBS", "UT", "UTSTART"):
+            t = str(h.get(k) or "").strip()
+            if t and ":" in t:
+                got = _parse_when(f"{v}T{t}")
+                if got is not None:
+                    return got, False
+        d = _parse_when(v)
+        return d, d is not None
+    return _parse_when(v), False
+
+
+def date_obs(h: dict) -> datetime | None:
+    """DATE-OBS as an aware UTC datetime (FITS DATE-OBS is UTC), or None."""
+    return date_obs_info(h)[0]
 
 
 def ra_dec(h: dict) -> tuple[float | None, float | None]:

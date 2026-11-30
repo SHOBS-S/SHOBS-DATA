@@ -169,13 +169,10 @@ def frame_from_header(path: str, h: dict, size: int) -> Frame | None:
     kind = fitsinfo.frame_kind(h, path)
     if kind is None:
         return None
-    when = fitsinfo.date_obs(h)
+    when, dated = fitsinfo.date_obs_info(h)          # dated: a date with no time at all: that date is the night
     ra, dec = fitsinfo.ra_dec(h)
     b = fitsinfo.num(h, "XBINNING", "CCDXBIN")
     lon = fitsinfo.longitude(h)
-    raw = str(h.get("DATE-OBS") or h.get("DATE_OBS") or "").strip()
-    has_time = bool(str(h.get("TIME-OBS") or h.get("UT") or h.get("UTSTART") or "").strip())
-    dated = len(raw) == 10 and not has_time and when is not None   # a date with no time at all: that date is the night
     return Frame(path=path, size=size, kind=kind, obj=str(h.get("OBJECT") or "").strip(), when=when,
                  night=when.date() if dated else night_of(when, lon), sitelong=lon, date_only=dated,
                  exptime=fitsinfo.num(h, "EXPTIME", "EXPOSURE"), gain=fitsinfo.num(h, "GAIN"),
@@ -851,6 +848,8 @@ def _has_recycle_bin(path: str) -> bool:
 
 
 RECYCLE_BIN = "the Recycle Bin"
+# (If a set is too big for the Recycle Bin, Windows asks first; a Yes there deletes it for good, which SHOBS-DATA
+# cannot tell from outside, so the note says so in words that are true either way: see the window's done note.)
 
 
 def set_aside(paths: list[str]) -> tuple[list[str], str]:
@@ -879,17 +878,9 @@ def set_aside(paths: list[str]) -> tuple[list[str], str]:
             op.wFunc = FO_DELETE
             op.pFrom = "\0".join(os.path.abspath(p) for p in left) + "\0\0"
             op.fFlags = FOF_SILENT | FOF_NOCONFIRMATION | FOF_ALLOWUNDO | FOF_NOERRORUI | FOF_WANTNUKEWARNING
-            before = _bin_bytes(left[0])
-            total = _tree_bytes(left)
             rc = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
             gone = [p for p in left if not os.path.exists(p)]
             left = [p for p in left if os.path.exists(p)]
-            after = _bin_bytes(gone[0] if gone else (left or [""])[0])
-            if gone and before is not None and after is not None and after - before < 0.5 * total:
-                # Windows asked whether to delete what the Recycle Bin can't hold, and the answer was Yes
-                settings.log(f"old set deleted for good on request ({total} bytes; bin grew {after - before})")
-                if not left:
-                    return [], "nowhere: Windows deleted it for good (you said Yes when it asked)"
             if not left:
                 return [], RECYCLE_BIN
             if gone:                                  # some went, some not: the rest go beside them below
@@ -911,40 +902,6 @@ def set_aside(paths: list[str]) -> tuple[list[str], str]:
     if binned and where:
         where = f"{RECYCLE_BIN} and {where}"
     return failed, where
-
-
-def _tree_bytes(paths: list[str]) -> int:
-    n = 0
-    for p in paths:
-        if os.path.isfile(p):
-            n += os.path.getsize(p)
-        else:
-            for root, _d, files in os.walk(p):
-                for f in files:
-                    try:
-                        n += os.path.getsize(os.path.join(root, f))
-                    except OSError:
-                        pass
-    return n
-
-
-def _bin_bytes(path: str) -> int | None:
-    """How many bytes the Recycle Bin of path's drive holds (Windows), or None."""
-    try:
-        import ctypes
-
-        class SHQUERYRBINFO(ctypes.Structure):
-            if ctypes.sizeof(ctypes.c_void_p) == 4:
-                _pack_ = 1                            # shellapi.h packs to 1 on 32-bit Windows only
-            _fields_ = [("cbSize", ctypes.c_uint32), ("i64Size", ctypes.c_int64), ("i64NumItems", ctypes.c_int64)]
-        info = SHQUERYRBINFO()
-        info.cbSize = ctypes.sizeof(SHQUERYRBINFO)
-        root = os.path.splitdrive(os.path.abspath(path))[0] + "\\"
-        if ctypes.windll.shell32.SHQueryRecycleBinW(root, ctypes.byref(info)) != 0:
-            return None
-        return int(info.i64Size)
-    except Exception:
-        return None
 
 
 def to_recycle_bin(paths: list[str]) -> list[str]:

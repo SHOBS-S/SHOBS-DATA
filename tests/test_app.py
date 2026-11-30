@@ -176,3 +176,21 @@ def test_settings_hint_with_the_real_probe(tmp_path, monkeypatch):
         assert "Darks" in sp.where.get()
     finally:
         a.destroy()
+
+
+def test_probe_forgets_expired_answers(tmp_path):
+    """Check 4, S1: an answer not asked for a while is dropped, so a folder made since is seen."""
+    import time
+    import data_app
+    pr = data_app.Probe()
+    pr.KEEP_S = 0.3
+    p = str(tmp_path / "Exoplanet")
+    pr.now(p)
+    assert pr.is_dir(p) is False
+    os.makedirs(p)
+    time.sleep(1.6)                                    # expired and dropped by the loop
+    assert pr.is_dir(p) is None                        # asked afresh
+    t0 = time.time()
+    while pr.is_dir(p) is None and time.time() - t0 < 5:
+        time.sleep(0.05)
+    assert pr.is_dir(p) is True

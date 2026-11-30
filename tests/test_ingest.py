@@ -504,3 +504,13 @@ def test_date_with_time_obs_is_not_date_only():
 
 def test_vanished_old_set_wording():
     assert ingest.describe_old_set([]) == "the old set (already gone)"
+
+
+def test_unreadable_time_obs_keeps_the_date():
+    """Check 4, S2: a TIME-OBS that does not read leaves the date-only night, never Undated."""
+    for t in ({"UT": 3.256}, {"TIME-OBS": "03 15 22"}, {"UTSTART": "031522"}):
+        f = ingest.frame_from_header("x.fit", {"IMAGETYP": "Light", "DATE-OBS": "2026-11-30", **t}, 1)
+        assert f.night == date(2026, 11, 30) and f.date_only, t
+    f = ingest.frame_from_header("x.fit", {"IMAGETYP": "Light", "DATE-OBS": "2026-11-30", "TIME-OBS": "03:15",
+                                           "SITELONG": -81.94}, 1)
+    assert f.night == date(2026, 11, 29) and not f.date_only
