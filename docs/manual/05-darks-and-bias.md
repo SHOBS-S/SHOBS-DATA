@@ -15,8 +15,9 @@ When you press **Copy and verify** and a new set would replace an old one, SHOBS
 > • Darks (120 s, gain 100, -10 °C): 30 new frames replace 51 frames from 6 Oct 2026, with SHOBS-P masters in
 > W:\Darks\120 Sec
 >
-> The new set is copied and verified first; only then does the old set go to the Recycle Bin (SHOBS-P's masters made
-> from it go too, so it builds new ones). Keep the old sets: the new ones are not copied, so sets never mix.
+> The new set is copied and verified first; only then does the old set go to the Recycle Bin, or to a _Replaced folder
+> beside it where there is no Recycle Bin (SHOBS-P's masters made from it go too, so it builds new ones). Keep the old
+> sets: the new ones are not copied, so sets never mix.
 
 - **Replace**: the new set is copied into a staging folder inside the Darks or Bias folder and verified. Only when
   **every** new frame has verified does the old set go to the **Recycle Bin**, together with the folders made from
@@ -39,8 +40,9 @@ Bringing in the **same** set again (the frames already in the folder, identical)
 made from it stay.
 
 If something goes wrong after the old set has gone (a file held open by another program while the new set moves in),
-the note says ✖ which part of the new set is still in the `_staging_SHOBS-DATA` folder and where the old set went;
-move them by hand.
+the note says ✖ which part of the new set is still in the `_staging_SHOBS-DATA` folder and where the old set went. None
+of that set's originals is offered for deletion; scan the source again and copy, and the set is completed (the
+leftover staging folder is cleared).
 
 ## Sets that mix
 

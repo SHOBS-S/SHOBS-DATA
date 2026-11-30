@@ -121,26 +121,41 @@ def frame_kind(h: dict, name: str = "") -> str | None:
 
 
 def num(h: dict, *keys):
-    """The first of keys that holds a number (a sexagesimal string such as '-81 56 24' or '-81:56:24' counts)."""
+    """The first of keys that holds a plain number."""
     for k in keys:
         v = h.get(k)
         if v is None or isinstance(v, bool):
             continue
         if isinstance(v, (int, float)):
             return float(v)
-        t = str(v).strip()
         try:
-            return float(t)
+            return float(str(v).strip())
         except ValueError:
-            pass
-        parts = t.replace(":", " ").split()
-        if 2 <= len(parts) <= 3:
-            try:
-                sign = -1.0 if parts[0].startswith("-") else 1.0
-                vals = [abs(float(parts[0]))] + [float(x) for x in parts[1:]]
-                return sign * (vals[0] + vals[1] / 60 + (vals[2] / 3600 if len(vals) > 2 else 0))
-            except ValueError:
-                pass
+            continue
+    return None
+
+
+def sexagesimal(text) -> float | None:
+    """'-81 56 24' or '-81:56:24' → -81.94 (the units of the first field); None if it is not that."""
+    parts = str(text or "").strip().replace(":", " ").split()
+    if not 2 <= len(parts) <= 3:
+        return None
+    try:
+        sign = -1.0 if parts[0].startswith("-") else 1.0
+        vals = [abs(float(parts[0]))] + [float(x) for x in parts[1:]]
+    except ValueError:
+        return None
+    return sign * (vals[0] + vals[1] / 60 + (vals[2] / 3600 if len(vals) > 2 else 0))
+
+
+def longitude(h: dict) -> float | None:
+    """The site longitude in degrees (east positive): SITELONG / LONG-OBS / OBSGEO-L, as a number or 'dd mm ss'."""
+    for k in ("SITELONG", "LONG-OBS", "OBSGEO-L"):
+        v = num(h, k)
+        if v is None and h.get(k) is not None:
+            v = sexagesimal(h.get(k))
+        if v is not None:
+            return v
     return None
 
 
@@ -174,6 +189,10 @@ def ra_dec(h: dict) -> tuple[float | None, float | None]:
     ra, dec = num(h, "RA"), num(h, "DEC")
     if ra is not None and dec is not None:
         return ra % 360.0, dec
+    if isinstance(h.get("RA"), str) and isinstance(h.get("DEC"), str):     # 'hh mm ss' (hours) and 'dd mm ss'
+        r, d = sexagesimal(h["RA"]), sexagesimal(h["DEC"])
+        if r is not None and d is not None:
+            return (15.0 * r) % 360.0, d
     sra, sdec = h.get("OBJCTRA"), h.get("OBJCTDEC")
     if isinstance(sra, str) and isinstance(sdec, str):
         try:

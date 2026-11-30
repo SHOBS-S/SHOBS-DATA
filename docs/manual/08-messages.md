@@ -8,7 +8,7 @@ in SHOBS-P, SHOBS-SCHED and SHOBS-FLUX. When a count is known, the words carry i
 
 | Job | The words say, for example |
 |---|---|
-| Reading a source | *Scanning E:\…*, *Reading headers: 120 of 506…*, *Reading the library: target 12 of 41…*, *Guessing the kind of work for BL Cam…* |
+| Reading a source | *Scanning E:\…*, *Reading headers: 120 of 506…*, *Reading the library: target 12 of 41…*, *Guessing the kind of work for BL Cam…*, *Comparing the darks with the library: 12 of 50…* |
 | Copying | *Copying and verifying: file 453 of 506 (TOI-2046 b, 29Nov26)…*, *Replacing the old darks set in W:\Darks\120 Sec…* |
 | Deleting the originals | *Deleting the originals: 120 of 506…* |
 
@@ -23,10 +23,11 @@ only to tell you off afterwards.
 | Ingest, Ingest log (sidebar) | *Choose your library first (Settings).* |
 | The other pages (sidebar), while a job runs | *Wait for the running job to finish.* |
 | Scan | *Choose your library first (Settings).* · *Pick the source first (Browse…).* · *That source folder is not there (is the SSD plugged in?).* · *That folder is inside the library (Variables). Pick the SSD or capture folder.* · *That is the library itself. Pick the SSD or capture folder.* |
-| Copy and verify | *Pick the source first…* · *There is nothing to copy from this source.* · *Not enough room in the library: it needs … and … is free.* · *The library … cannot be reached.* · *Done. Scan again to copy more.* |
+| Copy and verify | *Pick the source first…* · *There is nothing to copy from this source.* · *Not enough room in the library: it needs … and … is free.* · *The library … cannot be reached.* · *Looking at the library…* · *Done. Scan again to copy more.* |
+| Open the library | *Choose your library first (Settings).* · *The library folder is not there (Settings).* |
 | Cancel | *Nothing is running.* |
 | Use this library / Save | *Pick the library folder first.* · *That folder does not exist…* · *Nothing has changed.* |
-| Open this folder (Ingest log) | *Select an ingest above.* |
+| Open this folder (Ingest log) | *Select an ingest above.* · *Select an ingest above. (None of its folders is there any more.)* |
 | Any of them | *Wait for the running job to finish.* · *Looking for that folder…* (for a second or two after you type a path: SHOBS-DATA looks at drives away from the window so a sleeping drive never freezes it) |
 
 ## Messages
@@ -40,11 +41,12 @@ only to tell you off afterwards.
 | *… is new to the library: Variables (a VSX star). Click its Work to change it.* | A new target and its Work guess (chapter 4). |
 | *VSX did not answer, so this is only a guess* | No internet or VSX was busy: the target went to Discovery. Change its Work if that is wrong. |
 | ⚠ *N FITS files could not be read and will not be copied* | Damaged or cut-short files in the source. They stay in the source. |
-| ⚠ *N FITS files have no frame type (IMAGETYP) and are not copied* | The capture program did not say what they are. They stay in the source. |
-| *N frames share a file name with another frame going to the same folder; they keep both…* | Two capture runs numbered from 0001: the second is saved as *name (2).fit*. |
+| ⚠ *N FITS files with no frame type (IMAGETYP) are not copied* | The capture program did not say what they are. They stay in the source. |
+| *N frames share a file name with another frame going to the same folder: both are kept…* | Two capture runs numbered from 0001: the second is saved as *name (2).fit*. |
+| *Calling off the scan…* · *Scan called off.* | **Cancel** during a scan. Scan again when you are ready. |
 | *The library is inside this source: its folders were left out.* | Information only. |
 | *…: Its flats are from the night of 14Nov26 (no lights that night).* | Dawn or daytime flats joined the night next to them (chapter 4). |
-| ⚠ *N frames have no DATE-OBS, so they go to an Undated night folder.* | The capture program did not write the time. |
+| ⚠ *N frames with no DATE-OBS go to an Undated night folder.* | The capture program did not write the time. |
 | ⚠ *Its flats are at another camera angle than its lights.* | The night's only flats do not match its lights' ROTATOR. Check before using them. |
 | ⚠ *This set mixes gains / temperatures / binnings.* | A dark or bias set that is not one setup (chapter 5). |
 | ✔ *Done: all N files copied and verified (…).* | Everything is in the library and proven. |
@@ -53,6 +55,7 @@ only to tell you off afterwards.
 | ✖ *name: a different file with this name is already there (left as it is)* | Nothing was overwritten. Look at both files. |
 | *…: replaced 51 frames from 6 Oct 2026, with SHOBS-P masters (now in the Recycle Bin).* | Chapter 5; or *(now in …\_Replaced <date-time>)*. |
 | ✖ *N files verified (…), but a set was not moved in: see below.* | A dark or bias set's replacement stopped; the note below says where each part is. |
+| ✖ *Copying stopped: N files verified (…). See below.* | Something unexpected stopped the run; the note below and `data.log` say what. The files verified so far are in the library. |
 | ✖ *… old item(s) could not be moved, so the new set waits in …* | The old set could not be moved aside; the new set is in the `_staging_SHOBS-DATA` folder inside it. |
 | ✖ *… changed since the scan; nothing replaced* | A file in the Darks or Bias folder changed after the scan: scan again. |
 | *Called off: N files copied and verified before the stop; nothing half-copied was left.* | **Cancel** stopped it; the frames already done are in the library. |

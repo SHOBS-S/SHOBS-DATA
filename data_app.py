@@ -86,54 +86,84 @@ def open_folder(path: str) -> None:
 
 
 class Probe:
-    """Answers about folders (is it there? how much room?) looked up off the window's thread, so a sleeping or
-    unreachable drive never freezes the window; the gates read the last answer."""
+    """Answers that touch a drive (is the folder there? how much room? is this source inside the library?) worked out
+    off the window's thread, so a sleeping or unreachable drive never freezes the window; the gates read the last
+    answer (None until there is one). Only what was asked in the last few seconds is looked at again, newest first,
+    so typing a path key by key never buries the one that matters."""
 
-    def __init__(self):
-        self.want: set = set()
-        self.exists: dict = {}
-        self.free: dict = {}
+    KEEP_S = 4.0
+
+    def __init__(self, sync: bool = False):
+        self.sync = sync                      # tests: answer at once on the asking thread
+        self.asked: dict = {}                 # key → (when asked, function)
+        self.answers: dict = {}
         self.lock = threading.Lock()
+        self.wake = threading.Event()
         threading.Thread(target=self._loop, daemon=True).start()
+
+    def value(self, key, fn):
+        import time
+        if self.sync:
+            self._answer(key, fn)
+        with self.lock:
+            new = key not in self.asked
+            self.asked[key] = (time.time(), fn)
+            ans = self.answers.get(key)
+        if new:
+            self.wake.set()
+        return ans
 
     def is_dir(self, path: str):
         """True / False, or None while not yet known."""
         if not path:
             return False
-        with self.lock:
-            self.want.add(path)
-            return self.exists.get(path)
+        return self.value(("dir", path), lambda: os.path.isdir(path))
 
     def room(self, path: str):
-        with self.lock:
-            self.want.add(path)
-            return self.free.get(path)
+        def free():
+            import shutil as _sh
+            return _sh.disk_usage(path).free if os.path.isdir(path) else None
+        return self.value(("free", path), free)
 
-    def now(self, path: str) -> None:
-        """Look again at once (after a Browse or a Save)."""
-        self._look(path)
+    def problem(self, source: str, library: str):
+        return self.value(("problem", source, library), lambda: ingest.source_problem(source, library))
 
-    def _look(self, p: str) -> None:
-        import shutil as _sh
+    def now(self, *paths: str) -> None:
+        """A press: look at these folders at once (the gates' answers may be a moment old)."""
+        for p in paths:
+            if p:
+                for key, fn in ((("dir", p), lambda p=p: os.path.isdir(p)),):
+                    self._answer(key, fn)
+                with self.lock:
+                    stale = [k for k in self.answers if k[0] in ("free", "problem") and p in k[1:]]
+                for k in stale:
+                    with self.lock:
+                        fn = self.asked.get(k, (0, None))[1]
+                    if fn:
+                        self._answer(k, fn)
+
+    def _answer(self, key, fn) -> None:
         try:
-            ok = os.path.isdir(p)
+            ans = fn()
         except OSError:
-            ok = False
-        try:
-            fr = _sh.disk_usage(p).free if ok else None
-        except OSError:
-            fr = None
+            ans = False if key[0] == "dir" else None
+        except Exception:
+            ans = None
         with self.lock:
-            self.exists[p], self.free[p] = ok, fr
+            self.answers[key] = ans
 
     def _loop(self):
         import time
         while True:
+            now = time.time()
             with self.lock:
-                paths = list(self.want)[-20:]
-            for p in paths:
-                self._look(p)
-            time.sleep(1.5)
+                for k in [k for k, (t, _f) in self.asked.items() if now - t > self.KEEP_S]:
+                    del self.asked[k]
+                todo = sorted(self.asked.items(), key=lambda kv: -kv[1][0])
+            for key, (_t, fn) in todo:
+                self._answer(key, fn)
+            self.wake.wait(1.0)
+            self.wake.clear()
 
 
 # ---- small parts ----------------------------------------------------------------------------------------------------
@@ -248,6 +278,7 @@ def ask(parent, title: str, text: str, buttons: list[tuple[str, str]], safe: str
         pass
     if first is not None:
         first.focus_set()
+    parent._asking = True
     if getattr(parent, "testing", False) and getattr(parent, "answers", None) is not None:
         key = parent.answers.pop(0) if parent.answers else safe
         parent.asked.append((title, text))
@@ -256,7 +287,10 @@ def ask(parent, title: str, text: str, buttons: list[tuple[str, str]], safe: str
         win.grab_set()
     except tk.TclError:
         pass
-    parent.wait_window(win)
+    try:
+        parent.wait_window(win)
+    finally:
+        parent._asking = False
     return answer["key"]
 
 
@@ -267,6 +301,7 @@ class Jobs:
         self.app = app
         self.q: queue.Queue = queue.Queue()
         self.active = 0
+        self.label = ""
         self.cancel = threading.Event()
         self._poll()
 
@@ -277,6 +312,7 @@ class Jobs:
     def run(self, work, done, label: str):
         """work(step, cancel) runs in a thread; done(result, exc) runs here."""
         self.active += 1
+        self.label = label
         self.cancel = threading.Event()
         cancel = self.cancel
         tok = self.app.busy_bar.begin(label + "…")
@@ -403,8 +439,8 @@ class SettingsPage:
 
     def update_hint(self):
         p = self.library.get().strip()
-        if p and os.path.isdir(p):
-            have = [w for w in ingest.WORK_DIRS if os.path.isdir(os.path.join(p, w))]
+        if p and self.app.probe.is_dir(p):
+            have = [w for w in ingest.WORK_DIRS if self.app.probe.is_dir(os.path.join(p, w))]
             if have:
                 said = have[0] if len(have) == 1 else ", ".join(have[:-1]) + " and " + have[-1]
                 self.hint.set(f"Found {said} here. New nights go into them; nothing already here is moved "
@@ -513,8 +549,9 @@ class IngestPage:
         self.open_button = ttk.Button(btns, text="Open the library", command=lambda: open_folder(
             app.prefs.get("library") or ""))
         self.open_button.pack(side=tk.LEFT, padx=(px(f, 24), 0))
-        app.gates.add(self.open_button, lambda: "" if os.path.isdir(app.prefs.get("library") or "") else
-                      "No library folder yet (Settings).")
+        app.gates.add(self.open_button, lambda: "" if app.probe.is_dir(app.prefs.get("library") or "") else
+                      "The library folder is not there (Settings)." if app.prefs.get("library") else
+                      "Choose your library first (Settings).")
 
     def refresh(self):
         self.fill()
@@ -543,7 +580,8 @@ class IngestPage:
             return "Looking for that folder…"
         if not there:
             return "That source folder is not there (is the SSD plugged in?)."
-        return ingest.source_problem(src, self.app.prefs["library"])
+        why = self.app.probe.problem(src, self.app.prefs["library"])
+        return "Looking for that folder…" if why is None else why
 
     def browse(self):
         start = self.source.get().strip() or os.path.expanduser("~")
@@ -555,7 +593,10 @@ class IngestPage:
             self.scan()
 
     def scan(self):
-        self.app.probe.now(self.source.get().strip())        # a press: look now (the gates' answers may be old)
+        src0 = self.source.get().strip()
+        self.app.probe.now(src0)                             # a press: look now (the gates' answers may be old)
+        self.app.probe._answer(("problem", src0, self.app.prefs.get("library") or ""),
+                               lambda: ingest.source_problem(src0, self.app.prefs.get("library") or ""))
         if self.scan_why():
             return
         src = os.path.normpath(self.source.get().strip())
@@ -582,15 +623,17 @@ class IngestPage:
             copies = (f" ({plan.files} copies: flats that suit two targets go to both)" if plan.files != n else "")
             self.scanned.set(f"{src}: {n} FITS files to copy{copies}, {human_bytes(plan.total_bytes)}. Nights by local "
                              "date at the start of the night (noon to noon).")
-            self.app.set_status(f"Ready: {len(plan.groups)} row{'s' if len(plan.groups) != 1 else ''} found. Check "
+            self.app.set_status(f"Ready: {ingest.nof(len(plan.groups), 'row')} found. Check "
                                 "the table, then press Copy and verify.")
+        elif "Scan called off." in plan.notes:
+            self.scanned.set("Scan called off.")
+            self.app.set_status("Scan called off.")
         else:
             self.scanned.set(f"{src}: no frames to copy.")
             self.app.set_status("No FITS frames found in the source." if not plan.notes else plan.notes[0])
         self.fill()
         self.show_notes()
-        self.go_button.configure(text=f"Copy and verify ({n} file{'s' if n != 1 else ''})" if n else
-                                 "Copy and verify")
+        self.go_button.configure(text=f"Copy and verify ({ingest.nof(n, 'file')})" if n else "Copy and verify")
 
     # -- the table
     def fill(self):
@@ -724,10 +767,11 @@ class IngestPage:
         if reps:
             lines = []
             for g in reps:
-                lines.append(f"• {g.label}: {len(g.frames)} new frame{'s' if len(g.frames) != 1 else ''} replace "
-                             f"{ingest.describe_old_set(g.old_set)} in {g.folder}")
+                lines.append(f"• {g.label}: {ingest.nof(len(g.frames), 'new frame')} replace"
+                             f"{'s' if len(g.frames) == 1 else ''} {ingest.describe_old_set(g.old_set)} in {g.folder}")
             text = ("\n".join(lines) + "\n\nThe new set is copied and verified first; only then does the old set "
-                    "go to the Recycle Bin (SHOBS-P's masters made from it go too, so it builds new ones). "
+                    "go to the Recycle Bin, or to a _Replaced folder beside it where there is no Recycle Bin (SHOBS-P's "
+                    "masters made from it go too, so it builds new ones). "
                     "Keep the old sets: the new ones are not copied, so sets never mix.")
             key = ask(self.app, "Replace the old sets?", text,
                       [("replace", "Replace"), ("keep", "Keep the old sets"), ("cancel", "Cancel")], safe="cancel",
@@ -757,7 +801,8 @@ class IngestPage:
     def cancel(self):
         if self.app.jobs.busy:
             self.app.jobs.cancel.set()
-            self.app.set_status("Stopping after the current file…")
+            self.app.set_status("Calling off the scan…" if self.app.jobs.label.startswith("Scanning") else
+                                "Stopping after the current file…")
 
     def done(self, res, exc):
         self.running = False
@@ -767,25 +812,31 @@ class IngestPage:
         self.result = res
         self.fill()
         p = self.plan
-        size = human_bytes(res.bytes)
         ok = res.files_ok
+        okset = set(res.verified_sources)
+        size = human_bytes(sum(f.size for f in {f.path: f for g in p.groups for f in g.frames + g.flats}.values()
+                               if f.path in okset))
         if res.cancelled:
-            self.app.set_status(f"Called off: {ok} file{'s' if ok != 1 else ''} copied and verified before the stop; "
+            self.app.set_status(f"Called off: {ingest.nof(ok, 'file')} copied and verified before the stop; "
                                 "nothing half-copied was left.")
         elif res.failed or res.replace_problems:
             k = res.files_failed
+            stopped = any(a == "Copying" for a, _b in res.replace_problems)
             if k:
-                self.app.set_status(f"✖ {k} file{'s' if k != 1 else ''} did not verify; {ok} did ({size}). "
+                self.app.set_status(f"✖ {ingest.nof(k, 'file')} did not verify; {ok} did ({size}). "
                                     "The failed ones are listed below.")
+            elif stopped:
+                self.app.set_status(f"✖ Copying stopped: {ingest.nof(ok, 'file')} verified ({size}). See below.")
             else:
-                self.app.set_status(f"✖ {ok} files verified ({size}), but a set was not moved in: see below.")
+                self.app.set_status(f"✖ {ingest.nof(ok, 'file')} verified ({size}), but a set was not moved in: "
+                                    "see below.")
         else:
-            extra = f" ({res.already} copies were already there)" if res.already else ""
-            self.app.set_status(f"✔ Done: all {ok} files copied and verified{extra} ({size}, "
-                                f"{human_time(res.seconds)}).")
+            extra = f" ({ingest.nof(res.already, 'copy', 'copies')} already there)" if res.already else ""
+            self.app.set_status(f"✔ Done: {'the 1 file' if ok == 1 else f'all {ok} files'} copied and verified"
+                                f"{extra} ({size}, {human_time(res.seconds)}).")
         lines = []
         for a, b, where in res.replaced:
-            lines.append(f"{a}: replaced {b} (now in {where}).")
+            lines.append(f"{a}: replaced {b}" + (f" (now in {where})." if where else "."))
         for a, b in res.replace_problems:
             lines.append(f"✖ {a}: {b}")
         for path, why in res.failed[:12]:
@@ -809,14 +860,16 @@ class IngestPage:
         src = volume_label(self.plan.source)
         size = sum(f.size for f in {f.path: f for g in self.plan.groups for f in g.frames + g.flats}.values()
                    if f.path in set(res.verified_sources))
-        text = (f"These {n} files were copied to the library and verified, so their originals in {src} are no "
-                f"longer needed. Deleting them frees {human_bytes(size)}.")
+        text = (f"{'This file was' if n == 1 else f'These {n} files were'} copied to the library and verified, so "
+                f"{'its original' if n == 1 else 'their originals'} in {src} {'is' if n == 1 else 'are'} no longer "
+                f"needed. Deleting {'it' if n == 1 else 'them'} frees {human_bytes(size)}.")
         stay = self.plan.unique_files - n
         if stay > 0:
             text += (f"\n\nThe other {stay} (any that did not verify, or a set you kept out) stay where they are.")
         text += "\n\nDeleting can't be undone."
         key = ask(self.app, f"Delete the originals from {src}?", text,
-                  [("keep", "Keep them"), ("delete", f"Delete the {n} originals")], safe="keep")
+                  [("keep", "Keep them"), ("delete", "Delete the original" if n == 1 else f"Delete the {n} originals")],
+                  safe="keep")
         if key != "delete":
             self.app.set_status(self.app.status_var.get() + "  Originals kept.")
             return
@@ -833,12 +886,13 @@ class IngestPage:
         stopped = [k for k in kept if k[1] == "not deleted: stopped"]
         other = [k for k in kept if k[1] != "not deleted: stopped"]
         if stopped:
-            self.app.set_status(f"Stopped: {n} original{'s' if n != 1 else ''} deleted, {len(stopped)} kept.")
+            self.app.set_status(f"Stopped: {ingest.nof(n, 'original')} deleted, {len(stopped)} kept.")
         elif other:
-            self.app.set_status(f"✖ {len(other)} original{'s' if len(other) != 1 else ''} not deleted "
+            self.app.set_status(f"✖ {ingest.nof(len(other), 'original')} not deleted "
                                 f"({other[0][1]}); {n} deleted.")
         else:
-            self.app.set_status(f"✔ Deleted the {n} originals from the source.")
+            self.app.set_status("✔ Deleted the original from the source." if n == 1 else
+                                f"✔ Deleted the {n} originals from the source.")
         self.app.log_page.refresh()
 
 
@@ -890,7 +944,7 @@ class LogPage:
         for i, e in enumerate(self.entries):
             self.tree.insert("", tk.END, iid=str(i), values=(
                 e.get("when", ""), e.get("source", ""), e.get("files", 0),
-                (e.get("copied", 0) or 0) + (e.get("already", 0) or 0),
+                e.get("verified", (e.get("copied", 0) or 0) + (e.get("already", 0) or 0)),
                 ("✖ " if e.get("failed") else "") + str(e.get("failed", 0)),
                 e.get("deleted_originals", 0), human_time(e.get("seconds", 0) or 0)))
         if self.entries:
@@ -924,11 +978,14 @@ class LogPage:
         if not e:
             return ""
         for g in e.get("groups", []):
-            if g.get("verified") and os.path.isdir(g.get("folder", "")):
+            if g.get("verified") and self.app.probe.is_dir(g.get("folder", "")):
                 return g["folder"]
         return ""
 
     def open_selected(self):
+        e = self.current()
+        if e:
+            self.app.probe.now(*[g.get("folder", "") for g in e.get("groups", [])])
         p = self.selected_folder()
         if p:
             open_folder(p)
@@ -948,7 +1005,7 @@ class App(tk.Tk):
         self._set_window_icon()
         style.setup(self)
         self.prefs = settings.load()
-        self.probe = Probe()
+        self.probe = Probe(sync=testing)
         self.gates = Gates()
         self.jobs = Jobs(self)
         self._build()
@@ -962,7 +1019,10 @@ class App(tk.Tk):
         self._gate_tick()
 
     def close(self):
-        """Closing while copying or deleting: ask, then stop after the current file and close."""
+        """Closing while copying or deleting: ask, then stop after the current file and close. While a question is
+        open the question is answered first."""
+        if getattr(self, "_asking", False):
+            return
         if not self.jobs.busy:
             self.destroy()
             return
@@ -1023,7 +1083,10 @@ class App(tk.Tk):
         super().destroy()
 
     def set_status(self, text: str):
-        self.status_var.set(text or "")
+        try:
+            self.status_var.set(text or "")
+        except tk.TclError:
+            return
         kind = style.kind_of(text or "")
         self.status_label.configure(style={"bad": "StatusBad.TLabel", "warn": "StatusWarn.TLabel"}.get(
             kind, "Status.TLabel"))

@@ -436,3 +436,60 @@ def test_sexagesimal_sitelong_and_offset_dates():
     h = {"IMAGETYP": "Light", "DATE-OBS": "2026-11-30T01:00:00+00:00", "SITELONG": "-81 56 24"}
     f = ingest.frame_from_header("x.fit", h, 1)
     assert f.night == date(2026, 11, 29)
+
+
+# ---- check 2's findings --------------------------------------------------------------------------------------------
+def test_partly_moved_in_set_offers_no_originals(world, monkeypatch):
+    """S1: moving the new set in stops on its second file: none of that set's originals may be deleted."""
+    src, lib, _ = world
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    real_replace, calls = os.replace, []
+
+    def flaky(a, b):
+        if ingest.STAGING in a and not a.endswith(".part") and os.path.basename(a).startswith("Dark_120"):
+            calls.append(a)
+            if len(calls) == 2:
+                raise PermissionError("held open")
+        return real_replace(a, b)
+    monkeypatch.setattr(ingest.os, "replace", flaky)
+    res = ingest.run(plan, replace={g.label for g in plan.replacements()})
+    monkeypatch.setattr(ingest.os, "replace", real_replace)
+    assert not any("Dark_120" in p for p in res.verified_sources)
+    dk = next(g for g in plan.groups if g.kind == "darks")
+    assert dk.state.startswith("✖ new set only partly")
+    # a later scan + run clears the leftover staging folder (N3)
+    plan2 = ingest.scan(src, lib, ask_vsx=no_vsx)
+    ingest.run(plan2, replace={g.label for g in plan2.replacements()})
+    assert ingest.STAGING not in os.listdir(os.path.join(lib, "Darks", "120 Sec"))
+
+
+def test_ra_hours_string_and_plain_numbers():
+    """S3: RA as 'hh mm ss' is hours; plain numeric keys are not read as sexagesimal."""
+    ra, dec = fitsinfo.ra_dec({"RA": "05 35 17.3", "DEC": "-05 23 28"})
+    assert abs(ra - 83.822) < 0.01 and abs(dec + 5.391) < 0.01
+    assert fitsinfo.num({"GAIN": "1 1"}, "GAIN") is None
+    assert fitsinfo.longitude({"SITELONG": "-81 56 24"}) == pytest.approx(-81.94)
+
+
+def test_date_only_is_its_own_night():
+    """N6: DATE-OBS with no time files under that date."""
+    f = ingest.frame_from_header("x.fit", {"IMAGETYP": "Light", "DATE-OBS": "2026-11-30", "SITELONG": -81.94}, 1)
+    assert f.night == date(2026, 11, 30)
+
+
+def test_same_set_with_renamed_frames_again_replaces_nothing(tmp_path):
+    """N2: a dark set holding a '(2)' name, ingested twice: the second scan replaces nothing."""
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    os.makedirs(lib)
+    for run_, seed in (("a", 1), ("b", 2)):
+        synth.frame(os.path.join(src, run_, "Dark_0001.fit"), "dark", datetime(2026, 11, 30, 5, seed), exptime=60,
+                    seed=seed)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    ingest.run(plan)
+    os.makedirs(os.path.join(lib, "Darks", "60 Sec", "SHOBS-P masters"))
+    plan2 = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert not plan2.replacements()
+
+
+def test_plural_wording():
+    assert ingest.nof(1, "frame") == "1 frame" and ingest.nof(2, "copy", "copies") == "2 copies"

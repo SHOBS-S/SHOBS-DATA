@@ -7,7 +7,9 @@ capture folder, or any folder of frames. SHOBS-DATA reads it straight away. To r
 back in, say), click **Scan**.
 
 While it reads, the busy bar at the lower left says *Reading headers: 120 of 506…*, then *Reading the library: target
-12 of 41…* and, for a target new to the library, *Guessing the kind of work for BL Cam…*.
+12 of 41…*, for a target new to the library *Guessing the kind of work for BL Cam…*, and when darks or bias of the
+same names are already in the library, *Comparing the darks with the library: 12 of 50…*. **Cancel** calls the scan
+off (*Scan called off.*).
 
 SHOBS-DATA reads every FITS file (`.fit`, `.fits`, `.fts`) in the source and every folder under it, except:
 
@@ -75,8 +77,8 @@ you move a target that was found in your library to another Work, it gets a new 
 
 Flats go with the targets of that night whose lights were taken at the **same camera angle** (ROTATOR in the header,
 within 2°; a meridian flip keeps the angle, so 30° and 211° match). Flats that suit two targets that night are copied to
-both. A night with one target whose flats are at another angle still gets them, with a ⚠ note: look at whether they
-suit.
+both. When no target that night was shot at the flats' angle, the flats still go with every target that night, each
+with a ⚠ note (*Its flats are at another camera angle than its lights*): look at whether they suit.
 
 Flats shot when there were no lights that night (at dawn after a session, or in daylight before the next one) go with
 the targets at the same camera angle the night **before**, else the night **after**, if their lights are in the same
@@ -93,7 +95,8 @@ reason on hover, while there is nothing to copy or the library has no room:
 *Not enough room in the library: it needs 21.4 GB and 12.0 GB is free.*
 
 Two different frames that would get the same name in one folder (two capture runs both numbering from 0001) are both
-kept: the second becomes *name (2).fit*, and a note under the table says so.
+kept: the second becomes *name (2).fit*, and a note under the table says so (*…: both are kept, the second as
+"name (2).fit"*).
 
 If a dark or bias set would replace an old one, SHOBS-DATA asks first (chapter 5). Then it copies, one file at a time.
 The busy bar says *Copying and verifying: file 453 of 506 (TOI-2046 b, 29Nov26)…*, the table's **State** column shows

@@ -48,6 +48,11 @@ STAGING = "_staging_SHOBS-DATA"
 MON = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
+def nof(n: int, one: str, many: str | None = None) -> str:
+    """'1 frame' / '3 frames'."""
+    return f"{n} {one if n == 1 else (many or one + 's')}"
+
+
 # ---- names ----------------------------------------------------------------------------------------------------------
 _BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
@@ -157,6 +162,7 @@ class Frame:
     rotator: float | None = None
     filter: str = ""
     sitelong: float | None = None
+    date_only: bool = False
 
 
 def frame_from_header(path: str, h: dict, size: int) -> Frame | None:
@@ -166,9 +172,11 @@ def frame_from_header(path: str, h: dict, size: int) -> Frame | None:
     when = fitsinfo.date_obs(h)
     ra, dec = fitsinfo.ra_dec(h)
     b = fitsinfo.num(h, "XBINNING", "CCDXBIN")
-    lon = fitsinfo.num(h, "SITELONG", "LONG-OBS", "OBSGEO-L")
+    lon = fitsinfo.longitude(h)
+    raw = str(h.get("DATE-OBS") or h.get("DATE_OBS") or "").strip()
+    dated = len(raw) == 10 and when is not None           # a date with no time: that date is the night
     return Frame(path=path, size=size, kind=kind, obj=str(h.get("OBJECT") or "").strip(), when=when,
-                 night=night_of(when, lon), sitelong=lon,
+                 night=when.date() if dated else night_of(when, lon), sitelong=lon, date_only=dated,
                  exptime=fitsinfo.num(h, "EXPTIME", "EXPOSURE"), gain=fitsinfo.num(h, "GAIN"),
                  temp=fitsinfo.num(h, "SET-TEMP", "CCD-TEMP"), binning=int(b) if b else 1, ra=ra, dec=dec,
                  rotator=fitsinfo.num(h, "ROTATOR", "ROTANG", "POSANGLE"), filter=str(h.get("FILTER") or "").strip())
@@ -451,7 +459,7 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
     if lons:
         site = max(set(lons), key=lons.count)
         for f in frames:
-            if f.sitelong is None:
+            if f.sitelong is None and not f.date_only:
                 f.night = night_of(f.when, site)
     plan.total_bytes = sum(f.size for f in frames)
     plan.targets = library_targets(library, step, cancel) if library else []
@@ -464,14 +472,22 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
         plan.notes.append("Scan called off.")
         return plan
     _name_files(plan)
+    try:
+        for g in plan.groups:
+            if g.kind in ("darks", "bias"):
+                g.old_set = old_set(g.folder, g, step, cancel)
+    except Cancelled:
+        plan.groups.clear()
+        plan.notes.append("Scan called off.")
+        return plan
     bad = [s for s in plan.skipped if s[1].startswith("unreadable")]
     if bad:
-        plan.notes.append(f"⚠ {len(bad)} FITS file{'s' if len(bad) != 1 else ''} could not be read and will not be "
+        plan.notes.append(f"⚠ {nof(len(bad), 'FITS file')} could not be read and will not be "
                           f"copied (e.g. {os.path.basename(bad[0][0])}: {bad[0][1][12:]}).")
     untyped = [s for s in plan.skipped if s[1].startswith("no frame type")]
     if untyped:
-        plan.notes.append(f"⚠ {len(untyped)} FITS file{'s' if len(untyped) != 1 else ''} have no frame type (IMAGETYP) "
-                          f"and are not copied (e.g. {os.path.basename(untyped[0][0])}).")
+        plan.notes.append(f"⚠ {nof(len(untyped), 'FITS file')} with no frame type (IMAGETYP) "
+                          f"{'is' if len(untyped) == 1 else 'are'} not copied (e.g. {os.path.basename(untyped[0][0])}).")
     previews = sorted({os.path.basename(s[0]) for s in plan.skipped if s[1] == "folder skipped"
                        and os.path.basename(s[0]).lower() in ("preview", "live")})
     if previews:
@@ -488,7 +504,7 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None) -> None:
     bias = [f for f in frames if f.kind == "bias"]
     undated = [f for f in lights + flats if f.night is None]
     if undated:
-        plan.notes.append(f"⚠ {len(undated)} frame{'s' if len(undated) != 1 else ''} have no DATE-OBS, so they go "
+        plan.notes.append(f"⚠ {nof(len(undated), 'frame')} with no DATE-OBS {'goes' if len(undated) == 1 else 'go'} "
                           "to an Undated night folder.")
     # lights: one row per (night, target); a target is its OBJECT name, else its pointing
     rows: dict[tuple, Group] = {}
@@ -575,14 +591,12 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None) -> None:
         folder = _dark_folder(plan.library, exp)
         g = Group(kind="darks", label=_set_label("Darks", exp, fl), night=_last_night(fl), frames=fl, folder=folder)
         g.note = _mixed_note(fl)
-        g.old_set = old_set(folder, fl)
         plan.groups.append(g)
     if bias:
         folder = os.path.join(plan.library, "Bias")
         g = Group(kind="bias", label=_set_label("Bias", None, bias), night=_last_night(bias), frames=bias,
                   folder=folder)
         g.note = _mixed_note(bias)
-        g.old_set = old_set(folder, bias)
         plan.groups.append(g)
 
 
@@ -631,22 +645,28 @@ def _dark_folder(library: str, exp) -> str:
     return os.path.join(base, exposure_folder_name(exp))
 
 
-def old_set(folder: str, incoming: list) -> list[str]:
-    """What a new dark/bias set replaces in folder: every FITS file there that is not identical to an incoming one
-    (a file of the same name with other content belongs to the old set too), and the folders made from the old set
-    (SHOBS-P masters, Debayered). When the incoming set is exactly what is there already, nothing is replaced (its
-    masters stay)."""
+def old_set(folder: str, g: "Group", step=None, cancel=None) -> list[str]:
+    """What a new dark/bias set replaces in folder: every FITS file there that is not identical to the incoming frame
+    of that name (a same-named file with other content belongs to the old set too), and the folders made from the
+    old set (SHOBS-P masters, Debayered). When the incoming set is exactly what is there already, nothing is replaced
+    (its masters stay). Names compare as the file system does (case on Windows) and as the frames will be named."""
     try:
         names = sorted(os.listdir(folder))
     except OSError:
         return []
-    by_name = {safe_name(os.path.basename(f.path)): f for f in incoming}
+    by_name = {os.path.normcase(g.names.get(f.path) or safe_name(os.path.basename(f.path))): f for f in g.frames}
     old_fits, derived, same = [], [], 0
+    pairs = [n for n in names if os.path.normcase(n) in by_name and n.lower().endswith(FITS_EXT)]
+    k = 0
     for n in names:
         p = os.path.join(folder, n)
         if os.path.isfile(p) and n.lower().endswith(FITS_EXT):
-            f = by_name.get(n)
-            if f is not None and _identical(f.path, p):
+            f = by_name.get(os.path.normcase(n))
+            if f is not None:
+                k += 1
+                if step:
+                    step(f"Comparing the {g.kind} with the library: {k} of {len(pairs)}")
+            if f is not None and _identical(f.path, p, cancel):
                 same += 1
             else:
                 old_fits.append(p)
@@ -659,11 +679,11 @@ def old_set(folder: str, incoming: list) -> list[str]:
     return old_fits + derived
 
 
-def _identical(a: str, b: str) -> bool:
+def _identical(a: str, b: str, cancel=None) -> bool:
     try:
         if os.path.samefile(a, b):
             return False                              # one file, not two copies
-        return os.path.getsize(a) == os.path.getsize(b) and sha256_file(a) == sha256_file(b)
+        return os.path.getsize(a) == os.path.getsize(b) and sha256_file(a, cancel) == sha256_file(b, cancel)
     except OSError:
         return False
 
@@ -707,8 +727,8 @@ def _name_files(plan: Plan) -> None:
             used[key] = f.path
             g.names[f.path] = name
     if renamed:
-        plan.notes.append(f"{renamed} frame{'s' if renamed != 1 else ''} share a file name with another frame going to "
-                          "the same folder; they keep both, the second as \"name (2).fit\".")
+        plan.notes.append(f"{nof(renamed, 'frame')} {'shares' if renamed == 1 else 'share'} a file name with another "
+                          "frame going to the same folder: both are kept, the second as \"name (2).fit\".")
 
 
 SUBFOLDER = {"light": "Lights", "flat": "Flats", "darkflat": "Flats"}
@@ -834,9 +854,10 @@ def set_aside(paths: list[str]) -> tuple[list[str], str]:
     """Move an old set out of the way, restorable: to the Recycle Bin on a fixed Windows drive (Windows asks first if
     something is too big for it, instead of deleting it for good), else, or when that is refused, into a
     "_Replaced <date-time>" folder beside it. Returns (what could not be moved, where the rest went)."""
+    binned = False
     left = [p for p in paths if os.path.exists(p)]
     if not left:
-        return [], RECYCLE_BIN
+        return [], ""                                 # gone already: nowhere to name
     if sys.platform == "win32" and _has_recycle_bin(left[0]):
         try:
             import ctypes
@@ -862,6 +883,7 @@ def set_aside(paths: list[str]) -> tuple[list[str], str]:
                 return [], RECYCLE_BIN
             if gone:                                  # some went, some not: the rest go beside them below
                 settings.log(f"Recycle Bin took {len(gone)} of {len(gone) + len(left)} (rc {rc})")
+                binned = True
         except Exception as exc:
             settings.log(f"Recycle Bin failed: {exc!r}")
     stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -875,7 +897,9 @@ def set_aside(paths: list[str]) -> tuple[list[str], str]:
         except OSError as exc:
             settings.log(f"could not set aside {p}: {exc!r}")
             failed.append(p)
-    return failed, where or RECYCLE_BIN
+    if binned and where:
+        where = f"{RECYCLE_BIN} and {where}"
+    return failed, where
 
 
 def to_recycle_bin(paths: list[str]) -> list[str]:
@@ -919,6 +943,8 @@ def run(plan: Plan, step=None, cancel=None, replace: set | None = None, group_do
     t0 = time.time()
     todo = []
     for g in plan.groups:
+        if g.kind in ("darks", "bias"):
+            _drop_staging(g)                          # copies left by an earlier, unfinished run (never originals)
         if g.kind in ("darks", "bias") and g.old_set and g.label not in replace:
             g.state = "Skipped (old set kept)"
             continue
@@ -1010,7 +1036,9 @@ def _finish_group(plan: Plan, g: Group, res: Result, step, placed: list) -> None
     # nothing in the folder may be overwritten unless it is the same file (old_set holds every different one)
     for name in os.listdir(stage):
         there = os.path.join(g.folder, name)
-        if os.path.exists(there) and there not in g.old_set and not _identical(os.path.join(stage, name), there):
+        olds = {os.path.normcase(x) for x in g.old_set}
+        if (os.path.exists(there) and os.path.normcase(there) not in olds
+                and not _identical(os.path.join(stage, name), there)):
             _drop_staging(g)
             res.replace_problems.append((g.label, f"{name} in {g.folder} changed since the scan; nothing replaced"))
             g.state, g.verified = "✖ old set kept", 0
@@ -1032,12 +1060,10 @@ def _finish_group(plan: Plan, g: Group, res: Result, step, placed: list) -> None
         except OSError as exc:
             trouble = str(exc)
             break
-    if trouble:
-        res.replace_problems.append((g.label, f"moving the new set in stopped ({trouble}): the old set is in {where}, "
-                                              f"the rest of the new set in {stage}"))
-        for m in moved:
-            _count(res, *m)
-        g.state = "✖ new set only partly moved in"
+    if trouble:                                      # a set is all or nothing: none of its originals may go
+        res.replace_problems.append((g.label, f"moving the new set in stopped ({trouble}): the old set is in "
+                                              f"{where or 'its place'}, the rest of the new set in {stage}"))
+        g.state, g.verified = "✖ new set only partly moved in", 0
         return
     _rmdir(stage)
     for m in moved:

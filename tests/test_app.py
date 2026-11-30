@@ -138,3 +138,18 @@ def test_house_rules_buttons(app):
         a = next(v for k, v in bg.items() if "active" in k)
         assert lum(p) < lum(a) and lum(p) < lum(base), name     # darker when pressed
         assert any("disabled" in k for k in bg), name            # greyed when disabled
+
+
+def test_probe_answers_the_newest_question(tmp_path):
+    """Review check 2, M1: 60 paths asked (a path typed key by key): the last one still gets its answer."""
+    import time
+    import data_app
+    pr = data_app.Probe()
+    target = str(tmp_path)
+    for i in range(1, len(target) + 40):
+        pr.is_dir((target + "x" * 40)[:i])
+    pr.is_dir(target)
+    t0 = time.time()
+    while pr.is_dir(target) is None and time.time() - t0 < 5:
+        time.sleep(0.05)
+    assert pr.is_dir(target) is True
