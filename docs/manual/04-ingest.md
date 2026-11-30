@@ -105,10 +105,11 @@ on 13–14 October 2026 all 420 HD 219134 lights of the night came in named *HAT
 telescope moved to a new place, but the name did not change. So SHOBS-DATA goes through each night's lights in the
 order they were taken, by name and by place (the plate solution, else RA/DEC):
 
-1. **A carried-over name.** Each name has a place: where its last run of at least 3 lights was (a run on another
-   known target does not count). A run that keeps a name within an hour of that name's last run, more than **1°**
-   from the name's place, is the carried one, unless your library or another night of this source has that name
-   there. It is filed with the target **known** to be at its place: another name's lights there that night (when the
+1. **A carried-over name.** Each name has its places that night: its runs of at least 3 lights (a run on another
+   known target does not count); before it has one, your library's folder of that name. A run that keeps a name
+   within an hour of that name's last run, more than **1°** from every place the name had that night, is the carried
+   one, unless the name was already shot there earlier that night, or your library or another night of this source
+   has the name there. It is filed with the target **known** to be at its place: another name's lights there that night (when the
    ASIAIR caught up part-way through, or later), else a target in your library under another name, within **0.3°**
    (the same 0.3° that finds a target's library folder). A carried run that drifts on a little (a re-centring) goes
    with it. The note says, for example, *HD 219134 b: 420 lights named HAT-P-23 b were shot here, more than 1° from
@@ -116,15 +117,16 @@ order they were taken, by name and by place (the plate solution, else RA/DEC):
    (OBJECT fixed in the library copy, the old name kept as ORIGOBJ).*
 
    With **no known target** at that place, nothing is moved: a mosaic, or a second field of the same target, looks
-   the same. The lights stay under their name with a ⚠: *⚠ 12 lights named HAT-P-23 b were shot 51.0° from the
-   HAT-P-23 b lights just before, with no known target there: the ASIAIR may have kept the last target's name (or it
-   is a second field of HAT-P-23 b). They stay under HAT-P-23 b: check them.*
+   the same. The lights stay under their name with one ⚠ for that name: *⚠ 12 lights named HAT-P-23 b were shot more
+   than 1° (up to 51.0°) from HAT-P-23 b's place tonight, right after HAT-P-23 b, with no known target there: the
+   ASIAIR may have kept the last target's name (or it is a second field or a mosaic of HAT-P-23 b). They stay under
+   HAT-P-23 b: check them.*
 2. **The night's first run under the last session's name.** Moved only onto a target in your library under another
    name at its place, when your library's own target of that name is more than 1° away and nothing else was shot
    there that night. Without the library to say so, a carried name cannot be told from a real target (a comet moves
    from night to night), so it is left as named.
 
-Nothing else moves: lights of the right name, going back to a target after a carried run, a single stray frame, two
+Nothing else moves: lights of the right name, going back to a target after a carried run or after a long pause, two
 names shot at one place, a target revisited later in the night, a meridian flip, dithering, a comet whose library
 folder points where it was last month, a folder whose first light came from another observatory. Lights that stay
 under their name although they sit on another known target, while that name is elsewhere tonight or in your library,

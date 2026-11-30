@@ -996,3 +996,77 @@ def test_check5_same_frame_survives_a_header_repair(tmp_path):
     assert ingest._same_frame(p, q)
     r = synth.frame(str(tmp_path / "c.fit"), "light", T0 + timedelta(seconds=1), "X", *HD)
     assert not ingest._same_frame(p, r)
+
+
+# ---- check 6 (Fable, 30 Nov 2026) ------------------------------------------------------------------------------------
+HAT = (306.12, 16.76)
+
+
+def _hat_lib(lib):
+    synth.frame(os.path.join(lib, "Exoplanet", "HAT-P-23 b", "1Oct26", "Lights", "a.fit"), "light",
+                datetime(2026, 10, 2, 1), "HAT-P-23 b", *HAT)
+
+
+def test_check6_the_october_mistake_on_two_nights_of_one_ssd(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    synth.library(lib)
+    _hat_lib(lib)
+    carried = []
+    for k, n in enumerate((T0 - timedelta(days=1), T0)):
+        _lights(src, "HAT-P-23 b", HAT, 8, n, seed=10 + 50 * k, sub=f"h{k}")
+        carried += _lights(src, "HAT-P-23 b", HD, 20, n + timedelta(minutes=18), seed=30 + 50 * k, sub=f"x{k}",
+                           exptime=0.75)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    moved = {p for fx in plan.fixes for p in fx.paths}
+    assert set(carried) == moved
+
+
+def test_check6_short_first_run_uses_the_library_as_the_names_place(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    synth.library(lib)
+    synth.frame(os.path.join(lib, "Exoplanet", "A", "20Oct26", "Lights", "a.fit"), "light", datetime(2026, 10, 21, 3),
+                "A", 100.0, 20.0)
+    _lights(src, "A", (100.0, 20.0), 2, T0, seed=10)
+    carried = _lights(src, "A", HD, 20, T0 + timedelta(minutes=18), seed=30, sub="x", exptime=0.75)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert {p for fx in plan.fixes for p in fx.paths} == set(carried)
+
+
+def test_check6_polluted_library_folder_still_warns(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    synth.library(lib)
+    synth.frame(os.path.join(lib, "Exoplanet", "A", "13Oct26", "Lights", "a.fit"), "light", datetime(2026, 10, 14, 3),
+                "A", *HD)                              # earlier mis-named lights left in A's folder
+    _lights(src, "A", (100.0, 20.0), 8, T0, seed=10)
+    _lights(src, "A", HD, 6, T0 + timedelta(minutes=18), seed=30, sub="x", exptime=0.75)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert plan.fixes == []
+    assert any(c[0] == "⚠ lights on another target" for c in group(plan, "A").checks)
+
+
+def test_check6_return_after_a_long_pause_is_not_carried(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    os.makedirs(lib)
+    synth.frame(os.path.join(lib, "Variables", "V1", "1Nov26", "Lights", "a.fit"), "light", datetime(2026, 11, 2, 3),
+                "V1", 100.0, 20.19)
+    x1 = _lights(src, "A", (100.0, 20.0), 8, T0, seed=10)
+    _lights(src, "A", (60.0, 10.0), 8, T0 + timedelta(hours=2), seed=30, sub="q")
+    x2 = _lights(src, "A", (100.0, 20.0), 8, T0 + timedelta(hours=2, minutes=30), seed=50, sub="back")
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert plan.fixes == []
+
+
+def test_check6_old_copies_check_reports_progress_and_cancels(world):
+    import threading
+    src, lib = world
+    autorun(src)
+    said = []
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx, step=said.append)
+    assert any(t.startswith("Looking for earlier copies under the old name") for t in said)
+    cancel = threading.Event()
+
+    def stop_on_it(t):
+        if t.startswith("Looking for earlier copies"):
+            cancel.set()
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx, step=stop_on_it, cancel=cancel)
+    assert "Scan called off." in plan.notes

@@ -517,8 +517,8 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
         plan.notes.append("Scan called off.")
         return plan
     _name_files(plan)
-    _old_copies_note(plan)
     try:
+        _old_copies_note(plan, step, cancel)
         for g in plan.groups:
             if g.kind in ("darks", "bias"):
                 g.old_set = old_set(g.folder, g, step, cancel)
@@ -688,6 +688,26 @@ def _name_fixes(plan: Plan, rows: dict, keep: set) -> None:
         for f in g.frames:
             if f.obj and f.ra is not None and f.dec is not None:
                 by_name_all.setdefault(norm_name(f.obj), []).append(f)
+    # what another night can vouch for ("A is here"): only runs that could be A's own place (at least ANCHOR_MIN
+    # lights, not on a library target of another name, not where another name was shot that night), so one
+    # night's carried run never vouches for another night's
+    own_all: dict = {}
+    for _n, ks in nights.items():
+        fr = [f for k in ks for f in rows[k].frames
+              if f.obj and f.ra is not None and f.dec is not None and f.when is not None]
+        sgs = _segments(fr)
+        cs = [_center(x) for x in sgs]
+        for i, x in enumerate(sgs):
+            a = norm_name(x[0].obj)
+            if len(x) < ANCHOR_MIN:
+                continue
+            if any(not _is_name(t, a, plan.targets) and t.ra is not None and t.dec is not None
+                   and sep_deg(cs[i][0], cs[i][1], t.ra, t.dec) <= FIX_MATCH_DEG for t in plan.targets):
+                continue
+            if any(norm_name(y[0].obj) != a and sep_deg(cs[i][0], cs[i][1], cs[j][0], cs[j][1]) <= FIX_MATCH_DEG
+                   for j, y in enumerate(sgs)):
+                continue
+            own_all.setdefault(a, []).extend(x)
     moves_out = []
     for night, keys in nights.items():
         frames = [f for k in keys for f in rows[k].frames
@@ -701,27 +721,33 @@ def _name_fixes(plan: Plan, rows: dict, keep: set) -> None:
             return any(not _is_name(t, a, plan.targets) and t.ra is not None and t.dec is not None
                        and sep_deg(cen[i][0], cen[i][1], t.ra, t.dec) <= FIX_MATCH_DEG for t in plan.targets)
 
-        carried: dict = {}                            # segment index → (how far from the anchor, kind)
-        anchor: dict = {}                             # name → segment index
+        carried: dict = {}                            # segment index → (how far from the name's places, kind)
+        places: dict = {}                             # name → [(ra, dec)] its places so far tonight (anchors)
+        seen: dict = {}                               # name → [(ra, dec)] every earlier run of it tonight (not carried)
         last_seen: dict = {}                          # name → index of its latest segment
         for i, sg in enumerate(segs):
             a = norm_name(sg[0].obj)
             prev = last_seen.get(a)
             last_seen[a] = i
-            anc = anchor.get(a)
-            if prev is not None and anc is not None and \
+            known = places.get(a)
+            if not known:                             # no run of its own tonight yet: the library's folder of it
+                lib0 = _lib_for(sg[0].obj, plan.targets)
+                known = [(lib0.ra, lib0.dec)] if lib0 else []
+            if prev is not None and known and \
                     (sg[0].when - segs[prev][-1].when).total_seconds() <= CARRY_GAP_MIN * 60:
-                off = sep_deg(cen[i][0], cen[i][1], cen[anc][0], cen[anc][1])
-                if off > SPLIT_DEG:
+                off = min(sep_deg(cen[i][0], cen[i][1], r, d) for r, d in known)
+                been = any(sep_deg(cen[i][0], cen[i][1], r, d) <= SPLIT_DEG for r, d in seen.get(a, []))
+                if off > SPLIT_DEG and not been:      # far from EVERY place the name had tonight
                     lib = _lib_for(sg[0].obj, plan.targets)
                     here = (lib and sep_deg(cen[i][0], cen[i][1], lib.ra, lib.dec) <= SPLIT_DEG) or any(
                         f.night != night and sep_deg(cen[i][0], cen[i][1], f.ra, f.dec) <= SPLIT_DEG
-                        for f in by_name_all.get(a, []))
+                        for f in own_all.get(a, []))
                     if not here:
                         carried[i] = (off, "carry")
                         continue
+            seen.setdefault(a, []).append(cen[i])
             if len(sg) >= ANCHOR_MIN and not on_other_target(i):
-                anchor[a] = i
+                places.setdefault(a, []).append(cen[i])
         # the night's first segment: a name carried over from the last session (library only)
         if segs:                                      # (segment 0 has no run before it to be carried from)
             a = norm_name(segs[0][0].obj)
@@ -732,6 +758,7 @@ def _name_fixes(plan: Plan, rows: dict, keep: set) -> None:
                 if not others_here and _known_target_at(plan, cen[0][0], cen[0][1], a, [], [], set(), label_of):
                     carried[0] = (sep_deg(cen[0][0], cen[0][1], lib.ra, lib.dec), "first")
         prev_hit: dict = {}
+        stay: dict = {}                               # name → [name as shot, lights, farthest] left with a ⚠
         for i in sorted(carried):
             off, kind = carried[i]
             sg = segs[i]
@@ -739,18 +766,24 @@ def _name_fixes(plan: Plan, rows: dict, keep: set) -> None:
             hit = _known_target_at(plan, cen[i][0], cen[i][1], a, segs, cen, set(carried), label_of)
             p = prev_hit.get(a)                       # a carried run that moved on a little: same target as its part
             if hit is None and p and p[0] == i - 1 and sep_deg(cen[i][0], cen[i][1], p[2], p[3]) <= SPLIT_DEG:
-                hit = p[1]
+                hit = (sep_deg(cen[i][0], cen[i][1], p[2], p[3]),) + tuple(p[1][1:])
             if hit is None:
-                g = rows.get((night, row_key(sg[0].obj)))
-                if g is not None:
-                    g.checks.append(("⚠ lights at another place",
-                                     f"⚠ {nof(len(sg), 'light')} named {sg[0].obj} {'was' if len(sg) == 1 else 'were'} "
-                                     f"shot {off:.1f}° from the {sg[0].obj} lights just before, with no known target "
-                                     "there: the ASIAIR may have kept the last target's name (or it is a second "
-                                     f"field of {sg[0].obj}). They stay under {sg[0].obj}: check them."))
+                stay.setdefault(a, [sg[0].obj, 0, off])
+                stay[a][1] += len(sg)
+                stay[a][2] = max(stay[a][2], off)
                 continue
             prev_hit[a] = (i, hit, cen[i][0], cen[i][1])
             moves_out.append((sg, sg[0].obj, hit[1], hit[2], cen[i][0], cen[i][1], off, hit[0], kind))
+        for a, (name, n, far) in stay.items():
+            g = rows.get((night, row_key(name)))
+            if g is not None:
+                one = n == 1
+                g.checks.append(("⚠ lights at another place",
+                                 f"⚠ {nof(n, 'light')} named {name} {'was' if one else 'were'} shot more than "
+                                 f"{SPLIT_DEG:g}° (up to {far:.1f}°) from {name}'s place tonight, right after {name}, "
+                                 "with no known target there: the ASIAIR may have kept the last target's name (or it "
+                                 f"is a second field or a mosaic of {name}). {'It stays' if one else 'They stay'} "
+                                 f"under {name}: check {'it' if one else 'them'}."))
         # lights that stay under their name although they sit on another known target, while their name is shot
         # (or kept in the library) more than SPLIT_DEG away: nothing showed which is right, so a ⚠ to check them
         warned: set = set()
@@ -763,17 +796,24 @@ def _name_fixes(plan: Plan, rows: dict, keep: set) -> None:
                 continue
             lib = _lib_for(sg[0].obj, plan.targets)
             far = [sep_deg(cen[i][0], cen[i][1], cen[j][0], cen[j][1]) for j, x in enumerate(segs)
-                   if j != i and j not in carried and norm_name(x[0].obj) == a]
-            if lib:
-                far.append(sep_deg(cen[i][0], cen[i][1], lib.ra, lib.dec))
-            if far and min(far) > SPLIT_DEG:
+                   if j != i and j not in carried and norm_name(x[0].obj) == a and len(x) >= ANCHOR_MIN]
+            lib_d = sep_deg(cen[i][0], cen[i][1], lib.ra, lib.dec) if lib else None
+            # tonight's own runs of the name decide; the library only when there are none (it may be polluted)
+            if far:
+                elsewhere = min(far) > SPLIT_DEG
+            else:
+                elsewhere = lib_d is not None and lib_d > SPLIT_DEG
+            if elsewhere:
+                far = far or [lib_d]
                 g = rows.get((night, row_key(sg[0].obj)))
                 if g is not None:
                     warned.add(a)
+                    one = len(sg) == 1
                     g.checks.append(("⚠ lights on another target",
-                                     f"⚠ {nof(len(sg), 'light')} named {sg[0].obj} {'was' if len(sg) == 1 else 'were'} "
+                                     f"⚠ {nof(len(sg), 'light')} named {sg[0].obj} {'was' if one else 'were'} "
                                      f"shot at {hit[1]}'s place, {min(far):.1f}° from where {sg[0].obj} is otherwise; "
-                                     f"nothing showed which name is right, so they stay under {sg[0].obj}: check them."))
+                                     f"nothing showed which name is right, so {'it stays' if one else 'they stay'} "
+                                     f"under {sg[0].obj}: check {'it' if one else 'them'}."))
     _apply_fixes(plan, rows, keep, moves_out)
 
 
@@ -857,15 +897,22 @@ def _same_frame(a: str, b: str, sample: int = 1 << 20) -> bool:
         return False
 
 
-def _old_copies_note(plan: Plan) -> None:
+def _old_copies_note(plan: Plan, step=None, cancel=None) -> None:
     """A light now filed by its pointing may already be in the library under its old name (ingested before M2, or
     with the fix unticked): that copy stays where it is, so a ⚠ says so (it would join that target's reduction)."""
     by_label = {(g.night, row_key(g.label)): g for g in plan.groups if g.kind == "target"}
     found: dict = {}
+    todo = sum(1 for g in plan.groups for f in g.frames if f.fixed_from)
+    k = 0
     for g in plan.groups:
         for f in g.frames:
             if not f.fixed_from:
                 continue
+            if cancel is not None and cancel.is_set():
+                raise Cancelled()
+            k += 1
+            if step and (k % 10 == 0 or k == todo):
+                step(f"Looking for earlier copies under the old name: {k} of {todo}")
             old = by_label.get((g.night, row_key(f.fixed_from)))
             folder = old.folder if old else ""
             if not folder:
