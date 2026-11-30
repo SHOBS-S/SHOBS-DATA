@@ -53,7 +53,7 @@ only to tell you off afterwards.
 | ✖ *N files did not verify; M did.* | The failed ones are listed under the table with the reason; their originals stay. |
 | ✖ *name: pixel data cut short (… of … bytes)* | The original itself is cut short (or the copy was): look at the original. |
 | ✖ *name: a different file with this name is already there (left as it is)* | Nothing was overwritten. Look at both files. |
-| *…: replaced 51 frames from 6 Oct 2026, with SHOBS-P masters. The old set is in the Recycle Bin (unless Windows asked to delete it for good and you said Yes).* | Chapter 5. Or *… (now in …\_Replaced <date-time>).* where there is no Recycle Bin, or *…: replaced the old set (already gone).* when it had been removed by hand. |
+| *…: replaced 51 frames from 6 Oct 2026, with SHOBS-P masters. The old set is in the Recycle Bin (unless Windows asked to delete it for good and you said Yes).* | Chapter 5. Or *… (now in …\_Replaced <date-time>).* where there is no Recycle Bin, or *…: replaced the old set (already gone).* when it had been removed by hand, or *… Part of the old set is in …\_Replaced <date-time>; the rest is in the Recycle Bin (…).* when the Recycle Bin took only part of it. |
 | ✖ *N files verified (…), but a set was not moved in: see below.* | A dark or bias set's replacement stopped; the note below says where each part is. |
 | ✖ *Copying stopped: N files verified (…). See below.* | Something unexpected stopped the run; the note below and `data.log` say what. The files verified so far are in the library. |
 | ✖ *… old item(s) could not be moved, so the new set waits in …* | The old set could not be moved aside; the new set is in the `_staging_SHOBS-DATA` folder inside it. |

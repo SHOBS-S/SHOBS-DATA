@@ -92,7 +92,7 @@ class Probe:
     so typing a path key by key never buries the one that matters."""
 
     KEEP_S = 4.0
-    FORGET_S = 600.0
+    KEEP_ANSWERS = 500
 
     def __init__(self, sync: bool = False):
         self.sync = sync                      # tests: answer at once on the asking thread
@@ -173,9 +173,11 @@ class Probe:
             with self.lock:
                 for k in [k for k, (t, _f) in self.asked.items() if now - t > self.KEEP_S]:
                     del self.asked[k]             # not looked at again until asked again (its answer is kept)
-                for k in [k for k, t in self.stamp.items() if now - t > self.FORGET_S]:
-                    self.answers.pop(k, None)     # a long-unused answer is forgotten
-                    self.stamp.pop(k, None)
+                if len(self.stamp) > self.KEEP_ANSWERS:   # keep the newest answers (by count, never by age)
+                    for k in sorted(self.stamp, key=self.stamp.get)[:len(self.stamp) - self.KEEP_ANSWERS]:
+                        if k not in self.asked:
+                            self.answers.pop(k, None)
+                            self.stamp.pop(k, None)
                 todo = sorted(self.asked.items(), key=lambda kv: -kv[1][0])
             for key, (_t, fn) in todo:
                 if self.wake.is_set():            # a new question came in: start again, newest first
@@ -430,7 +432,7 @@ class SettingsPage:
 
     def refresh(self):
         import time
-        self._opened = time.time() - 30.0          # answers from the last half minute are fresh enough
+        self._opened = time.time()                 # only answers from after the page opened
         if self.first_run:
             self.intro.set("Welcome. Pick the folder SHOBS-DATA copies every night's frames into: your library. It can "
                            "be any drive or folder; SHOBS-DATA never assumes one.")
@@ -893,8 +895,9 @@ class IngestPage:
                 lines.append(f"{a}: replaced {b}. The old set is in the Recycle Bin (unless Windows asked to delete it "
                              "for good and you said Yes).")
             elif ingest.RECYCLE_BIN in where:
-                lines.append(f"{a}: replaced {b} (now in {where}; what went to the Recycle Bin is there unless Windows "
-                             "asked to delete it for good and you said Yes).")
+                aside = where.split(" and ", 1)[1]
+                lines.append(f"{a}: replaced {b}. Part of the old set is in {aside}; the rest is in the Recycle Bin "
+                             "(unless Windows asked to delete it for good and you said Yes).")
             else:
                 lines.append(f"{a}: replaced {b}" + (f" (now in {where})." if where else "."))
         for a, b in res.replace_problems:

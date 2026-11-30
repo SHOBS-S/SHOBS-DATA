@@ -1106,13 +1106,24 @@ def _write_logs(plan: Plan, res: Result) -> None:
     entry = {"when": stamp, "source": plan.source, "library": plan.library, "files": plan.unique_files,
              "copies": plan.files, "copied": res.copied, "already": res.already, "verified": res.files_ok,
              "failed": res.files_failed, "cancelled": res.cancelled,
-             "replaced": [f"{a}: {b}" + (f" (to {c}{' unless Windows asked to delete it for good and you said Yes' if RECYCLE_BIN in c else ''})" if c else "") for a, b, c in res.replaced]
+             "replaced": [f"{a}: {b}" + _where_words(c) for a, b, c in res.replaced]
              + [f"✖ {a}: {b}" for a, b in res.replace_problems], "seconds": round(res.seconds, 1),
              "groups": [{"label": g.label, "night": night_name(g.night, plan.style) if g.night else "",
                          "work": g.work, "folder": g.folder, "files": g.files, "verified": g.verified,
                          "failed": g.failed, "state": g.state} for g in plan.groups],
              "deleted_originals": 0}
     append_ingest_log(entry)
+
+
+def _where_words(where: str) -> str:
+    caveat = " unless Windows asked to delete it for good and you said Yes"
+    if not where:
+        return ""
+    if where == RECYCLE_BIN:
+        return f" (to the Recycle Bin{caveat})"
+    if where.startswith(RECYCLE_BIN + " and "):
+        return f" (part to {where.split(' and ', 1)[1]}; the rest to the Recycle Bin{caveat})"
+    return f" (to {where})"
 
 
 def append_ingest_log(entry: dict) -> None:
