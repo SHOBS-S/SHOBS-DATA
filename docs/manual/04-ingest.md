@@ -2,9 +2,10 @@
 
 ## 1. Pick the source
 
-On the **Ingest** page, click **Browse…** beside **Source** and pick the ASIAIR SSD (for example `E:\`), a camera's
-capture folder, or any folder of frames. SHOBS-DATA reads it straight away. To read it again (after plugging the SSD
-back in, say), click **Scan**.
+On the **Ingest** page, click **Browse…** beside **Source** and pick where the night's frames are: the ASIAIR's SSD
+(for example `E:\`), the camera's own storage when the ASIAIR saves to it (a camera such as the ASI2600MC Duo Air shows
+up as a drive, for example `D:\`), a camera's capture folder, or any folder of frames. SHOBS-DATA reads it straight
+away. To read it again (after plugging the drive back in, say), click **Scan**.
 
 While it reads, the busy bar at the lower left says *Reading headers: 120 of 506…*, then *Reading the library: target
 12 of 41…*, for a target new to the library *Guessing the kind of work for BL Cam…*, and when darks or bias of the
@@ -15,6 +16,11 @@ SHOBS-DATA reads every FITS file (`.fit`, `.fits`, `.fts`) in the source and eve
 
 - **Preview** and **Live** folders (the ASIAIR's preview frames and live stacks), and folders of things made from
   frames (**SHOBS-P masters**, **Debayered**);
+- the ASIAIR's own working folders: **GuidingDarkLibrary** (the guide camera's dark library, which the ASIAIR needs
+  for guiding), **Stacked**, **batch_stack_tmp**, **log** and **Video**. They are never copied and never offered for
+  deleting, and a note says so (*The ASIAIR's own folders are left alone (not copied, never deleted): the guide
+  camera's dark library (GuidingDarkLibrary).*). The **Plan** folder is read: the ASIAIR's plan mode keeps its lights
+  there;
 - files that are not FITS (thumbnails and so on);
 - a FITS file it cannot read, or one with no frame type in its header (IMAGETYP): each kind is counted in a ⚠ note
   and not copied;
@@ -24,7 +30,7 @@ SHOBS-DATA reads every FITS file (`.fit`, `.fits`, `.fts`) in the source and eve
 - your library's own folders, if the library happens to be inside the source (a note says so).
 
 The line under **Source** then says what it found, for example *E:\  (ASISSD): 506 FITS files to copy, 21.4 GB*. When
-a flat suits two targets it is copied to both, and the line adds how many copies that makes.
+a flat set goes with two targets it is copied to both, and the line adds how many copies that makes.
 
 > **Note:** A source inside the library's own folders (Exoplanet, Variables, Discovery, Darks, Bias, Unsorted), or the
 > library itself, cannot be scanned: **Scan** is greyed and says why. A capture folder elsewhere on the library's drive
@@ -36,7 +42,8 @@ Each row is one thing to put away:
 
 | Row | What it is |
 |---|---|
-| A **target** (e.g. *HD 219134 b → HD219134*) | One target's lights from one night, with the flats that go with them. An arrow means the target was found in your library under that folder's name. |
+| A **target** (e.g. *HD 219134 b → HD219134*) | One target's lights from one night. An arrow means the target was found in your library under that folder's name. |
+| **↳ Flats (focus 6,311, 33.3 ms)**, right under its target | One flat set that goes with that target: its focus position and exposure. Each set has its own row, so a night with an in-focus and a defocused set shows which went where. |
 | **Darks (120 s, gain 100, -10 °C)** | One dark set per exposure. |
 | **Bias (gain 100, -10 °C)** | The bias set. |
 | **Flats with no lights that night** | Flats from a night with no lights in this source: they go to `Unsorted\<night>\Flats`. |
@@ -44,16 +51,41 @@ Each row is one thing to put away:
 
 The columns:
 
-- **Night**: the night (chapter 3).
+- **Copy**: a tick-box, ticked to start with. See *Choosing the rows to copy* below.
+- **Night**: the night (chapter 3). For a flat set, darks or bias, the night they were shot (the newest night, when
+  a set spans several). A set with no date in its headers (DATE-OBS) shows its files' date instead, marked
+  *(file date)*.
 - **Target**: the OBJECT name in the frames, and the library folder it goes into.
 - **Work**: Exoplanet, Variables or Discovery. *All work* for darks and bias.
 - **Lights, Flats, Darks, Bias**: how many of each.
-- **Checks**: what SHOBS-DATA found for the row, in a few words (*3 names fixed*, *✔ 0.75 s darks*, *no flats*);
+- **Checks**: what SHOBS-DATA found for the row, in a few words (*3 names fixed*, *✔ 0.75 s darks*, *no flats*; for a
+  flat set, *✔ focus matches* when it is within 20 steps of its lights' focus, else how many steps off it is, and
+  *shared* when the set also goes to another target);
   the full sentence for anything that is not a plain ✔ is in the notes under the table (see *The checks* below).
-- **Goes to**: the folder, inside your library (its path is in the sidebar).
+- **Goes to**: the folder, inside your library (its path is in the sidebar). Each target's night folder also gets an
+  empty **Output** folder beside Lights and Flats, ready for SHOBS-P's results.
 - **State**: *Ready*, or *Replaces the old set* for darks and bias (chapter 5); while copying, how far it has got.
 
 Hover over a column heading for what it means.
+
+### Choosing the rows to copy
+
+Every row starts ticked. Untick a row to leave its frames on the source, untouched: they are not copied, they are not
+offered for deleting, and they show again the next time you scan. Click a row's box to tick or untick it. For
+several rows, select them (click, then **Ctrl**-click or **Shift**-click) and press **Space**. Space unticks them all
+when the first one was ticked, and ticks them all when it was not.
+
+- Unticking a **target** unticks its flat sets too; ticking it ticks them again. A flat set can also be unticked on
+  its own (a set you don't want, or one you will shoot again).
+- A flat set that goes with two targets stays on the source if it is unticked under either one. It is still copied
+  to the target where it is ticked, but its originals are not offered for deleting, so the next scan finds it again
+  for the other target.
+- An unticked **darks** or **bias** row is left out of the dark checks, as if it were not in the source: the checks
+  then say what your library already has.
+- **Copy and verify (N files)** counts the ticked files only. With every row unticked it is greyed (*Every row is
+  unticked: tick the rows to copy.*). A note under the table says how many files the unticked rows leave on the source.
+
+Your ticks are kept when **Name fixes…** reads the source again.
 
 ### How a target finds its folder
 
@@ -84,8 +116,13 @@ you move a target that was found in your library to another Work, it gets a new 
 Flats go with the targets of that night whose lights were taken at the **same camera angle** (ROTATOR in the header,
 within 2°; a meridian flip keeps the angle, so 30° and 211° match) **and the same focus** (FOCUSPOS within the window
 on the Settings page, 250 steps unless you change it; chapter 7 says when it matters and how to choose it), so a flat
-set shot at a very different focus does not go with lights it may no longer suit. Flats that suit two targets that night are copied to
-both. When no target that night was shot at the flats' angle, the flats still go with every target that night, each
+set shot at a very different focus does not go with lights it may no longer suit.
+
+When **more than one** flat set suits a target, it gets the set **nearest its lights' focus**. On 30Nov26, for
+example, GSC 03308-00462 was shot in focus (6,186) and HD 219134 defocused (6,311), and two dawn sets were shot, one
+at each focus: both are within 250 steps of both targets, so each target gets its own set, not all 100 flats. A set
+is copied to two targets only when it is the nearest set for each (usually the only set that night). A set that no
+target finds nearest still goes with the target it is nearest to, so no flat is left behind. When no target that night was shot at the flats' angle, the flats still go with every target that night, each
 with a ⚠ note (*Its flats are at another camera angle than its lights*): look at whether they suit.
 
 Flats shot when there were no lights that night (at dawn after a session, or in daylight before the next one) go with
@@ -154,11 +191,12 @@ If an earlier ingest (0.1.0, or with a fix unticked) already put such lights und
 where and names the files (the same exposures: same DATE-OBS and pixel data, even if their headers were repaired
 since): that copy is left as it is, for you to remove by hand.
 
-If the source is gone when you press **OK** (the SSD unplugged), nothing changes and the status line says so
+If the source is gone when you press **OK** (the drive unplugged), nothing changes and the status line says so
 (*✖ The source could not be read again, so the name fixes are as they were: …*).
 
-**Flats by focus.** When one night's flats were shot at two focus settings, a note says so (*Flats of 29Nov26: 20
-flats at focus 3,000 and 30 flats at focus 3,600; each set went with the lights within 250 steps of its focus.*).
+**Flats by focus.** When one night's flats were shot at two focus settings and went to lights at each, a note says
+so (*Flats of 29Nov26: 20 flats at focus 3,000 and 30 flats at focus 3,600; each set went with the lights within 250
+steps of its focus.*). Each set's own row says which target it went to.
 Flats from a night with no lights are matched one flat at a time, as same-night flats are, so an in-focus set and a
 defocused set shot the next afternoon each find their own lights. A set the night next to it cannot use (another focus) stays in
 Unsorted, and the target's row says why (*flats at another focus*). A target with no flats at all says *no flats*.
@@ -186,7 +224,7 @@ Two different frames that would get the same name in one folder (two capture run
 kept: the second becomes *name (2).fit*, and a note under the table says so (*…: both are kept, the second as
 "name (2).fit"*).
 
-If a dark or bias set would replace an old one, SHOBS-DATA asks first (chapter 5). Then it copies, one file at a time.
+If a dark or bias set would replace a bigger old one, SHOBS-DATA asks first (chapter 5). Then it copies, one file at a time.
 The busy bar says *Copying and verifying: file 453 of 506 (TOI-2046 b, 29Nov26)…*, the table's **State** column shows
 each row's progress, and **Cancel** stops after the current file. While it runs, Browse, Scan and the other pages are
 greyed. Closing the window while it copies asks first (**Keep going** or **Stop and close**); stopping waits for the

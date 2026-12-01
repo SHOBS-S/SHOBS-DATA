@@ -1,14 +1,19 @@
 # Screenshots to take (Windows, first shots session; 0.2.0 adds 9, 10 and 11, 3 shows the Checks column, and 1-2 show the Flats box)
 
+0.2.0 batch (1 Dec 2026): the Ingest table changed (Copy tick-boxes on the far left, a ↳ Flats row per flat set, dark/bias
+nights), so 3, 5, 9 and the replace question (6, now 'Replace with a smaller set?') are shot fresh; 12 is new.
+
 1. 03-welcome.png: the Welcome page on a fresh start (library empty, Use this library greyed)
 2. 03-welcome-filled.png: the Welcome page with W:\ chosen and the "Found Exoplanet, Variables and Discovery" line
 3. 04-ingest-ready.png: the Ingest page after scanning the SSD
 4. 04-work-dropdown.png: a target's Work drop-down open
 5. 04-copying.png: copying, busy bar at the lower left with "file i of n"
-6. 05-replace-question.png: the Replace the old sets? question
+6. 05-replace-question.png: the Replace with a smaller set? question (a new set smaller than the library's)
 7. 06-delete-question.png: the Delete the originals question
 8. 07-log.png: the Ingest log page with an ingest selected
 9. 04-checks.png: the Ingest page with the notes under the table showing a name fix and a dark check (a real night
    with an Autorun mix-up, or the self-test's)
 10. 04-name-fixes.png: the Name fixes window
 11. 07-settings.png: the Settings page with the Flats box (flat focus window, 250 steps)
+12. 04-ticks.png: the Ingest page of a real night with two flat sets (each under its target) and one row unticked
+    (☐, State 'Left on the source'), the notes naming the night

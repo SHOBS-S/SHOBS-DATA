@@ -24,9 +24,9 @@ Before copying, change its **Work** (chapter 4). After copying, move the folder 
 the library fresh at the next scan. If two different targets share a folder because their pointings are within 0.3°,
 please report it: that is the match radius.
 
-## The SSD is not found
+## The SSD or camera storage is not found
 
-**Scan** greys with *That source folder is not there (is the SSD plugged in?)*. Plug it in, wait for Windows to show
+**Scan** greys with *That source folder is not there (is the drive or camera plugged in?)*. Plug it in, wait for Windows to show
 the drive, and click **Scan**.
 
 ## Starting afresh

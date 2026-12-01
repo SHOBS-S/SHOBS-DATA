@@ -1345,8 +1345,7 @@ def delete_words(n: int, kept: list) -> str:
         g = len(guard)
         words.append(f"{ingest.nof(g, 'original')} kept on the source: {'its' if g == 1 else 'their'} library "
                      f"cop{'y was' if g == 1 else 'ies were'} moved or changed after the copy was proven, so "
-                     f"SHOBS-DATA would not delete {'it' if g == 1 else 'them'}. "
-                     f"{'It is' if g == 1 else 'They are'} safe to copy again with a new scan.")
+                     f"SHOBS-DATA would not delete {'it' if g == 1 else 'them'}.")
     if other:
         k = len(other)
         words.append(f"⚠ {ingest.nof(k, 'original')} could not be deleted ({other[0][1]}); "

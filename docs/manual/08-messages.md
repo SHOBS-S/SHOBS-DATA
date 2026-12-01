@@ -22,8 +22,8 @@ only to tell you off afterwards.
 |---|---|
 | Ingest, Ingest log (sidebar) | *Choose your library first (Settings).* |
 | The other pages (sidebar), while a job runs | *Wait for the running job to finish.* |
-| Scan | *Choose your library first (Settings).* · *Pick the source first (Browse…).* · *That source folder is not there (is the SSD plugged in?).* · *That folder is inside the library (Variables). Pick the SSD or capture folder.* · *That is the library itself. Pick the SSD or capture folder.* |
-| Copy and verify | *Pick the source first…* · *There is nothing to copy from this source.* · *The scan was called off: press Scan to read the source again.* · *Not enough room in the library: it needs … and … is free.* · *The library … cannot be reached.* · *Looking at the library…* · *Done. Scan again to copy more.* |
+| Scan | *Choose your library first (Settings).* · *Pick the source first (Browse…).* · *That source folder is not there (is the drive or camera plugged in?).* · *That folder is inside the library (Variables). Pick the SSD or capture folder.* · *That is the library itself. Pick the SSD or capture folder.* |
+| Copy and verify | *Pick the source first…* · *There is nothing to copy from this source.* · *Every row is unticked: tick the rows to copy.* · *The scan was called off: press Scan to read the source again.* · *Not enough room in the library: it needs … and … is free.* · *The library … cannot be reached.* · *Looking at the library…* · *Done. Scan again to copy more.* |
 | Open the library | *Choose your library first (Settings).* · *Looking for the library…* · *The library folder is not there (Settings).* |
 | Cancel | *Nothing is running.* |
 | Name fixes… | *No name fixes in this scan: every light points where its OBJECT name says.* · *Done. Scan again to see the next source's name fixes.* · *Wait for the running job to finish.* |
@@ -39,6 +39,8 @@ only to tell you off afterwards.
 |---|---|
 | *Ready: 5 rows found. Check the table, then press Copy and verify.* | The scan worked. Check the **Goes to** folders and each new target's **Work**. With M2 it may add *⚠ 2 to look at (notes below).* and *Name fixes: 12 frames.* |
 | *Preview and live-stack folders are not copied: Preview.* | Information only. |
+| *The ASIAIR's own folders are left alone (not copied, never deleted): the guide camera's dark library (GuidingDarkLibrary).* | Information only: the ASIAIR needs its guide-camera darks, so SHOBS-DATA never touches them. |
+| *N files in unticked rows stay on the source, untouched; scan again to copy them later.* | You unticked rows (chapter 4, *Choosing the rows to copy*). |
 | *No FITS frames to copy in E:\  (ASISSD).* | The source holds no frames to bring in (only Preview or Live ones, or nothing). |
 | *… is new to the library: Variables (a VSX star). Click its Work to change it.* | A new target and its Work guess (chapter 4). |
 | *VSX did not answer, so this is only a guess* | No internet or VSX was busy: the target went to Discovery. Change its Work if that is wrong. |
@@ -58,7 +60,7 @@ only to tell you off afterwards.
 | ⚠ *N lights named … were shot at …'s place, …° from where … is otherwise; nothing showed which name is right, …* | Look at those lights: if they are the other target, move them by hand. |
 | *… (OBJECT left as shot: a CHECKSUM card, or a name a header card cannot hold whole; SHOBS-P will show the old name for it).* | Filed by pointing, but copied byte for byte. Type the right Star ID in SHOBS-P when you reduce it (chapter 4). |
 | ⚠ *N lights now filed by their pointing are already in … under … (from an earlier ingest, the same exposures: …). …* | An earlier ingest (0.1.0, or with the fix unticked) put them under the wrong name. That copy is left as it is: remove it by hand so that target's reduction does not use the wrong frames. |
-| ✖ *The source could not be read again, so the name fixes are as they were: …* | You changed **Name fixes…** but the source is not there now (SSD unplugged?). Plug it back in and untick again. |
+| ✖ *The source could not be read again, so the name fixes are as they were: …* | You changed **Name fixes…** but the source is not there now (the drive unplugged?). Plug it back in and untick again. |
 | ⚠ *N files are cut short on the source itself, so no copy can be whole: …* | The capture did not finish writing them. They stay on the source and are listed on the Ingest log page (*Left on the source*). |
 | ⚠ *Done: N files copied and verified (…); M files cut short on the source could not be copied (see below).* | Everything else is in the library and proven; the cut-short ones never could be. |
 | ⚠ *Nothing to calibrate the 180 s lights right: …* | No darks at that gain and offset, or none to scale and no bias. Shoot or ingest a matching set before reducing the night. |
@@ -80,8 +82,10 @@ only to tell you off afterwards.
 | ✖ *… old item(s) could not be moved, so the new set waits in …* | The old set could not be moved aside; the new set is in the `_staging_SHOBS-DATA` folder inside it. |
 | ✖ *… changed since the scan; nothing replaced* | A file in the Darks or Bias folder changed after the scan: scan again. |
 | *Called off: N files copied and verified before the stop; nothing half-copied was left.* | **Cancel** stopped it; the frames already done are in the library. |
-| ✔ *Deleted the N originals from the source.* · *Stopped: N originals deleted, K kept.* | Chapter 6. |
-| ✖ *N originals not deleted (its copy in the library is not where it was proven); M deleted.* | A copy was moved or changed after copying; the original is kept. |
+| ✔ *Deleted N originals from the source.* · *Stopped: N originals deleted, K kept.* | Chapter 6. |
+| *Deleted M originals from the source. N originals kept on the source: their library copies were moved or changed after the copy was proven, so SHOBS-DATA would not delete them.* | A copy was moved or changed after copying (by hand, say): SHOBS-DATA keeps the original. Nothing is lost. |
+| ⚠ *N originals could not be deleted (…); they are still on the source.* | Windows would not delete them (in use, or read-only): they are still there. Delete them by hand if you want the room. |
+| **Replace with a smaller set?** | A new dark or bias set has fewer frames than the library's (chapter 5). A set at least as big replaces the old one without asking. |
 | ✖ *Something went wrong: … Details are in …data.log.* | A fault in SHOBS-DATA: please send `data.log` (chapter 9). |
 
 ---

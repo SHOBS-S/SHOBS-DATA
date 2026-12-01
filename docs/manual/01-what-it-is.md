@@ -1,6 +1,6 @@
 # 1. What SHOBS-DATA is
 
-SHOBS-DATA takes the frames from a night of observing (the ASIAIR SSD, a camera's capture folder, or a folder someone
+SHOBS-DATA takes the frames from a night of observing (the ASIAIR's SSD, the camera's own storage, a camera's capture folder, or a folder someone
 sent you) and puts them away in **your library**, sorted the way SHOBS-P expects to find them. Every copy is
 **proven** against its original before it counts, and the originals are never changed. Once copies have verified,
 SHOBS-DATA offers to delete those originals (only those), and only if you say so.
