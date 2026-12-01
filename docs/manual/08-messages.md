@@ -22,7 +22,7 @@ only to tell you off afterwards.
 |---|---|
 | Ingest, Ingest log (sidebar) | *Choose your library first (Settings).* |
 | The other pages (sidebar), while a job runs | *Wait for the running job to finish.* |
-| Scan | *Choose your library first (Settings).* · *Pick the source first (Browse…).* · *That source folder is not there (is the drive or camera plugged in?).* · *That folder is inside the library (Variables). Pick the SSD or capture folder.* · *That is the library itself. Pick the SSD or capture folder.* |
+| Scan | *Choose your library first (Settings).* · *Pick the source first (Browse…).* · *That source folder is not there (is the drive or camera plugged in?).* · *That folder is inside the library (Variables). Pick the SSD or capture folder.* · *That is the library itself. Pick the SSD or capture folder.* · *That is the ASIAIR's own … folder, which it needs: SHOBS-DATA never copies or deletes it. …* |
 | Copy and verify | *Pick the source first…* · *There is nothing to copy from this source.* · *Every row is unticked: tick the rows to copy.* · *The scan was called off: press Scan to read the source again.* · *Not enough room in the library: it needs … and … is free.* · *The library … cannot be reached.* · *Looking at the library…* · *Done. Scan again to copy more.* |
 | Open the library | *Choose your library first (Settings).* · *Looking for the library…* · *The library folder is not there (Settings).* |
 | Cancel | *Nothing is running.* |

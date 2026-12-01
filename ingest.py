@@ -41,10 +41,12 @@ FITS_EXT = (".fit", ".fits", ".fts")
 SKIP_DIRS = {"preview", "live", "thumbnail", "thumbnails", "shobs-p masters", "debayered", "$recycle.bin",
              "system volume information", "_staging_shobs-data",
              # the ASIAIR's own working folders, never the user's frames: the guide camera's dark library (the ASIAIR
-             # needs it for guiding, so it must never be copied or offered for deleting), its stacks and logs
-             "guidingdarklibrary", "stacked", "batch_stack_tmp", "log", "video"}
+             # needs it for guiding, so it must never be copied or offered for deleting) and its stacks
+             "guidingdarklibrary", "stacked", "batch_stack_tmp"}
+ROOT_SKIP = {"log", "video"}                          # the ASIAIR's logs and videos: skipped at the source's top only
 ASIAIR_OWN = {"guidingdarklibrary": "the guide camera's dark library (GuidingDarkLibrary)", "stacked": "Stacked",
-              "batch_stack_tmp": "batch_stack_tmp"}
+              "batch_stack_tmp": "batch_stack_tmp", "log": "log", "video": "Video"}
+NEVER_SOURCE = {"guidingdarklibrary", "stacked", "batch_stack_tmp"}   # a source inside one of these is refused
 DERIVED_DIRS = ("SHOBS-P masters", "Debayered")      # made from a dark/bias set: replaced with it
 WORK_DIRS = lookup.WORKS
 MATCH_DEG = 0.3                                       # same target: pointing within this (frames are ~0.5° wide)
@@ -303,7 +305,9 @@ def match_target(name: str, ra, dec, targets: list[Target]) -> Target | None:
             if norm_name(t.name) == key:
                 return t
         for t in targets:                             # its lights' own name when no folder has it ('Vega field'
-            if _is_name(t, key, targets):             # whose lights say 'Alpha Lyr'), so a drifted part follows it
+            if _is_name(t, key, targets) and (       # whose lights say 'Alpha Lyr'), so a drifted part follows it;
+                    ra is None or dec is None or t.ra is None or t.dec is None   # only where the lights point
+                    or sep_deg(ra, dec, t.ra, t.dec) <= SPLIT_DEG):          # there (a hand-filed stray is no alias)
                 return t
     if ra is not None and dec is not None:
         near = [(sep_deg(ra, dec, t.ra, t.dec), t) for t in targets if t.ra is not None and t.dec is not None]
@@ -342,6 +346,10 @@ class Group:
                                  # (a target row: its lights only; each flat set has its own box, flats_off)
     flats_off: set = field(default_factory=set)          # target rows: FlatSet keys unticked
     night_from_file: bool = False                        # darks/bias with no DATE-OBS: the night is the files' date
+    shown: tuple | None = None                            # (frames, flats) before apply_ticks trimmed them (the table)
+
+    def view(self) -> tuple[list, list]:
+        return self.shown if self.shown is not None else (self.frames, self.flats)
 
     def all_checks(self) -> list:
         return self.checks + self.dark_checks
@@ -420,18 +428,18 @@ class Plan:
             fr, fl = self.chosen(g)
             keep[id(g)] = (fr, fl)
         sent = {f.path for fr, fl in keep.values() for f in fr + fl}
-        self.held = set()
         for g in self.groups:
             fr, fl = keep[id(g)]
             ids = {id(f) for f in fr + fl}
             dropped = [f.path for f in g.frames + g.flats if id(f) not in ids]
-            self.held.update(dropped)
+            self.held.update(dropped)                 # added to, never cleared: a second call keeps what the first held
+            if g.shown is None:
+                g.shown = (list(g.frames), list(g.flats))   # what the table shows, before the ticks trimmed it
             g.frames, g.flats = fr, fl
             if not (fr or fl):
                 g.state = "Left on the source"
                 g.old_set = []
-        self.held &= want
-        self.unsent = len(want - sent)
+        self.unsent += len(want - sent)
 
     def set_work(self, g: Group, work: str) -> None:
         """The user changed a target's Work: it goes under that folder (a matched folder under another Work is then
@@ -484,6 +492,11 @@ def source_problem(source: str, library: str) -> str:
     """Why this source can't be read into this library ('' when it can): the source inside the library's own
     folders (Exoplanet, Variables, Discovery, Darks, Bias, Unsorted). A capture folder elsewhere on the same drive
     (W:\\Incoming with the library W:\\) is fine; a library inside the source is left out of the scan."""
+    parts = {p.lower() for p in re.split(r"[\\/]+", os.path.normpath(source)) if p}
+    own = parts & NEVER_SOURCE
+    if own:
+        return (f"That is the ASIAIR's own {ASIAIR_OWN[next(iter(own))]} folder, which it needs: SHOBS-DATA never "
+                "copies or deletes it. Pick the SSD, the camera's storage or a capture folder.")
     if not library:
         return ""
     if real(source) == real(library):
@@ -499,13 +512,16 @@ def list_fits(source: str, library: str = "") -> tuple[list[str], list[tuple[str
     own folders are never read as a source, even when the library is inside it."""
     found, skipped = [], []
     if os.path.isfile(source):
+        if {p.lower() for p in re.split(r"[\\/]+", os.path.normpath(source)) if p} & NEVER_SOURCE:
+            return [], [(source, "folder skipped")]
         return ([source] if source.lower().endswith(FITS_EXT) else []), []
     lib_dirs = {real(os.path.join(library, d)) for d in LIBRARY_DIRS} if library else set()
     for root, dirs, files in os.walk(source):
         keep = []
         for d in sorted(dirs):
             full = os.path.join(root, d)
-            if d.lower() in SKIP_DIRS or d.startswith(".") or d.startswith("_Replaced "):
+            if d.lower() in SKIP_DIRS or d.startswith(".") or d.startswith("_Replaced ") or \
+                    (d.lower() in ROOT_SKIP and real(root) == real(source)):
                 skipped.append((full, "folder skipped"))
             elif lib_dirs and real(full) in lib_dirs:
                 skipped.append((full, "the library"))
@@ -519,6 +535,13 @@ def list_fits(source: str, library: str = "") -> tuple[list[str], list[tuple[str
             elif not f.lower().endswith((".part", ".db", ".ini")) and not f.startswith("."):
                 skipped.append((p, "not a FITS file"))
     return found, skipped
+
+
+def _holds_fits(folder: str) -> bool:
+    for _r, _d, files in os.walk(folder):
+        if any(f.lower().endswith(FITS_EXT) for f in files):
+            return True
+    return False
 
 
 def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=None, cancel=None,
@@ -617,8 +640,9 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
                        and os.path.basename(s[0]).lower() in ("preview", "live")})
     if previews:
         plan.notes.append("Preview and live-stack folders are not copied: " + ", ".join(previews) + ".")
-    own = [ASIAIR_OWN[k] for k in ASIAIR_OWN if any(s[1] == "folder skipped" and os.path.basename(s[0]).lower() == k
-                                                    for s in plan.skipped)]
+    own = [ASIAIR_OWN[k] for k in ASIAIR_OWN if any(
+        s[1] == "folder skipped" and os.path.basename(s[0]).lower() == k
+        and (k not in ROOT_SKIP or _holds_fits(s[0])) for s in plan.skipped)]
     if own:
         plan.notes.append("The ASIAIR's own folders are left alone (not copied, never deleted): " + ", ".join(own)
                           + ".")
@@ -853,7 +877,10 @@ def _name_fixes(plan: Plan, rows: dict, keep: set) -> None:
                 kt = _known_target_at(plan, cen[0][0], cen[0][1], a, [], [], set(), label_of)
                 # the weakest evidence (the library only), so the lights must be centred on that target, not merely
                 # in its field (a polluted library folder of the name, with another target beside its real field)
-                if not others_here and kt and kt[0] <= FIRST_CENTRED_DEG:
+                # strict only when the name is shot again later tonight (its own field may be beside that target);
+                # a night that never comes back to the name keeps the full 0.3° (the October case)
+                again = any(norm_name(x[0].obj) == a for x in segs[1:])
+                if not others_here and kt and kt[0] <= (FIRST_CENTRED_DEG if again else FIX_MATCH_DEG):
                     carried[0] = (sep_deg(cen[0][0], cen[0][1], lib.ra, lib.dec), "first")
         prev_hit: dict = {}
         stay: dict = {}                               # name → [name as shot, lights, farthest] left with a ⚠
@@ -1237,33 +1264,38 @@ class FlatSet:
     focus: float | None
     exptime: float | None
     night: date | None
+    span: tuple | None = None
 
     def label(self) -> str:
+        def t(x):
+            return f"{x * 1000.0:.1f} ms" if x < 1 else f"{x:g} s"
         bits = []
         if self.focus is not None:
             bits.append(f"focus {round(self.focus):,}")
-        if self.exptime is not None:
-            ms = self.exptime * 1000.0
-            bits.append(f"{ms:.1f} ms" if ms < 1000 else f"{self.exptime:g} s")
+        if self.span and t(self.span[0]) != t(self.span[1]):
+            bits.append(f"{t(self.span[0])} to {t(self.span[1])}")
+        elif self.exptime is not None:
+            bits.append(t(self.exptime))
         dark = all(f.kind == "darkflat" for f in self.frames)
         return ("Dark flats" if dark else "Flats") + (f" ({', '.join(bits)})" if bits else "")
 
 
 def flat_sets(flats: list) -> list[FlatSet]:
-    """A row's flats split into sets: same night, same exposure (to 0.1 ms), focus within FLAT_SET_STEPS. Dark flats
-    go with the flats of their exposure and focus. Ordered by night, then focus."""
+    """A row's flats split into sets: same night, focus within FLAT_SET_STEPS (sky flats whose exposure grows as
+    the sky brightens stay one set; dark flats go with the flats of their focus). Ordered by night, then focus."""
     by: dict = {}
     for f in flats:
-        e = round(f.exptime * 1e4) if f.exptime is not None else None
-        by.setdefault((f.night, e), []).append(f)
+        by.setdefault(f.night, []).append(f)
     out = []
-    for (night, e), fl in by.items():
+    for night, fl in by.items():
         for part in _focus_sets(fl, FLAT_SET_STEPS):
             foc = [f.focus for f in part if f.focus is not None]
             fmed = _median(foc) if foc else None
-            ex = [f.exptime for f in part if f.exptime is not None]
-            out.append(FlatSet(key=(night, e, round(fmed) if fmed is not None else None), frames=part, focus=fmed,
-                               exptime=_median(ex) if ex else None, night=night))
+            ex = [f.exptime for f in part if f.exptime is not None and f.kind == "flat"] or \
+                [f.exptime for f in part if f.exptime is not None]
+            out.append(FlatSet(key=(night, round(fmed) if fmed is not None else None), frames=part, focus=fmed,
+                               exptime=_median(ex) if ex else None, night=night,
+                               span=(min(ex), max(ex)) if ex else None))
     out.sort(key=lambda s: (s.night or date.min, s.focus if s.focus is not None else -1e9, s.exptime or 0))
     return out
 
@@ -1281,29 +1313,25 @@ def _nearest_flats(targets: list) -> None:
     lost: dict = {}                                   # id(flat set's first frame) → (set, [(distance, target)])
     for g in targets:
         lf = _lights_focus(g)
-        sets = flat_sets(g.flats)
-        by_night: dict = {}
-        for st in sets:
-            by_night.setdefault(st.night, []).append(st)
-        drop = set()
-        for _n, sts in by_night.items():
-            known = [st for st in sts if st.focus is not None]
-            if lf is None or len(known) < 2:
-                continue
+        known = [st for st in flat_sets(g.flats) if st.focus is not None]   # every night's sets it was given (its
+        drop = set()                                                         # own dawn set and a joined one too)
+        if lf is not None and len(known) >= 2:
             best = min(abs(st.focus - lf) for st in known)
             for st in known:
                 d = abs(st.focus - lf)
                 if d > best + FLAT_SET_STEPS:
                     drop.update(id(f) for f in st.frames)
-                    lost.setdefault(id(st.frames[0]), (st, []))[1].append((d, g))
+                    for f in st.frames:
+                        lost.setdefault(id(f), (f, []))[1].append((d, g))
         if drop:
             g.flats = [f for f in g.flats if id(f) not in drop]
-    for _k, (st, cands) in lost.items():
-        ids = {id(f) for f in st.frames}
-        if any(id(f) in ids for g in targets for f in g.flats):
-            continue                                  # another target took it as its nearest
+    held = {id(f) for g in targets for f in g.flats}
+    for k, (f, cands) in lost.items():                # each flat on its own: none may end up in no row
+        if k in held:
+            continue                                  # another target took it as part of its nearest set
         _d, g = min(cands, key=lambda x: x[0])
-        g.flats.extend(st.frames)
+        g.flats.append(f)
+        held.add(k)
 
 
 def _median(vals):
@@ -1572,8 +1600,13 @@ def _identical(a: str, b: str, cancel=None) -> bool:
 
 
 def old_count(g: Group) -> int:
-    """How many frames the old set in g's folder has (the derived SHOBS-P masters / Debayered folders not counted)."""
-    return sum(1 for p in g.old_set if p.lower().endswith(FITS_EXT))
+    """How many frames the library's set in g's folder has now: every FITS file there, the ones identical to new
+    frames too (a card holding 30 of the library's 50 darks is a smaller set). Derived folders not counted."""
+    try:
+        return sum(1 for n in os.listdir(g.folder) if n.lower().endswith(FITS_EXT)
+                   and os.path.isfile(os.path.join(g.folder, n)))
+    except OSError:
+        return sum(1 for p in g.old_set if p.lower().endswith(FITS_EXT))
 
 
 def replaces_quietly(g: Group) -> bool:
@@ -2007,7 +2040,10 @@ def run(plan: Plan, step=None, cancel=None, replace: set | None = None, group_do
                 _dark_checks(plan, out)
             except Exception as exc:                  # never lose the logs over a re-check
                 settings.log(f"dark re-check: {exc!r}")
-        _write_logs(plan, res)
+        try:
+            _write_logs(plan, res)
+        except Exception as exc:                      # a log that cannot be written never turns a run into an error
+            settings.log(f"ingest logs: {exc!r}")
     return res
 
 

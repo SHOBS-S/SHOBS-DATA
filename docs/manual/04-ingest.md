@@ -17,9 +17,11 @@ SHOBS-DATA reads every FITS file (`.fit`, `.fits`, `.fts`) in the source and eve
 - **Preview** and **Live** folders (the ASIAIR's preview frames and live stacks), and folders of things made from
   frames (**SHOBS-P masters**, **Debayered**);
 - the ASIAIR's own working folders: **GuidingDarkLibrary** (the guide camera's dark library, which the ASIAIR needs
-  for guiding), **Stacked**, **batch_stack_tmp**, **log** and **Video**. They are never copied and never offered for
-  deleting, and a note says so (*The ASIAIR's own folders are left alone (not copied, never deleted): the guide
-  camera's dark library (GuidingDarkLibrary).*). The **Plan** folder is read: the ASIAIR's plan mode keeps its lights
+  for guiding), **Stacked** and **batch_stack_tmp** wherever they are, and **log** and **Video** at the top of the
+  source. They are never copied and never offered for deleting, and a note names them (log and Video only when they
+  hold FITS files). A source that is itself inside GuidingDarkLibrary, Stacked or batch_stack_tmp cannot be scanned:
+  **Scan** greys and says why. The note reads: *The ASIAIR's own folders are left alone (not copied, never deleted): the guide
+  camera's dark library (GuidingDarkLibrary).* The **Plan** folder is read: the ASIAIR's plan mode keeps its lights
   there;
 - files that are not FITS (thumbnails and so on);
 - a FITS file it cannot read, or one with no frame type in its header (IMAGETYP): each kind is counted in a ⚠ note
@@ -43,7 +45,7 @@ Each row is one thing to put away:
 | Row | What it is |
 |---|---|
 | A **target** (e.g. *HD 219134 b → HD219134*) | One target's lights from one night. An arrow means the target was found in your library under that folder's name. |
-| **↳ Flats (focus 6,311, 33.3 ms)**, right under its target | One flat set that goes with that target: its focus position and exposure. Each set has its own row, so a night with an in-focus and a defocused set shows which went where. |
+| **↳ Flats (focus 6,311, 33.3 ms)**, right under its target | One flat set that goes with that target: its focus position and exposure (sky flats whose exposure grows with the dawn show the range, *10.0 ms to 50.0 ms*). Each set has its own row, so a night with an in-focus and a defocused set shows which went where. |
 | **Darks (120 s, gain 100, -10 °C)** | One dark set per exposure. |
 | **Bias (gain 100, -10 °C)** | The bias set. |
 | **Flats with no lights that night** | Flats from a night with no lights in this source: they go to `Unsorted\<night>\Flats`. |
@@ -77,7 +79,9 @@ when the first one was ticked, and ticks them all when it was not.
 
 - Every box stands alone: it is only the row it is on. A **target**'s box is its lights; each **flat set**'s box is
   that set. Unticking a target leaves its flat sets ticked (untick them too if you want them left), and a flat set
-  can be unticked on its own (a set you don't want, or one you will shoot again).
+  can be unticked on its own (a set you don't want, or one you will shoot again). A target whose lights are unticked
+  but whose flat set is ticked gets a night folder with just **Flats**, the empty **Output** folder and its
+  `ingest_log.txt`; the lights come in with a later scan.
 - A flat set that goes with two targets stays on the source if it is unticked under either one. It is still copied
   to the target where it is ticked, but its originals are not offered for deleting, so the next scan finds it again
   for the other target.

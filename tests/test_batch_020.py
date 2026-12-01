@@ -366,3 +366,93 @@ def test_every_tick_stands_alone_lights_unticked_flats_still_go(tmp_path):
     assert set(f33) <= set(res.verified_sources) and not set(hd) & set(res.verified_sources)
     assert os.path.isdir(os.path.join(group(plan, "HD219134").folder, "Flats"))
     assert not os.path.exists(os.path.join(group(plan, "HD219134").folder, "Lights"))
+
+
+# ---- Fable review of the batch (1 Dec 2026) ---------------------------------------------------------------------------
+def test_m1_a_source_inside_the_guide_dark_library_is_refused(tmp_path):
+    src = str(tmp_path / "E" / "GuidingDarkLibrary")
+    lib = str(tmp_path / "W")
+    os.makedirs(lib)
+    p = synth.frame(os.path.join(src, "g.fit"), "dark", T0, exptime=2)
+    for s in (src, os.path.join(src), p, str(tmp_path / "E" / "guidingdarklibrary")):
+        assert "ASIAIR's own" in ingest.source_problem(s, lib)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert plan.groups == [] and plan.notes[0].startswith("✖")
+    assert ingest.list_fits(p)[0] == []
+
+
+def test_m2_apply_ticks_twice_keeps_what_the_first_held(tmp_path):
+    src, lib = str(tmp_path / "D"), str(tmp_path / "W")
+    os.makedirs(lib)
+    gsc, hd, f41, f33 = _john_1dec(src)
+    for p in f33:
+        os.remove(p)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    h = group(plan, "HD219134")
+    h.on = False
+    h.flats_off = {s.key for s in ingest.flat_sets(h.flats)}
+    plan.apply_ticks()
+    plan.apply_ticks()
+    res = ingest.run(plan)
+    assert set(f41) <= set(res.proven) and not set(f41) & set(res.verified_sources)
+
+
+def test_m3_alias_needs_the_lights_to_point_there(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    synth.library(lib)
+    synth.frame(os.path.join(lib, "Variables", "HD219134", "13Oct26", "Lights", "a.fit"), "light",
+                datetime(2026, 10, 14, 3), "HAT-P-23 b", *HD)            # a hand-filed stray, sorted first
+    import shutil
+    shutil.rmtree(os.path.join(lib, "Variables", "HD219134", "15Nov26"))
+    hat = _lights(src, "HAT-P-23 b", (306.12, 16.76), 8, T0, seed=10)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    g = group(plan, "HAT-P-23 b")
+    assert g.existing is None or g.existing.name != "HD219134"
+
+
+def test_s1_a_subset_of_the_library_set_is_asked_about(tmp_path):
+    src, lib = str(tmp_path / "D"), str(tmp_path / "W")
+    os.makedirs(lib)
+    import shutil
+    frames = [synth.frame(os.path.join(lib, "Darks", "120 Sec", f"d{i}.fit"), "dark", datetime(2026, 10, 6, 15 + i // 10,
+                                                                                       i % 10), exptime=120, seed=i)
+              for i in range(5)]
+    os.makedirs(os.path.join(src, "Dark"))
+    for p in frames[:3]:
+        shutil.copy2(p, os.path.join(src, "Dark", os.path.basename(p)))
+    synth.frame(os.path.join(src, "Dark", "new.fit"), "dark", T0, exptime=120, seed=99)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    d = next(g for g in plan.groups if g.kind == "darks")
+    assert ingest.old_count(d) == 5 and not ingest.replaces_quietly(d)
+
+
+def test_s5_whole_october_night_first_run_keeps_the_full_radius(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    synth.library(lib)
+    late = _lights(src, "HD 219134 b", (21.07, 74.12 + 0.25), 4, T0, seed=10, exptime=0.75)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert len(plan.fixes) == 1 and plan.fixes[0].filed_as == "TOI-2046b"
+
+
+def test_s6_log_and_video_skipped_only_at_the_top_and_named_when_they_hold_frames(tmp_path):
+    src, lib = str(tmp_path / "D"), str(tmp_path / "W")
+    os.makedirs(lib)
+    deep = synth.frame(os.path.join(src, "Nights", "log", "a.fit"), "light", T0, "X", 10.0, 10.0)
+    synth.frame(os.path.join(src, "Video", "v.fit"), "light", T0, "X", 10.0, 10.0)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert deep in {f.path for g in plan.groups for f in g.frames}
+    assert any("Video" in n for n in plan.notes)
+
+
+def test_n9_sky_flats_with_growing_exposure_are_one_set(tmp_path):
+    fl = [ingest.Frame(path=f"f{i}", size=1, kind="flat", night=T0.date(), exptime=0.01 * (i + 1), focus=6000)
+          for i in range(5)]
+    sets = ingest.flat_sets(fl)
+    assert len(sets) == 1 and "10.0 ms to 50.0 ms" in sets[0].label()
+
+
+def test_n1_words():
+    import data_app
+    assert data_app.delete_words(0, []) == "No originals deleted."
+    s = data_app.delete_words(5, [("a", "not deleted: stopped"), ("b", data_app.GUARD)])
+    assert s.startswith("Stopped: 5 originals deleted, 1 kept.") and "1 original kept on the source" in s
