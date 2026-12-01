@@ -126,7 +126,9 @@ def test_unticked_row_stays_on_the_source_and_is_never_offered_for_deleting(tmp_
     os.makedirs(lib)
     gsc, hd, f41, f33 = _john_1dec(src)
     plan = ingest.scan(src, lib, ask_vsx=no_vsx)
-    group(plan, "HD219134").on = False
+    h = group(plan, "HD219134")
+    h.on = False                                                 # its lights
+    h.flats_off = {s.key for s in ingest.flat_sets(h.flats)}     # and its flat set (each box stands alone)
     assert {f.path for f in plan.ticked_unique().values()} == set(gsc) | set(f41)
     plan.apply_ticks()
     res = ingest.run(plan)
@@ -314,9 +316,13 @@ def test_window_ticks_flat_rows_and_night_names(tmp_path, monkeypatch):
         ip.toggle([kids[2]])
         app.refresh_gates()
         assert ip.go_button.instate(["disabled"]) and "unticked" in ip.go_why()
-        ip.toggle([kids[0]])                                           # the GSC target back: its flats come too
+        # every box stands alone (John, 10:25): ticking the GSC target back brings its lights, not its flats
+        ip.toggle([kids[0]])
         kids = ip.tree.get_children()
-        assert ip.tree.set(kids[1], "copy") == data_app.TICK_ON
+        assert ip.tree.set(kids[0], "copy") == data_app.TICK_ON and ip.tree.set(kids[1], "copy") == data_app.TICK_OFF
+        assert "(4 files)" in ip.go_button.cget("text")
+        ip.toggle([kids[1]])
+        kids = ip.tree.get_children()
         # copy: only GSC and its flats; nothing of HD touched; the delete question offers only those
         app.answers = ["keep"]
         app.probe.now(lib)
@@ -345,3 +351,18 @@ def test_target_night_folder_gets_an_empty_output_folder(world):
             assert os.path.isdir(out) and os.listdir(out) == []
         else:
             assert not os.path.exists(out)
+
+
+def test_every_tick_stands_alone_lights_unticked_flats_still_go(tmp_path):
+    """John (1 Dec 2026, 10:25): a target's box is its lights only; its flat set still goes when ticked."""
+    src, lib = str(tmp_path / "D"), str(tmp_path / "W")
+    os.makedirs(lib)
+    gsc, hd, f41, f33 = _john_1dec(src)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    group(plan, "HD219134").on = False
+    assert {p for p in plan.ticked_unique()} == set(gsc) | set(f41) | set(f33)
+    plan.apply_ticks()
+    res = ingest.run(plan)
+    assert set(f33) <= set(res.verified_sources) and not set(hd) & set(res.verified_sources)
+    assert os.path.isdir(os.path.join(group(plan, "HD219134").folder, "Flats"))
+    assert not os.path.exists(os.path.join(group(plan, "HD219134").folder, "Lights"))

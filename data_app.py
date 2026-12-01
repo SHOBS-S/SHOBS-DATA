@@ -887,20 +887,16 @@ class IngestPage:
         return base + (("set",) + tuple(st.key),) if st is not None else base
 
     def is_on(self, g, st=None) -> bool:
-        return g.on and (st is None or st.key not in g.flats_off)
+        return g.on if st is None else st.key not in g.flats_off
 
     def set_tick(self, iid: str, on: bool) -> None:
         g, st = self.rows[iid]
-        if st is None:
-            g.on = on
-            if g.kind == "target":                       # a target's own tick takes its flat sets with it
-                g.flats_off = set() if on else {x.key for x in ingest.flat_sets(g.flats)}
+        if st is None:                                   # every box stands alone (John, 1 Dec 2026): a target's box
+            g.on = on                                    # is its lights only, a flat set's box that set only
+        elif on:
+            g.flats_off.discard(st.key)
         else:
-            if on:
-                g.flats_off.discard(st.key)
-                g.on = True
-            else:
-                g.flats_off.add(st.key)
+            g.flats_off.add(st.key)
         self.unticked = {k for k in self.unticked if k[:3] != self.row_key(g)}
         if not g.on:
             self.unticked.add(self.row_key(g))
@@ -987,7 +983,9 @@ class IngestPage:
         if not self.is_on(g, st):
             return "Left on the source"
         if st is not None:
-            return self.state_words(g)
+            if self.running or self.result:
+                return g.state if g.state not in ("Ready", "Left on the source") else "Waiting"
+            return "Ready"
         if self.running or self.result:
             if g.kind in ("darks", "bias") and g.old_set and g.state == "Ready":
                 return "Waiting (replaces the old set)"
@@ -1004,8 +1002,9 @@ class IngestPage:
             lines += p.notes
             new_said = set()
             for g in p.groups:
-                if not g.on:
-                    continue                             # unticked: left on the source, said once below
+                fr, fl = p.chosen(g)
+                if not (fr or fl):
+                    continue                             # nothing ticked: left on the source, said once below
                 who = self.row_name(g)
                 if g.note.startswith("⚠"):
                     lines.append(f"{g.note} ({who})")

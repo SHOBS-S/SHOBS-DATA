@@ -339,6 +339,7 @@ class Group:
     checks: list = field(default_factory=list)           # M2: (short words for the table, the full sentence)
     dark_checks: list = field(default_factory=list)      # M2: the same, for the dark check (redone after a run)
     on: bool = True              # 0.2.0 (John, 1 Dec 2026): the row's Copy tick-box; unticked = left on the source
+                                 # (a target row: its lights only; each flat set has its own box, flats_off)
     flats_off: set = field(default_factory=set)          # target rows: FlatSet keys unticked
     night_from_file: bool = False                        # darks/bias with no DATE-OBS: the night is the files' date
 
@@ -388,13 +389,12 @@ class Plan:
 
     # -- the Copy tick-boxes (John, 1 Dec 2026)
     def chosen(self, g: Group) -> tuple[list, list]:
-        """(frames, flats) of g that its ticks send to the library."""
-        if not g.on:
-            return [], []
-        if g.kind != "target" or not g.flats_off:
-            return list(g.frames), list(g.flats)
+        """(frames, flats) of g that its ticks send to the library. Every box stands alone (John, 1 Dec 2026): a
+        target's box is its lights, each flat set's box is that set."""
+        if g.kind != "target":
+            return (list(g.frames), list(g.flats)) if g.on else ([], [])
         off = {id(f) for s in flat_sets(g.flats) if s.key in g.flats_off for f in s.frames}
-        return list(g.frames), [f for f in g.flats if id(f) not in off]
+        return (list(g.frames) if g.on else []), [f for f in g.flats if id(f) not in off]
 
     def ticked(self) -> list:
         """[(group, frame)] every copy the ticks ask for."""
@@ -427,7 +427,7 @@ class Plan:
             dropped = [f.path for f in g.frames + g.flats if id(f) not in ids]
             self.held.update(dropped)
             g.frames, g.flats = fr, fl
-            if not g.on:
+            if not (fr or fl):
                 g.state = "Left on the source"
                 g.old_set = []
         self.held &= want

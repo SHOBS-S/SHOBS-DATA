@@ -75,8 +75,9 @@ offered for deleting, and they show again the next time you scan. Click a row's 
 several rows, select them (click, then **Ctrl**-click or **Shift**-click) and press **Space**. Space unticks them all
 when the first one was ticked, and ticks them all when it was not.
 
-- Unticking a **target** unticks its flat sets too; ticking it ticks them again. A flat set can also be unticked on
-  its own (a set you don't want, or one you will shoot again).
+- Every box stands alone: it is only the row it is on. A **target**'s box is its lights; each **flat set**'s box is
+  that set. Unticking a target leaves its flat sets ticked (untick them too if you want them left), and a flat set
+  can be unticked on its own (a set you don't want, or one you will shoot again).
 - A flat set that goes with two targets stays on the source if it is unticked under either one. It is still copied
   to the target where it is ticked, but its originals are not offered for deleting, so the next scan finds it again
   for the other target.
