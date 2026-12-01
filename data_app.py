@@ -25,8 +25,8 @@ APP_DIR = os.path.dirname(os.path.abspath(__file__))
 APP_USER_MODEL_ID = "ShilohHill.SHOBS-DATA"
 PAGES = ("Ingest", "Ingest log", "Settings")
 SUBTITLES = {
-    "Ingest": "Copy a night's frames from the ASIAIR SSD (or any folder) into your library, each copy proven "
-              "against its original. The originals are never changed.",
+    "Ingest": "Copy a night's frames from the ASIAIR, the camera's own storage or any folder into your library, each "
+              "copy proven against its original. The originals are never changed.",
     "Ingest log": "Every ingest: when, from where, how many files, and anything that did not verify.",
     "Settings": "Where your library is, how night folders are named, and which flats go with which lights.",
 }
@@ -562,8 +562,9 @@ class SettingsPage:
 
 
 # ---- Ingest ---------------------------------------------------------------------------------------------------------
-COLS = ("night", "target", "work", "lights", "flats", "darks", "bias", "checks", "dest", "state")
-HEADS = {"night": "Night", "target": "Target", "work": "Work", "lights": "Lights", "flats": "Flats",
+TICK_ON, TICK_OFF = "☑", "☐"
+COLS = ("copy", "night", "target", "work", "lights", "flats", "darks", "bias", "checks", "dest", "state")
+HEADS = {"copy": "Copy", "night": "Night", "target": "Target", "work": "Work", "lights": "Lights", "flats": "Flats",
          "darks": "Darks", "bias": "Bias", "checks": "Checks", "dest": "Goes to", "state": "State"}
 
 
@@ -706,13 +707,13 @@ class IngestPage:
                                                                            pady=(px(f, 2), px(f, 8)))
         tf = ttk.Frame(f, style="Card.TFrame")
         tf.pack(fill=tk.BOTH, expand=True)
-        self.tree = ttk.Treeview(tf, columns=COLS, show="headings", selectmode="browse", height=8)
-        widths = {"night": 84, "target": 210, "work": 96, "lights": 56, "flats": 56, "darks": 56, "bias": 56,
+        self.tree = ttk.Treeview(tf, columns=COLS, show="headings", selectmode="extended", height=8)
+        widths = {"copy": 48, "night": 84, "target": 210, "work": 96, "lights": 56, "flats": 56, "darks": 56, "bias": 56,
                   "checks": 190, "dest": 220, "state": 180}
         for c in COLS:
             self.tree.heading(c, text=HEADS[c])
             num = c in ("lights", "flats", "darks", "bias")
-            self.tree.column(c, width=px(f, widths[c]), anchor="center" if num else "w",
+            self.tree.column(c, width=px(f, widths[c]), anchor="center" if num or c == "copy" else "w",
                              stretch=c in ("dest", "target"))
         sb = ttk.Scrollbar(tf, orient=tk.VERTICAL, command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
@@ -724,10 +725,15 @@ class IngestPage:
                     "to change it.",
             "dest": "The folder these frames go to, inside your library (shown at the lower left). Darks and bias go "
                     "to the library's Darks and Bias folders.",
-            "night": "The local date the night starts (noon to noon).",
+            "copy": "Ticked rows are copied. Untick a row to leave its frames on the source (they show again next "
+                    "scan). Click a box, or select rows (Ctrl or Shift for several) and press Space.",
+            "night": "The local date the night starts (noon to noon): for flats, darks and bias the night they were "
+                     "shot.",
             "checks": "What SHOBS-DATA checked for this row: lights filed by where they point, flats by focus, darks "
                       "against the library. The full sentence for anything not ✔ is in the notes below the table."})
         self.tree.bind("<ButtonRelease-1>", self.on_click, add="+")
+        self.tree.bind("<space>", self.on_space)
+        self.rows: dict = {}                             # iid → (group, FlatSet or None)
         self.tree.bind("<ButtonPress-1>", self._press, add="+")
         for ev in ("<MouseWheel>", "<Button-4>", "<Button-5>", "<Configure>"):
             self.tree.bind(ev, lambda _e: self.close_work_box(), add="+")
@@ -750,6 +756,7 @@ class IngestPage:
         app.gates.add(self.fixes_button, self.fixes_why, "Lights named for one target but pointing at another")
         self.work_choice: dict = {}                      # (target label, night) → Work the user chose (kept over a rescan)
         self.keep_names: set = set()                     # lights the user wants filed by their name
+        self.unticked: set = set()                       # row keys the user unticked (kept over a rescan)
         self.open_button = ttk.Button(btns, text="Open the library", command=lambda: open_folder(
             app.prefs.get("library") or ""))
         self.open_button.pack(side=tk.LEFT, padx=(px(f, 8), 0))
@@ -788,13 +795,13 @@ class IngestPage:
         if there is None:
             return "Looking for that folder…"
         if not there:
-            return "That source folder is not there (is the SSD plugged in?)."
+            return "That source folder is not there (is the drive or camera plugged in?)."
         why = self.app.probe.problem(src, self.app.prefs["library"])
         return "Looking for that folder…" if why is None else why
 
     def browse(self):
         start = self.source.get().strip() or os.path.expanduser("~")
-        p = filedialog.askdirectory(parent=self.app, title="Choose the source: the ASIAIR SSD or a capture folder",
+        p = filedialog.askdirectory(parent=self.app, title="Choose the source: the ASIAIR's SSD, the camera's own storage or a capture folder",
                                     initialdir=start if os.path.isdir(start) else os.path.expanduser("~"))
         if p:
             self.source.set(os.path.normpath(p))
@@ -803,7 +810,7 @@ class IngestPage:
 
     def scan(self, keep_choices: bool = False):
         if not keep_choices:
-            self.work_choice, self.keep_names = {}, set()
+            self.work_choice, self.keep_names, self.unticked = {}, set(), set()
         src0 = self.source.get().strip()
         self.app.probe.now(src0)                             # a press: look now (the gates' answers may be old)
         self.app.probe._answer(("problem", src0, self.app.prefs.get("library") or ""),
@@ -835,6 +842,12 @@ class IngestPage:
             w = self.work_choice.get((g.label, g.night))
             if w and g.kind == "target" and w != g.work:
                 plan.set_work(g, w)
+            if self.row_key(g) in self.unticked:         # and so do the ticks
+                g.on = False
+            if g.kind == "target":
+                g.flats_off = {st.key for st in ingest.flat_sets(g.flats) if self.row_key(g, st) in self.unticked}
+        if self.unticked:
+            ingest._dark_checks(plan, plan.off_ids())
         n = plan.unique_files
         src = volume_label(plan.source)
         if plan.groups:
@@ -861,31 +874,120 @@ class IngestPage:
             self.app.set_status(bad or f"No FITS frames to copy in {src}.")
         self.fill()
         self.show_notes()
+        self.copy_count()
+
+    def copy_count(self):
+        n = len(self.plan.ticked_unique()) if self.plan and self.result is None else 0
         self.go_button.configure(text=f"Copy and verify ({ingest.nof(n, 'file')})" if n else "Copy and verify")
+
+    # -- the Copy tick-boxes (John, 1 Dec 2026)
+    @staticmethod
+    def row_key(g, st=None) -> tuple:
+        base = (g.kind, g.label, g.night)
+        return base + (("set",) + tuple(st.key),) if st is not None else base
+
+    def is_on(self, g, st=None) -> bool:
+        return g.on and (st is None or st.key not in g.flats_off)
+
+    def set_tick(self, iid: str, on: bool) -> None:
+        g, st = self.rows[iid]
+        if st is None:
+            g.on = on
+            if g.kind == "target":                       # a target's own tick takes its flat sets with it
+                g.flats_off = set() if on else {x.key for x in ingest.flat_sets(g.flats)}
+        else:
+            if on:
+                g.flats_off.discard(st.key)
+                g.on = True
+            else:
+                g.flats_off.add(st.key)
+        self.unticked = {k for k in self.unticked if k[:3] != self.row_key(g)}
+        if not g.on:
+            self.unticked.add(self.row_key(g))
+        for x in (ingest.flat_sets(g.flats) if g.kind == "target" else []):
+            if x.key in g.flats_off:
+                self.unticked.add(self.row_key(g, x))
+
+    def toggle(self, iids: list) -> None:
+        if not self.plan or self.app.jobs.busy or self.result is not None or not iids:
+            return
+        first = self.rows.get(iids[0])
+        if first is None:
+            return
+        on = not self.is_on(*first)
+        for iid in iids:
+            if iid in self.rows:
+                self.set_tick(iid, on)
+        if any(self.rows[i][0].kind in ("darks", "bias") for i in iids if i in self.rows):
+            ingest._dark_checks(self.plan, self.plan.off_ids())   # unticked darks/bias leave the dark check
+        sel = self.tree.selection()
+        self.fill()
+        try:
+            self.tree.selection_set([i for i in sel if self.tree.exists(i)])
+        except tk.TclError:
+            pass
+        self.show_notes()
+        self.copy_count()
+        self.app.refresh_gates()
+
+    def on_space(self, _e=None):
+        self.toggle(list(self.tree.selection()))
+        return "break"
 
     # -- the table
     def fill(self):
         self.close_work_box()
         self.tree.delete(*self.tree.get_children())
+        self.rows = {}
         if not self.plan:
             return
+        lib = self.plan.library
+
+        def rel(p):
+            return os.path.relpath(p, lib) if lib and p.startswith(lib) else p
         for i, g in enumerate(self.plan.groups):
             night = ingest.night_name(g.night, self.plan.style) if g.night else ""
-            lib = self.plan.library
-            dest = os.path.relpath(g.folder, lib) if lib and g.folder.startswith(lib) else g.folder
+            if g.night_from_file and night:
+                night += " (file date)"
             work = (g.work if g.kind == "target" else "All work" if g.kind in ("darks", "bias") else
                     "Unsorted" if g.kind in ("precal", "flats") else "")
             target = g.target_name if g.kind == "target" and g.existing else g.label
             if g.kind == "target" and g.existing and g.existing.name != g.label:
                 target = f"{g.label} → {g.existing.name}"
-            vals = {"night": night, "target": target, "work": work,
-                    "lights": g.count("light") or "—", "flats": g.count("flat") or "—",
-                    "darks": g.count("dark") or "—", "bias": g.count("bias") or "—", "dest": dest,
+            sets = ingest.flat_sets(g.flats) if g.kind == "target" else []
+            ticked_flats = sum(len(st.frames) for st in sets if self.is_on(g, st))
+            vals = {"copy": TICK_ON if g.on else TICK_OFF, "night": night, "target": target, "work": work,
+                    "lights": g.count("light") or "—",
+                    "flats": (ticked_flats or "—") if g.kind == "target" else (g.count("flat") or "—"),
+                    "darks": g.count("dark") or "—", "bias": g.count("bias") or "—", "dest": rel(g.folder),
                     "checks": "; ".join(c[0] for c in g.all_checks()),
                     "state": self.state_words(g)}
-            self.tree.insert("", tk.END, iid=str(i), values=[vals[c] for c in COLS])
+            iid = f"g{i}"
+            self.rows[iid] = (g, None)
+            self.tree.insert("", tk.END, iid=iid, values=[vals[c] for c in COLS])
+            lf = ingest._lights_focus(g) if sets else None
+            for k, st in enumerate(sets):
+                if st.focus is not None and lf is not None:
+                    d = abs(st.focus - lf)
+                    chk = "✔ focus matches" if d <= ingest.FLAT_SET_STEPS else f"{round(d):,} steps off"
+                else:
+                    chk = "focus not in the header"
+                shared = sum(any(f in o.flats for f in st.frames) for o in self.plan.groups if o.kind == "target") > 1
+                v = {"copy": TICK_ON if self.is_on(g, st) else TICK_OFF,
+                     "night": ingest.night_name(st.night, self.plan.style) if st.night else "",
+                     "target": "↳ " + st.label(), "work": "", "lights": "—", "flats": len(st.frames),
+                     "darks": "—", "bias": "—", "dest": os.path.join(rel(g.folder), "Flats"),
+                     "checks": chk + ("; shared" if shared else ""),
+                     "state": self.state_words(g, st)}
+                sid = f"g{i}s{k}"
+                self.rows[sid] = (g, st)
+                self.tree.insert("", tk.END, iid=sid, values=[v[c] for c in COLS])
 
-    def state_words(self, g) -> str:
+    def state_words(self, g, st=None) -> str:
+        if not self.is_on(g, st):
+            return "Left on the source"
+        if st is not None:
+            return self.state_words(g)
         if self.running or self.result:
             if g.kind in ("darks", "bias") and g.old_set and g.state == "Ready":
                 return "Waiting (replaces the old set)"
@@ -900,18 +1002,28 @@ class IngestPage:
         lines = []
         if p:
             lines += p.notes
+            new_said = set()
             for g in p.groups:
+                if not g.on:
+                    continue                             # unticked: left on the source, said once below
+                who = self.row_name(g)
                 if g.note.startswith("⚠"):
-                    lines.append(f"{g.note} ({g.label})")
+                    lines.append(f"{g.note} ({who})")
                 elif g.note and g.kind == "target":
-                    lines.append(f"{g.label}: {g.note}")
+                    lines.append(f"{who}: {g.note}")
                 for _short, long in g.all_checks():
                     if long.startswith("✔"):
                         continue
-                    lines.append(f"{long} ({g.label})" if long.startswith("⚠") else f"{g.label}: {long}")
-                if g.kind == "target" and not g.existing:
+                    lines.append(f"{long} ({who})" if long.startswith("⚠") else f"{who}: {long}")
+                if g.kind == "target" and not g.existing and g.label not in new_said:
+                    new_said.add(g.label)
                     lines.append(f"{g.label} is new to the library: {g.work} ({g.work_why}). Click its Work to "
                                  "change it.")
+            left = len({f.path for g in p.groups for f in g.frames + g.flats} - set(p.ticked_unique()))
+            if left and self.result is None:
+                lines.append(f"{ingest.nof(left, 'file')} in unticked rows {'stays' if left == 1 else 'stay'} on the "
+                             "source, untouched; scan again to copy "
+                             f"{'it' if left == 1 else 'them'} later.")
         self.notes.set("\n".join(lines))
         try:
             self.notes_label.configure(style="Warn.TLabel" if any(x.startswith(("⚠", "✖")) for x in lines)
@@ -919,16 +1031,28 @@ class IngestPage:
         except tk.TclError:
             pass
 
+    def row_name(self, g) -> str:
+        """A row's name in the notes: a target with its night ('HD219134 30Nov26'), so two nights never blur."""
+        if g.kind == "target" and g.night and self.plan:
+            return f"{g.label} {ingest.night_name(g.night, self.plan.style)}"
+        return g.label
+
     def on_click(self, e):
         if self.app.jobs.busy or self.result is not None or not self.plan:
             return
-        if self.tree.identify_region(e.x, e.y) != "cell" or self.tree.identify_column(e.x) != "#3":
+        if self.tree.identify_region(e.x, e.y) != "cell":
             return
         iid = self.tree.identify_row(e.y)
-        if not iid:
+        if not iid or iid not in self.rows:
             return
-        g = self.plan.groups[int(iid)]
-        if g.kind != "target":
+        col = self.tree.identify_column(e.x)
+        if col == "#1":                                   # the Copy tick-box
+            if e.state & 0x0005:                          # Shift/Ctrl: that is selecting, not ticking
+                return
+            self.toggle([iid])
+            return
+        g, st = self.rows[iid]
+        if col != "#4" or st is not None or g.kind != "target":
             return
         self.open_work_box(iid, g)
 
@@ -1017,6 +1141,8 @@ class IngestPage:
             if "Scan called off." in self.plan.notes:
                 return "The scan was called off: press Scan to read the source again."
             return "There is nothing to copy from this source."
+        if not self.plan.ticked():
+            return "Every row is unticked: tick the rows to copy."
         there = self.app.probe.is_dir(self.plan.library)
         if there is None:
             return "Looking at the library…"
@@ -1025,7 +1151,7 @@ class IngestPage:
             return "Looking at the library…"
         if not there or free < 0:
             return f"The library {self.plan.library} cannot be reached."
-        need = sum(f.size for g in self.plan.groups for f in g.frames + g.flats)
+        need = sum(f.size for _g, f in self.plan.ticked())
         if need > free:
             return (f"Not enough room in the library: it needs {human_bytes(need)} and "
                     f"{human_bytes(free)} is free.")
@@ -1039,23 +1165,32 @@ class IngestPage:
         plan = self.plan
         replace = set()
         reps = plan.replacements()
-        if reps:
+        quiet = [g for g in reps if ingest.replaces_quietly(g)]          # John (1 Dec 2026): as many frames or more
+        asked = [g for g in reps if not ingest.replaces_quietly(g)]
+        if asked:
             lines = []
-            for g in reps:
-                lines.append(f"• {g.label}: {ingest.nof(len(g.frames), 'new frame')} replace"
-                             f"{'s' if len(g.frames) == 1 else ''} {ingest.describe_old_set(g.old_set)} in {g.folder}")
-            text = ("\n".join(lines) + "\n\nThe new set is copied and verified first; only then does the old set "
+            for g in asked:
+                lines.append(f"• {g.label}: {ingest.nof(len(g.frames), 'new frame')} would replace "
+                             f"{ingest.describe_old_set(g.old_set)} in {g.folder}. The new set is smaller than the "
+                             "old one.")
+            text = ("\n".join(lines) + "\n\nA smaller set is asked about first, so a stray frame or two never "
+                    "replaces a good set. Replace: the new set is copied and verified first; only then does the old set "
                     "go to the Recycle Bin, or to a _Replaced folder beside it where there is no Recycle Bin (SHOBS-P's "
                     "masters made from it go too, so it builds new ones). "
                     "Keep the old sets: the new ones are not copied, so sets never mix.")
-            key = ask(self.app, "Replace the old sets?", text,
+            if quiet:
+                text += ("\n\nAlso replaced, without asking (at least as many frames as the old set): "
+                         + "; ".join(g.label for g in quiet) + ".")
+            key = ask(self.app, "Replace with a smaller set?", text,
                       [("replace", "Replace"), ("keep", "Keep the old sets"), ("cancel", "Cancel")], safe="cancel",
                       green="replace")
             if key == "cancel":
                 self.app.set_status("Nothing copied.")
                 return
             if key == "replace":
-                replace = {g.label for g in reps}
+                replace = {g.label for g in asked}
+        replace |= {g.label for g in quiet}
+        plan.apply_ticks()
         self.running = True
         self.close_work_box()
         self.fill()
@@ -1068,7 +1203,7 @@ class IngestPage:
             return
         for i, g in enumerate(self.plan.groups if self.plan else []):
             try:
-                self.tree.set(str(i), "state", self.state_words(g))
+                self.tree.set(f"g{i}", "state", self.state_words(g))
             except tk.TclError:
                 pass
         self.app.after(400, self._tick)
@@ -1088,7 +1223,7 @@ class IngestPage:
         self.fill()
         p = self.plan
         ok = res.files_ok
-        okset = set(res.verified_sources)
+        okset = set(res.proven)
         size = human_bytes(sum(f.size for f in {f.path: f for g in p.groups for f in g.frames + g.flats}.values()
                                if f.path in okset))
         if res.cancelled:
@@ -1117,8 +1252,8 @@ class IngestPage:
         lines = [n for n in p.notes if "cut short on the source" in n]
         for g in p.groups:                               # the dark check, redone if a set was kept out or failed
             for _short, long in g.dark_checks:
-                if long.startswith("⚠"):
-                    lines.append(f"{long} ({g.label})")
+                if long.startswith("⚠") and g.on:
+                    lines.append(f"{long} ({self.row_name(g)})")
         for a, b, where in res.replaced:
             if where == ingest.RECYCLE_BIN:
                 lines.append(f"{a}: replaced {b}. The old set is in the Recycle Bin (unless Windows asked to delete it "
@@ -1155,9 +1290,16 @@ class IngestPage:
         text = (f"{'This file was' if n == 1 else f'These {n} files were'} copied to the library and verified, so "
                 f"{'its original' if n == 1 else 'their originals'} in {src} {'is' if n == 1 else 'are'} no longer "
                 f"needed. Deleting {'it' if n == 1 else 'them'} frees {human_bytes(size)}.")
-        stay = self.plan.unique_files - n
+        stay = self.plan.unique_files - n - res.held
         if stay > 0:
             text += (f"\n\nThe other {stay} (any that did not verify, or a set you kept out) stay where they are.")
+        if res.held:
+            text += (f"\n\n{ingest.nof(res.held, 'file')} copied here {'is' if res.held == 1 else 'are'} also wanted by "
+                     "a row you unticked, so " + ("it stays" if res.held == 1 else "they stay") + " on the source too.")
+        if self.plan.unsent:
+            text += (f"\n\nThe {ingest.nof(self.plan.unsent, 'file')} in unticked rows "
+                     f"{'was' if self.plan.unsent == 1 else 'were'} not copied and {'stays' if self.plan.unsent == 1 else 'stay'} "
+                     "where " + ("it is." if self.plan.unsent == 1 else "they are."))
         cut = len(self.plan.cut_short)
         if cut:
             text += (f"\n\n{ingest.nof(cut, 'file')} cut short on the source {'was' if cut == 1 else 'were'} never "
@@ -1181,17 +1323,35 @@ class IngestPage:
             return
         n, kept = got
         ingest.note_deleted(n)
-        stopped = [k for k in kept if k[1] == "not deleted: stopped"]
-        other = [k for k in kept if k[1] != "not deleted: stopped"]
-        if stopped:
-            self.app.set_status(f"Stopped: {ingest.nof(n, 'original')} deleted, {len(stopped)} kept.")
-        elif other:
-            self.app.set_status(f"✖ {ingest.nof(len(other), 'original')} not deleted "
-                                f"({other[0][1]}); {n} deleted.")
-        else:
-            self.app.set_status("✔ Deleted the original from the source." if n == 1 else
-                                f"✔ Deleted the {n} originals from the source.")
+        self.app.set_status(delete_words(n, kept))
         self.app.log_page.refresh()
+
+
+GUARD = "its copy in the library is not where it was proven"
+
+
+def delete_words(n: int, kept: list) -> str:
+    """The status after deleting originals (John, 1 Dec 2026): plain words and right plurals; the guard keeping
+    originals whose library copy was moved or changed since the copy is the app doing its job (no ✖); only a real
+    failure to delete gets a ⚠ (the original is still there either way, so never a ✖)."""
+    stopped = [k for k in kept if k[1] == "not deleted: stopped"]
+    guard = [k for k in kept if k[1] == GUARD]
+    other = [k for k in kept if k not in stopped and k not in guard]
+    done = (f"Deleted {ingest.nof(n, 'original')} from the source." if n else "No originals deleted.")
+    if stopped:
+        return f"Stopped: {ingest.nof(n, 'original')} deleted, {len(stopped)} kept."
+    words = [("✔ " if not (guard or other) else "") + done]
+    if guard:
+        g = len(guard)
+        words.append(f"{ingest.nof(g, 'original')} kept on the source: {'its' if g == 1 else 'their'} library "
+                     f"cop{'y was' if g == 1 else 'ies were'} moved or changed after the copy was proven, so "
+                     f"SHOBS-DATA would not delete {'it' if g == 1 else 'them'}. "
+                     f"{'It is' if g == 1 else 'They are'} safe to copy again with a new scan.")
+    if other:
+        k = len(other)
+        words.append(f"⚠ {ingest.nof(k, 'original')} could not be deleted ({other[0][1]}); "
+                     f"{'it is' if k == 1 else 'they are'} still on the source.")
+    return " ".join(words)
 
 
 def norm(s: str) -> str:

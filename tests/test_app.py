@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import tkinter as tk
+from datetime import datetime
 
 import pytest
 
@@ -53,13 +54,13 @@ def test_first_run_then_ingest(app, tmp_path):
     ip.source.set(src)
     ip.scan()
     assert app.jobs.wait(30)
-    assert ip.plan and len(ip.tree.get_children()) == len(ip.plan.groups)
+    assert ip.plan and len([i for i in ip.tree.get_children() if ip.rows[i][1] is None]) == len(ip.plan.groups)
     assert ip.go_button.cget("text").startswith("Copy and verify (") and not ip.go_button.instate(["disabled"])
     rows = {ip.tree.set(i, "target"): i for i in ip.tree.get_children()}
     hd = next(i for t, i in rows.items() if t.startswith("HD 219134 b"))
     assert ip.tree.set(hd, "work") == "Variables" and ip.tree.set(hd, "dest").endswith("29Nov26")
     # change a Work through the drop-down: a real click opens it and it stays open (review M4)
-    g = ip.plan.groups[int(rows["TOI-2046 b → TOI-2046b"])]
+    g = ip.rows[rows["TOI-2046 b → TOI-2046b"]][0]
     x, y, w, h = ip.tree.bbox(rows["TOI-2046 b → TOI-2046b"], "work")
     ip.tree.event_generate("<ButtonPress-1>", x=x + 5, y=y + 5)
     ip.tree.event_generate("<ButtonRelease-1>", x=x + 5, y=y + 5)
@@ -70,14 +71,15 @@ def test_first_run_then_ingest(app, tmp_path):
     ip.work_box.event_generate("<<ComboboxSelected>>")
     app.update()
     assert g.work == "Discovery" and g.folder == os.path.join(lib, "Discovery", "TOI-2046 b", "29Nov26")
-    # go: replacement question (Replace), then the delete question (Keep them)
-    app.answers = ["replace", "keep"]
+    # go: the new dark and bias sets are at least as big as the old ones, so they replace them without a question
+    # (John, 1 Dec 2026); then the delete question (Keep them)
+    app.answers = ["keep"]
     ip.go_button.invoke()
     assert app.jobs.busy and ip.go_button.instate(["disabled"]) and not ip.cancel_button.instate(["disabled"])
     assert app.jobs.wait(60)
-    assert app.asked[0][0] == "Replace the old sets?"
-    assert app.asked[1][0].startswith("Delete the originals from")
-    assert "These " in app.asked[1][1]
+    assert len(app.asked) == 1 and app.asked[0][0].startswith("Delete the originals from")
+    assert "These " in app.asked[0][1]
+    assert not os.path.exists(os.path.join(lib, "Darks", "120 Sec", "Dark_old_0000.fit"))   # replaced
     assert app.status_var.get().startswith("✔ Done: all ")
     assert "Originals kept." in app.status_var.get()
     assert os.path.isfile(os.path.join(src, "Autorun", "Dark", "Dark_120.0s_0000.fit"))
@@ -105,7 +107,7 @@ def test_delete_originals_after_yes(app, tmp_path):
     ip.go_button.invoke()
     assert app.jobs.wait(60)
     assert app.jobs.wait(30)
-    assert app.status_var.get().startswith("✔ Deleted the ")
+    assert app.status_var.get().startswith("✔ Deleted ")
     assert not os.path.exists(os.path.join(src, "Autorun", "Dark", "Dark_120.0s_0000.fit"))
     assert ingest.read_ingest_log()[-1]["deleted_originals"] > 0
 
@@ -114,6 +116,9 @@ def test_cancel_at_replacement_question_copies_nothing(app, tmp_path):
     src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
     synth.ssd(src)
     synth.library(lib)
+    for i in range(5):                                   # a bigger old dark set: the new, smaller one is asked about
+        synth.frame(os.path.join(lib, "Darks", "120 Sec", f"Dark_older_{i:04d}.fit"), "dark",
+                    datetime(2026, 10, 6, 15), exptime=120, seed=70 + i)
     app.prefs["library"] = lib
     app.show_page(0)
     ip = app.ingest_page
@@ -253,7 +258,7 @@ def test_m2_checks_column_and_name_fixes_round_trip(app, tmp_path):
     app.refresh_gates()
     assert not ip.fixes_button.instate(["disabled"])
     # untick the fix: a rescan files them by their name again; a Work choice made before survives the rescan
-    hd = ip.plan.groups[int(rows["HD 219134 b → HD219134"])]
+    hd = ip.rows[rows["HD 219134 b → HD219134"]][0]
     ip.plan.set_work(hd, "Discovery")
     ip.work_choice[(hd.label, hd.night)] = "Discovery"
     dlg = data_app.NameFixDialog(app, ip.plan, ip.fixes_chosen)
