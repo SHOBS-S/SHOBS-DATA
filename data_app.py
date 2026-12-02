@@ -864,7 +864,7 @@ class IngestPage:
             fixed = sum(len(x.paths) for x in plan.fixes if x.on)
             extra = (f" ⚠ {warns} to look at (notes below)." if warns else "") + \
                 (f" Name fixes: {ingest.nof(fixed, 'frame')}." if fixed else "")
-            self.app.set_status(f"Ready: {ingest.nof(len(plan.groups), 'row')} found.{extra} Check "
+            self.app.set_status(f"Ready: {ingest.found_words(plan.groups)} found.{extra} Check "
                                 "the table, then press Copy and verify.")
         elif "Scan called off." in plan.notes:
             self.scanned.set("Scan called off.")

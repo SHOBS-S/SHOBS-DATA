@@ -37,7 +37,7 @@ only to tell you off afterwards.
 
 | Message | What it means, and what to do |
 |---|---|
-| *Ready: 5 rows found. Check the table, then press Copy and verify.* | The scan worked. Check the **Goes to** folders and each new target's **Work**. With M2 it may add *⚠ 2 to look at (notes below).* and *Name fixes: 12 frames.* |
+| *Ready: 2 targets, 1 dark set and 1 bias set found. Check the table, then press Copy and verify.* | The scan worked. Check the **Goes to** folders and each new target's **Work**. With M2 it may add *⚠ 2 to look at (notes below).* and *Name fixes: 12 frames.* |
 | *Preview and live-stack folders are not copied: Preview.* | Information only. |
 | *The ASIAIR's own folders are left alone (not copied, never deleted): the guide camera's dark library (GuidingDarkLibrary).* | Information only: the ASIAIR needs its guide-camera darks, so SHOBS-DATA never touches them. |
 | *N files in unticked rows stay on the source, untouched; scan again to copy them later.* | You unticked rows (chapter 4, *Choosing the rows to copy*). |

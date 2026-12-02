@@ -69,6 +69,22 @@ def nof(n: int, one: str, many: str | None = None) -> str:
     return f"{n} {one if n == 1 else (many or one + 's')}"
 
 
+def found_words(groups) -> str:
+    """What a scan found, by kind, for the status line: '2 targets, 1 dark set and 1 bias set' (John 1 Dec: not
+    '4 rows')."""
+    words = {"target": ("target", None), "darks": ("dark set", None), "bias": ("bias set", None),
+             "flats": ("flat set with no lights", "flat sets with no lights"),
+             "precal": ("set of pre-calibrated frames", "sets of pre-calibrated frames")}
+    counts: dict = {}
+    for g in groups:
+        counts[g.kind] = counts.get(g.kind, 0) + 1
+    parts = [nof(counts[k], *words[k]) for k in words if counts.get(k)]
+    parts += [nof(n, "other row") for k, n in counts.items() if k not in words]
+    if not parts:
+        return "nothing"
+    return parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+
+
 # ---- names ----------------------------------------------------------------------------------------------------------
 _BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
