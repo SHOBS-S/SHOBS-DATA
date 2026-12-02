@@ -36,4 +36,4 @@ ingest log are not touched.
 
 ---
 
-Previous: [8. The busy bar, buttons and messages](08-messages.md)
+Next: [10. The Catalogue](10-catalogue.md) · Previous: [8. The busy bar, buttons and messages](08-messages.md)

@@ -130,6 +130,7 @@ SHOBS-FLUX:
 | `data_settings.json` | Your library folder, the night-folder style, the last source. |
 | `data_ingest_log.jsonl` | One line per ingest (the Ingest log page). |
 | `data_index.json` | Where each target folder in your library points on the sky (read again when a folder changes). |
+| `data_catalogue.json` | What the Catalogue read from each night's first and last light, and each folder's size (read again when a folder changes; chapter 10). |
 | `data_work_cache.json` | VSX's answers for new targets (chapter 4). |
 | `data.log` | What SHOBS-DATA did, and any error with its details (chapter 9). |
 

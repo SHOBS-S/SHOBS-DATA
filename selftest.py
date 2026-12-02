@@ -184,6 +184,41 @@ def s3m2_fix():
           [p for p, _w in plan3.cut_short] == [cut])
 
 
+def s3m3_catalogue():
+    from datetime import datetime, timedelta
+    import catalogue
+    from tests import synth
+    lib = os.path.join(TMP, "W4")
+    synth.library(lib)
+    t = datetime(2026, 12, 1, 2, 0)
+    for i in range(2):
+        synth.frame(os.path.join(lib, "Variables", "HD219134", "30Nov26", "Lights", f"L{i}.fit"), "light",
+                    t + timedelta(minutes=i), "HD 219134", 348.47, 57.23, exptime=0.75, seed=i)
+    out = os.path.join(lib, "Variables", "HD219134", "30Nov26", "Ouput")
+    os.makedirs(out)
+    with open(os.path.join(out, "AAVSO_HD_219134_TG_01-DEC-2026_SHOBS-P.txt"), "w") as fh:
+        fh.write("#\n")
+
+    def snapshot():
+        return sorted((os.path.relpath(os.path.join(r, f), lib), os.path.getsize(os.path.join(r, f)),
+                       os.path.getmtime(os.path.join(r, f))) for r, _d, fs in os.walk(lib) for f in fs)
+    before = snapshot()
+    cat = catalogue.read(lib)
+    check("reading the library changes nothing in it", snapshot() == before)
+    labels = sorted((n.target, n.night_label) for n in cat.nights)
+    check("the catalogue finds every night, dated by its lights (noon to noon), not by its folder's name",
+          labels == [("HD219134", "30Nov26"), ("HD219134", "5Oct26"), ("TOI-2046b", "5Oct26")])
+    n = next(n for n in cat.nights if n.night_label == "30Nov26")
+    check("a results folder spelled 'Ouput' is flagged", catalogue.results_words(n).startswith("⚠ In a folder named Ouput"))
+    catalogue.write_note(n.folder, "Thin cloud after 2 am")
+    check("a night's note is kept in its folder and found by Find a star",
+          [x.night_label for x in catalogue.select(catalogue.read(lib), find="thin cloud")] == ["30Nov26"])
+    check("a link shows a file's place (its folder, the file selected), never opens the file",
+          catalogue.reveal_command(os.path.join(out, "x.txt"))[0] in ("explorer", "open", "xdg-open")
+          and (os.name != "nt" or catalogue.reveal_command(os.path.join(lib, "Bias", os.listdir(
+              os.path.join(lib, "Bias"))[0]))[1] == "/select,"))
+
+
 def s4_window():
     if os.name != "nt" and not os.environ.get("DISPLAY"):
         say("  (no display here: skipped)")
@@ -229,6 +264,7 @@ def main() -> int:
     section("2  Names and nights", s2_names)
     section("3  A whole ingest (synthetic SSD and library)", s3_ingest)
     section("3b M2: fixing what the capture got wrong", s3m2_fix)
+    section("3c M3: the catalogue", s3m3_catalogue)
     section("4  The window", s4_window)
     section("5  Your settings and library (read only)", s5_yours)
     say("")

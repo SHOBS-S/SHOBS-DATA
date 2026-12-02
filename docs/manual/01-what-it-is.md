@@ -9,7 +9,7 @@ It exists because most of October's problems at Shiloh Hill were data handling, 
 wrong target, two flat sets in each other's folders, a dark cut short in copying that later stopped a calibration, and
 a lot of copying by hand.
 
-## What 0.2.0 does (milestones M1 and M2)
+## What 0.3.0 does (milestones M1, M2 and M3)
 
 - **Reads every FITS frame's header** in the source: what it is (light, flat, dark, bias), when it was taken, what it
   points at, its exposure, gain and camera angle. It goes by the headers, not by the file or folder names.
@@ -36,6 +36,14 @@ New in 0.2.0 (M2, fixing what the capture got wrong; chapter 4, *The checks*):
   (or in this source)?
 - **Frames cut short on the source itself**, and frames that are **already calibrated**, are kept apart from the raw
   data.
+
+New in 0.3.0 (M3, the catalogue; chapter 10):
+
+- **The Catalogue page** lists every night in your library, including folders filed by hand: what was shot, what is in
+  its Output folder, which SHOBS-P series holds it, grouped by night or by target (with how long since a star's last
+  night).
+- **Find a star** by name or any part of a folder name; a **note** for each night, kept in its folder.
+- **Every file and folder name is a link** that shows you where it is (never opening the file itself).
 
 ## What comes later
 

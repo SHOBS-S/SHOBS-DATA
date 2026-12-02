@@ -20,8 +20,8 @@ only to tell you off afterwards.
 
 | Greyed button | Reasons (on hover) |
 |---|---|
-| Ingest, Ingest log (sidebar) | *Choose your library first (Settings).* |
-| The other pages (sidebar), while a job runs | *Wait for the running job to finish.* |
+| Ingest, Catalogue, Ingest log (sidebar) | *Choose your library first (Settings).* |
+| The other pages (sidebar), while a job runs | *Wait for the running job to finish.* (not while the Catalogue reads the library: you can move between pages then) |
 | Scan | *Choose your library first (Settings).* · *Pick the source first (Browse…).* · *That source folder is not there (is the drive or camera plugged in?).* · *That folder is inside the library (Variables). Pick the SSD or capture folder.* · *That is the library itself. Pick the SSD or capture folder.* · *That is the ASIAIR's own … folder, which it needs: SHOBS-DATA never copies or deletes it. …* |
 | Copy and verify | *Pick the source first…* · *There is nothing to copy from this source.* · *Every row is unticked: tick the rows to copy.* · *The scan was called off: press Scan to read the source again.* · *Not enough room in the library: it needs … and … is free.* · *The library … cannot be reached.* · *Looking at the library…* · *Done. Scan again to copy more.* |
 | Open the library | *Choose your library first (Settings).* · *Looking for the library…* · *The library folder is not there (Settings).* |
@@ -29,6 +29,12 @@ only to tell you off afterwards.
 | Name fixes… | *No name fixes in this scan: every light points where its OBJECT name says.* · *Done. Scan again to see the next source's name fixes.* · *Wait for the running job to finish.* |
 | Use this library / Save | *Pick the library folder first.* · *That folder does not exist…* · *Nothing has changed.* · *The flat focus window must be a whole number of steps, 1 or more.* |
 | Open this folder (Ingest log) | *Select an ingest above.* · *Looking for its folders…* · *Select an ingest above. (None of its folders is there any more.)* |
+| Read the library again (Catalogue) | *Choose your library first (Settings).* · *Wait for the running job to finish.* |
+| Export CSV… (Catalogue) | *Nothing to export: no nights shown.* |
+| Open night, Show its folder (Catalogue) | *Select a night in the list (a row under a heading).* |
+| Save note (a night's page) | *The note is saved (type to change it).* |
+| Rename Ouput to Output… (a night's page) | *Nothing to rename: this night's results folder is spelled Output.* · *There is already a folder named Output beside it.* · *Ouput is not there any more (read the library again).* · *Wait for the running job to finish.* |
+| Reduce in SHOBS-P (a night's page) | *Comes in a later version (M6): SHOBS-P opening this night.* |
 | Any of them | *Wait for the running job to finish.* · *Looking for that folder…* (for a second or two after you type a path: SHOBS-DATA looks at drives away from the window so a sleeping drive never freezes it) |
 
 ## Messages
@@ -43,6 +49,12 @@ only to tell you off afterwards.
 | *N files in unticked rows stay on the source, untouched; scan again to copy them later.* | You unticked rows (chapter 4, *Choosing the rows to copy*). |
 | *No FITS frames to copy in E:\  (ASISSD).* | The source holds no frames to bring in (only Preview or Live ones, or nothing). |
 | *… is new to the library: Variables (a VSX star). Click its Work to change it.* | A new target and its Work guess (chapter 4). |
+| *Catalogue: 95 nights, 120 target-nights (98 reduced). Library read 2 s ago.* | The Catalogue's count. With a filter on: *showing …*. |
+| ⚠ *In a folder named Ouput, not Output: …* (Catalogue) | The night's results folder is misspelled. Open the night and use **Rename Ouput to Output…**, or leave it: the results are still listed. |
+| ⚠ *'tuesday' is not a date: type it like 1Dec26 or 2026-12-01.* | A Nights from / to box. The list ignores that box until it is a date. |
+| ⚠ *Their headers say IMAGETYP 'Flat'; their names and folder say Light, so they are listed as lights.* (a night's page) | The capture wrote the wrong frame type. Nothing to do unless they really are flats. |
+| *Showing … in the file manager.* / ⚠ *… is not there any more: read the library again.* | A link was clicked. If the file or folder was moved since the library was read, read it again. |
+| ✖ *Could not read the library: …* / ✖ *Could not save the note in …* / ✖ *Could not rename …* | The drive did not answer or a file is locked. Details are in `data.log` (chapter 9). |
 | *VSX did not answer, so this is only a guess* | No internet or VSX was busy: the target went to Discovery. Change its Work if that is wrong. |
 | ⚠ *N FITS files could not be read and will not be copied* | Damaged files in the source (not FITS at all). They stay in the source. |
 | ⚠ *N FITS files with no frame type (IMAGETYP) are not copied* | The capture program did not say what they are. They stay in the source. |

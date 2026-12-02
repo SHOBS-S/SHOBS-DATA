@@ -17,3 +17,11 @@ nights), so 3, 5, 9 and the replace question (6, now 'Replace with a smaller set
 11. 07-settings.png: the Settings page with the Flats box (flat focus window, 250 steps)
 12. 04-ticks.png: the Ingest page of a real night with two flat sets (each under its target) and one row unticked
     (☐, State 'Left on the source'), the notes naming the night
+
+0.3.0 (M3, 2 Dec 2026): the sidebar now has four pages (Catalogue is page 2), so every shot showing the sidebar is
+reshot (1-12), plus three new:
+
+13. 10-catalogue-night.png: the Catalogue on W:\ grouped by Night, the newest nights open
+14. 10-catalogue-target.png: the Catalogue grouped by Target, HD219134 selected (its series line on the status bar)
+15. 10-night.png: one night's page (an ingested night with Output, a series and a note)
+

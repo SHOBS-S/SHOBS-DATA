@@ -1,6 +1,6 @@
 # 3. The first run: your library
 
-The first time SHOBS-DATA starts it opens on the **Welcome** page. **Ingest** and **Ingest log** are greyed in the
+The first time SHOBS-DATA starts it opens on the **Welcome** page. **Ingest**, **Catalogue** and **Ingest log** are greyed in the
 sidebar until you have chosen a library: there is nowhere to put frames yet.
 
 ## Choose the library folder
