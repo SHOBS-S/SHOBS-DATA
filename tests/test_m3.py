@@ -539,3 +539,99 @@ def test_heading_folder_and_export_link(app, tmp_path):
     cp.export()
     links = [w for w in cp.export_row.winfo_children() if isinstance(w, data_app.Link)]
     assert links and links[0].path == p
+
+
+# ---- the follow-up check's cases (Fable, 2 Dec 2026) -------------------------------------------------------------
+def test_target_names_inside_light_names_never_hide_a_night(lib):
+    lights(os.path.join(lib, "Exoplanet", "Flat Galaxy", "10Nov26", "Lights"), 2, "Flat Galaxy",
+           when=datetime(2026, 11, 11, 2, 0))
+    lights(os.path.join(lib, "Variables", "M31", "10Nov26", "Lights"), 2, "M31_60s_gain100_offset50",
+           when=datetime(2026, 11, 11, 3, 0))
+    hd = os.path.join(lib, "Variables", "HD1", "10Nov26", "Lights")
+    lights(hd, 4, "HD1", when=datetime(2026, 11, 11, 4, 0))
+    lights(hd, 1, "HD1_Bias test", when=datetime(2026, 11, 11, 5, 0))
+    synth.frame(os.path.join(hd, "MasterDark.fits"), "dark", T0, exptime=0.75)
+    cat = catalogue.read(lib)
+    got = {n.target: n.n_lights for n in cat.nights if n.night_label == "10Nov26"}
+    assert got == {"Flat Galaxy": 2, "M31": 2, "HD1": 5}
+    assert catalogue.light_names(["Dark_1.fit", "MasterFlat.fits", "Master_Bias.fit", "Offset_2.fit",
+                                  "Light_Dark Nebula.fit", "Light_V Zero Cam.fit"]) == \
+        ["Light_Dark Nebula.fit", "Light_V Zero Cam.fit"]
+
+
+def test_frames_loose_in_a_work_folder_are_listed(lib):
+    synth.frame(os.path.join(lib, "Variables", "Stray_HD 219134_0000.fit"), "light", T0, "HD 219134", exptime=0.75)
+    lights(os.path.join(lib, "Variables", "Lights"), 1, "X", when=T0)
+    cat = catalogue.read(lib)
+    un = dict(cat.unread)
+    assert un.get("Variables") == un.get(os.path.join("Variables", "Lights")) == \
+        "frames loose in a Work folder: file them under a target"
+
+
+def test_a_stray_frame_never_swallows_a_bigger_loose_night(lib):
+    w = os.path.join(lib, "Exoplanet", "Matthew Garrod", "WASP-2")
+    lights(os.path.join(w, "night1"), 5, "WASP-2", when=datetime(2026, 11, 5, 2, 0), exptime=60)
+    synth.frame(os.path.join(w, "Stray_WASP-2.fit"), "light", datetime(2026, 11, 5, 3, 0), "WASP-2", exptime=60)
+    cat = catalogue.read(lib)
+    rows = sorted((os.path.basename(n.folder), n.n_lights, len(n.extra)) for n in cat.nights if n.target == "WASP-2")
+    assert rows == [("WASP-2", 1, 0), ("night1", 5, 0)]
+
+
+def test_a_lights_folder_in_a_subfolder_of_a_dated_night_merges(lib):
+    lights(os.path.join(lib, "Variables", "HD219134", "30Nov26", "Defocus Test2", "Lights"), 2, "HD 219134",
+           when=T0 + timedelta(hours=1))
+    cat = catalogue.read(lib)
+    n = [x for x in cat.nights if x.night_label == "30Nov26"]
+    assert len(n) == 1 and n[0].all_lights == 5
+
+
+def test_multi_night_folder_found_by_its_later_night(lib):
+    synth.frame(os.path.join(lib, "Variables", "BL Cam", "Lights", "Light_BL Cam_9999.fit"), "light",
+                datetime(2026, 10, 25, 2, 0), "BL Cam", exptime=120)
+    cat = catalogue.read(lib)
+    assert "BL Cam" in [n.target for n in catalogue.select(cat, start=date(2026, 10, 22), end=date(2026, 10, 30))]
+    assert "BL Cam" in [n.target for n in catalogue.select(cat, find="24Oct26")]
+
+
+def test_second_read_lists_no_unchanged_folder(lib, monkeypatch):
+    catalogue.read(lib)
+    scans = []
+    real = catalogue._scan
+    monkeypatch.setattr(catalogue, "_scan", lambda f: scans.append(f) or real(f))
+    reads = []
+    monkeypatch.setattr(catalogue.fitsinfo, "read_header", lambda p: reads.append(p) or {})
+    catalogue.read(lib)
+    assert not reads                                              # no header opened again (flats' focus cached)
+    lights_lists = [f for f in scans if os.path.basename(f) == "Flats"]
+    assert not lights_lists                                       # sizes: an unchanged Flats folder is not listed
+
+
+def test_settings_change_without_new_library_keeps_the_catalogue(app):
+    cp = _show(app)
+    sp = app.settings_page
+    app.show_page(data_app.SETTINGS_PAGE)
+    sp.night_style.set("iso")
+    sp.save()
+    assert cp.cat is not None
+
+
+def test_closing_asks_about_an_unsaved_note(app):
+    cp = _show(app)
+    n = next(n for n in cp.cat.nights if n.night_label == "30Nov26")
+    cp.show_night(n)
+    cp.note.insert("1.0", "Before closing")
+    app.answers = ["save"]
+    assert cp.keep_or_lose_note()
+    assert catalogue.read_note(n.folder) == "Before closing"
+
+
+def test_open_night_vanished_goes_back_without_asking(app):
+    import shutil
+    cp = _show(app)
+    n = next(n for n in cp.cat.nights if n.night_label == "1Dec26")
+    cp.show_night(n)
+    cp.note.insert("1.0", "pending")
+    shutil.rmtree(n.folder)
+    app.answers = []
+    cp.read()
+    assert app.jobs.wait(60) and cp.night is None and not app.asked

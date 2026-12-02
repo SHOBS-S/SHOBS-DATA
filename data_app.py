@@ -546,7 +546,10 @@ class SettingsPage:
         if self.save_why():
             return
         first = self.first_run
-        changed = (os.path.normpath(self.library.get().strip()) != (self.app.prefs.get("library") or "")
+        new_library = os.path.normpath(self.library.get().strip()) != (self.app.prefs.get("library") or "")
+        if new_library and not self.app.catalogue_page.keep_or_lose_note():
+            return
+        changed = (new_library
                    or self.night_style.get() != self.app.prefs.get("night_style")
                    or self.flat_focus_value() != self.app.prefs.get("flat_focus_steps"))
         self.app.prefs["library"] = os.path.normpath(self.library.get().strip())
@@ -560,6 +563,7 @@ class SettingsPage:
                      f"flat focus window {self.app.prefs['flat_focus_steps']} steps")
         if changed:
             self.app.ingest_page.reset("Settings changed: scan the source again.")
+        if new_library:
             self.app.catalogue_page.library_changed()
         self.app.refresh_steps()
         if first:
@@ -1638,8 +1642,9 @@ class CataloguePage:
         if self.night is not None:                 # the open night, as just read
             again = next((n for n in cat.nights if catalogue.norm_path(n.folder) ==
                           catalogue.norm_path(self.night.folder)), None)
-            if again is None:
-                self.back()
+            if again is None:                      # its folder is gone: nothing to save a note into
+                self.night = None
+                self.list_frame.tkraise()
             else:
                 self.show_night(again)
         self.fill()
@@ -1762,7 +1767,17 @@ class CataloguePage:
             Link(r, self.app, os.path.join(self.cat.library, rel), rel).pack(side=tk.LEFT)
             ttk.Label(r, text=f"  {why}", style="Hint.TLabel").pack(side=tk.LEFT)
 
+    def flush(self):
+        """A list refill still waiting on the typing pause: do it now (Export and Open act on what is shown)."""
+        if self._fill_job is not None:
+            try:
+                self.app.after_cancel(self._fill_job)
+            except tk.TclError:
+                pass
+            self._fill_now()
+
     def export(self):
+        self.flush()
         if not self.shown:
             return
         if self.app.testing:
@@ -1832,6 +1847,7 @@ class CataloguePage:
         self.app.gates.add(self.reduce_button, lambda: "Comes in a later version (M6): SHOBS-P opening this night.")
 
     def open_night(self):
+        self.flush()
         n = self.selected()
         if n is not None:
             self.show_night(n)
@@ -2202,6 +2218,8 @@ class App(tk.Tk):
         """Closing while copying or deleting: ask, then stop after the current file and close. While a question is
         open the question is answered first."""
         if getattr(self, "_asking", False):
+            return
+        if not self.catalogue_page.keep_or_lose_note():
             return
         if not self.jobs.busy or self.jobs.label == "Reading the library":
             self.jobs.cancel.set()                    # a library read just stops: nothing is written
