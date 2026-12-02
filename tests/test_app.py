@@ -8,6 +8,7 @@ from datetime import datetime
 
 import pytest
 
+import data_app
 import ingest
 import settings
 import style
@@ -36,7 +37,7 @@ def test_first_run_then_ingest(app, tmp_path):
     synth.ssd(src)
     synth.library(lib)
     # first run: Settings, Ingest greyed, Use this library greyed until a real folder is typed
-    assert app.page_index == 2 and app.title_var.get() == "Welcome"
+    assert app.page_index == data_app.SETTINGS_PAGE and app.title_var.get() == "Welcome"
     app.refresh_gates()
     assert app.step_buttons[0].instate(["disabled"])
     sp = app.settings_page
@@ -85,7 +86,7 @@ def test_first_run_then_ingest(app, tmp_path):
     assert os.path.isfile(os.path.join(src, "Autorun", "Dark", "Dark_120.0s_0000.fit"))
     assert ip.go_button.instate(["disabled"]) and ip.go_why().startswith("Done.")
     # the log page lists it
-    app.show_page(1)
+    app.show_page(data_app.PAGES.index("Ingest log"))
     assert len(app.log_page.tree.get_children()) == 1
     assert "29Nov26" in app.log_page.detail.get("1.0", tk.END)
 
@@ -320,7 +321,7 @@ def test_settings_flat_focus_window_saved_and_used(app, tmp_path):
     ip = _ready(app, src, lib)
     assert ip.plan.flat_focus == 250
     sp = app.settings_page
-    app.show_page(2)
+    app.show_page(data_app.SETTINGS_PAGE)
     sp.refresh()
     app.update()
     assert sp._fbox_shown                                 # shown once a library is set (not on the first-run page)

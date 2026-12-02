@@ -192,8 +192,8 @@ def s4_window():
     app = data_app.App(testing=True)
     try:
         app.update()
-        check("window opens on the first-run page", app.page_index == 2)
-        for i in range(3):
+        check("window opens on the first-run page", app.page_index == data_app.SETTINGS_PAGE)
+        for i in range(len(data_app.PAGES)):
             app.prefs["library"] = TMP
             app.show_page(i)
             app.update()

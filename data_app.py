@@ -12,10 +12,12 @@ import queue
 import re
 import sys
 import threading
+import time
 import traceback
 import tkinter as tk
 from tkinter import filedialog, ttk
 
+import catalogue
 import ingest
 import settings
 import style
@@ -23,10 +25,13 @@ from style import px
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 APP_USER_MODEL_ID = "ShilohHill.SHOBS-DATA"
-PAGES = ("Ingest", "Ingest log", "Settings")
+PAGES = ("Ingest", "Catalogue", "Ingest log", "Settings")
+SETTINGS_PAGE = PAGES.index("Settings")
 SUBTITLES = {
     "Ingest": "Copy a night's frames from the ASIAIR, the camera's own storage or any folder into your library, each "
               "copy proven against its original. The originals are never changed.",
+    "Catalogue": "Every night in the library, from its folders and each night's ingest log. Folders filed by hand "
+                 "count too. Click any folder or file name to see where it is.",
     "Ingest log": "Every ingest: when, from where, how many files, and anything that did not verify.",
     "Settings": "Where your library is, how night folders are named, and which flats go with which lights.",
 }
@@ -1247,6 +1252,7 @@ class IngestPage:
             self.app.refresh_gates()
             return
         self.result = res
+        self.app.catalogue_page.stale = True             # new nights: the catalogue reads the library again
         self.fill()
         p = self.plan
         ok = res.files_ok
@@ -1395,6 +1401,564 @@ def style_follow(label, container, pad: int = 40):
     container.bind("<Configure>", on, add="+")
 
 
+# ---- Catalogue (M3) ---------------------------------------------------------------------------------------------------
+class Link(ttk.Label):
+    """A path you can click: shows where it is (a folder opened, a file's folder opened with the file selected), never
+    opens the file itself (John, 2 Dec 2026)."""
+
+    def __init__(self, parent, app, path: str, text: str | None = None, **kw):
+        super().__init__(parent, text=text if text is not None else path, style="Link.TLabel", cursor="hand2", **kw)
+        self.app, self.path = app, path
+        self.bind("<Button-1>", lambda _e: show_where(app, self.path))
+        Tip(self, lambda: "Show where it is: " + self.path)
+
+
+def show_where(app, path: str) -> None:
+    if app.testing:
+        app.shown.append(path)
+        return
+    if catalogue.reveal(path):
+        app.set_status(f"Showing {path} in the file manager.")
+    else:
+        app.set_status(f"⚠ {path} is not there any more: read the library again.")
+
+
+CAT_COLS = ("first", "work", "lights", "flats", "source", "results", "series", "size")
+CAT_HEADS = {"first": "Target", "work": "Work", "lights": "Lights", "flats": "Flats", "source": "From",
+             "results": "Night results (Output)", "series": "In a series", "size": "Size"}
+
+
+class CataloguePage:
+    """Every night in the library (catalogue.py), grouped by night or by target, with a page for one night."""
+
+    def __init__(self, app: "App", parent):
+        self.app = app
+        self.cat: catalogue.Catalogue | None = None
+        self.stale = True
+        self.shown: list = []
+        self.rows: dict = {}                       # iid → Night
+        self.night: catalogue.Night | None = None  # the night on the one-night page
+        f = self.frame = ttk.Frame(parent, style="Card.TFrame")
+        st = ttk.Style(f)
+        st.configure("Link.TLabel", background=style.CARD, foreground=style.OK, font=style.font(10, "underline"))
+        self.list_frame = ttk.Frame(f, style="Card.TFrame")
+        self.night_frame = ttk.Frame(f, style="Card.TFrame")
+        for w in (self.list_frame, self.night_frame):
+            w.place(relx=0, rely=0, relwidth=1, relheight=1)
+        self._build_list(self.list_frame)
+        self._build_night(self.night_frame)
+        self.list_frame.tkraise()
+
+    # -- the list
+    def _build_list(self, f):
+        app = self.app
+        row = ttk.Frame(f, style="Card.TFrame")
+        row.pack(fill=tk.X)
+        ttk.Label(row, text="Find a star", style="Bold.TLabel").pack(side=tk.LEFT)
+        self.find = tk.StringVar()
+        e = ttk.Entry(row, textvariable=self.find, width=22)
+        e.pack(side=tk.LEFT, padx=(px(f, 6), px(f, 14)))
+        ttk.Label(row, text="Work", style="Bold.TLabel").pack(side=tk.LEFT)
+        self.work = tk.StringVar(value="All")
+        ttk.Combobox(row, textvariable=self.work, state="readonly", width=11,
+                     values=("All", "Exoplanet", "Variables", "Discovery", "Unsorted")).pack(
+            side=tk.LEFT, padx=(px(f, 6), px(f, 14)))
+        ttk.Label(row, text="Nights from", style="Bold.TLabel").pack(side=tk.LEFT)
+        self.start = tk.StringVar()
+        ttk.Entry(row, textvariable=self.start, width=10).pack(side=tk.LEFT, padx=(px(f, 6), px(f, 4)))
+        ttk.Label(row, text="to", style="Card.TLabel").pack(side=tk.LEFT)
+        self.end = tk.StringVar()
+        ttk.Entry(row, textvariable=self.end, width=10).pack(side=tk.LEFT, padx=(px(f, 4), px(f, 14)))
+        ttk.Label(row, text="Results", style="Bold.TLabel").pack(side=tk.LEFT)
+        self.results = tk.StringVar(value="Any")
+        ttk.Combobox(row, textvariable=self.results, state="readonly", width=12,
+                     values=("Any", "Reduced", "Not reduced")).pack(side=tk.LEFT, padx=(px(f, 6), 0))
+        row2 = ttk.Frame(f, style="Card.TFrame")
+        row2.pack(fill=tk.X, pady=(px(f, 6), 0))
+        ttk.Label(row2, text="Group by", style="Bold.TLabel").pack(side=tk.LEFT)
+        self.group = tk.StringVar(value="night")
+        for val, words in (("night", "Night"), ("target", "Target")):
+            ttk.Radiobutton(row2, text=words, value=val, variable=self.group, style="Card.TRadiobutton").pack(
+                side=tk.LEFT, padx=(px(f, 6), 0))
+        self.read_button = style.green_button(row2, "Read the library again", self.read)
+        self.read_button.pack(side=tk.LEFT, padx=(px(f, 24), 0))
+        app.gates.add(self.read_button, self.read_why)
+        self.export_button = ttk.Button(row2, text="Export CSV…", command=self.export)
+        self.export_button.pack(side=tk.LEFT, padx=(px(f, 8), 0))
+        app.gates.add(self.export_button, lambda: "" if self.shown else "Nothing to export: no nights shown.")
+        self.hint = tk.StringVar()
+        self.hint_label = ttk.Label(f, textvariable=self.hint, style="Hint.TLabel", justify=tk.LEFT)
+        self.hint_label.pack(anchor="w", fill=tk.X, pady=(px(f, 4), px(f, 6)))
+        style_follow(self.hint_label, f)
+        tf = ttk.Frame(f, style="Card.TFrame")
+        tf.pack(fill=tk.BOTH, expand=True)
+        self.tree = ttk.Treeview(tf, columns=CAT_COLS, show="tree headings", selectmode="browse", height=12)
+        self.tree.heading("#0", text="")
+        self.tree.column("#0", width=px(f, 24), stretch=False)
+        widths = {"first": 190, "work": 78, "lights": 96, "flats": 52, "source": 112, "results": 250,
+                  "series": 190, "size": 64}
+        for c in CAT_COLS:
+            self.tree.heading(c, text=CAT_HEADS[c])
+            self.tree.column(c, width=px(f, widths[c]), anchor="center" if c in ("flats", "size") else "w",
+                             stretch=c in ("results", "series", "first"))
+        sb = ttk.Scrollbar(tf, orient=tk.VERTICAL, command=self.tree.yview)
+        self.tree.configure(yscrollcommand=sb.set)
+        self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        sb.pack(side=tk.LEFT, fill=tk.Y)
+        self.tree.tag_configure("group", background="#eef3f6", font=style.font(10, "bold"))
+        self.tree.tag_configure("warn", foreground=style.WARN_FG)
+        style.HeadingTips(self.tree, {
+            "results": "What is in the night's Output folder. Where each result was sent (AAVSO, ExoFOP, ExoClock) "
+                       "comes with the ledger (M4).",
+            "series": "The SHOBS-P series file (.cvseries) that holds this night: the one holding most nights first, "
+                      "and how many other series files also hold it. All of them are on the night's page.",
+            "source": "Own (ingested) = brought in by SHOBS-DATA; else the camera, or MicroObservatory.",
+            "lights": "Lights and their exposure (+ more lights filed inside the night, e.g. a Defocus Test folder)."})
+        self.tree.bind("<Double-1>", lambda _e: self.open_night())
+        self.tree.bind("<Return>", lambda _e: self.open_night())
+        self.tree.bind("<<TreeviewSelect>>", lambda _e: self.on_select())
+        self.group_lines: dict = {}
+        self.unread_var = tk.StringVar()
+        urow = ttk.Frame(f, style="Card.TFrame")
+        urow.pack(fill=tk.X, pady=(px(f, 6), 0))
+        self.unread_label = ttk.Label(urow, textvariable=self.unread_var, style="Hint.TLabel")
+        self.unread_label.pack(side=tk.LEFT)
+        self.unread_link = ttk.Label(urow, text="Show them", style="Link.TLabel", cursor="hand2")
+        self.unread_link.bind("<Button-1>", lambda _e: self.toggle_unread())
+        self.unread_box = ttk.Frame(f, style="Card.TFrame")
+        self.unread_open = False
+        btns = ttk.Frame(f, style="Card.TFrame")
+        btns.pack(anchor="w", pady=(px(f, 6), 0), side=tk.BOTTOM)
+        self.open_button = ttk.Button(btns, text="Open night", command=self.open_night)
+        self.open_button.pack(side=tk.LEFT)
+        app.gates.add(self.open_button, self.night_why)
+        self.folder_button = ttk.Button(btns, text="Show its folder", command=lambda: self.selected() and show_where(
+            app, self.selected().folder))
+        self.folder_button.pack(side=tk.LEFT, padx=(px(f, 8), 0))
+        app.gates.add(self.folder_button, self.night_why)
+        for v in (self.find, self.work, self.start, self.end, self.results, self.group):
+            v.trace_add("write", lambda *_: self.fill())
+
+    def on_select(self):
+        sel = self.tree.selection()
+        if sel and sel[0] not in self.rows:            # a heading row: its whole line on the status bar
+            v = self.tree.item(sel[0], "values")
+            line = self.group_lines.get(v[0] if v else "", "")
+            if line:
+                self.app.set_status(line)
+        elif sel:
+            n = self.rows[sel[0]]
+            self.app.set_status(f"{n.target}, {n.night_label}: {catalogue.results_words(n)} · in a series: "
+                                f"{', '.join(s.name for s in n.series) or 'no'}")
+        self.app.refresh_gates()
+
+    def read_why(self) -> str:
+        if not self.app.prefs.get("library"):
+            return "Choose your library first (Settings)."
+        if self.app.jobs.busy:
+            return "Wait for the running job to finish."
+        return ""
+
+    def night_why(self) -> str:
+        return "" if self.selected() else "Select a night in the list (a row under a heading)."
+
+    def selected(self):
+        sel = self.tree.selection()
+        return self.rows.get(sel[0]) if sel else None
+
+    def refresh(self):
+        self.list_frame.tkraise() if self.night is None else self.night_frame.tkraise()
+        if self.stale and not self.read_why():
+            self.read()
+        else:
+            self.fill()
+
+    def read(self):
+        lib = self.app.prefs.get("library") or ""
+        if self.read_why():
+            return
+        self.stale = False
+        self.app.set_status("Reading the library…")
+        self.app.jobs.run(lambda step, cancel: catalogue.read(lib, step, cancel), self.read_done, "Reading the library")
+
+    def read_done(self, cat, exc):
+        if exc is not None:
+            self.stale = True
+            self.app.set_status(f"✖ Could not read the library: {exc}. Details are in {settings.log_path()}.")
+            return
+        if cat is None:
+            return
+        self.cat = cat
+        if self.night is not None:                 # the open night, as just read
+            again = next((n for n in cat.nights if catalogue.norm_path(n.folder) ==
+                          catalogue.norm_path(self.night.folder)), None)
+            if again is None:
+                self.back()
+            else:
+                self.show_night(again)
+        self.fill()
+
+    def filters(self):
+        return dict(find=self.find.get(), work=self.work.get(), start=catalogue.parse_day(self.start.get()),
+                    end=catalogue.parse_day(self.end.get()), results=self.results.get())
+
+    def fill(self):
+        t = self.tree
+        keep = self.selected()
+        t.delete(*t.get_children())
+        self.rows = {}
+        by_target = self.group.get() == "target"
+        t.heading("first", text="Night" if by_target else "Target")
+        bad = catalogue.day_problem(self.start.get()) or catalogue.day_problem(self.end.get())
+        if self.cat is None:
+            self.shown = []
+            self.hint.set("Reading the library…" if self.app.jobs.busy else "Read the library to see its nights.")
+            self.app.refresh_gates()
+            return
+        self.shown = catalogue.select(self.cat, **self.filters())
+        tip = ("Finds a star by its name (spaces and capitals don't matter: HD219134 = HD 219134) or by any part "
+               "of a folder name. A night's note is searched too. Double-click a night to open it.")
+        self.hint.set(f"⚠ {bad}" if bad else tip)
+        self.hint_label.configure(style="Warn.TLabel" if bad else "Hint.TLabel")
+        groups = catalogue.by_target(self.shown) if by_target else \
+            [(d, None, ns) for d, ns in catalogue.by_night(self.shown)]
+        sel_iid = None
+        self.group_lines = {}
+        for gi, (key, name, ns) in enumerate(groups):
+            lights = sum(n.all_lights for n in ns)
+            size = catalogue.size_words(sum(n.size for n in ns))
+            red = sum(1 for n in ns if n.reduced)
+            if by_target:
+                dated = sorted(n.night for n in ns if n.night)
+                when = (f"first {ingest.night_name(dated[0])} · " if len(dated) > 1 else "") + \
+                    (f"last {ingest.night_name(dated[-1])}, {catalogue.ago_words(dated[-1])}" if dated else "")
+                ss = sorted(catalogue.target_series(ns), key=lambda s: (-s.n_nights, -s.mtime))
+                ser = (f"{ss[0].name} ({sum(1 for n in ns if ss[0] in n.series)} of {len(ns)})" +
+                       (f" +{len(ss) - 1} more" if len(ss) > 1 else "")) if ss else "—"
+                cells = (name, " / ".join(sorted({n.work for n in ns})), ingest.nof(len(ns), "night"), "",
+                         f"{red} reduced", when, ser, size)
+                self.group_lines[name] = catalogue.target_head(name, ns, self.cat) + \
+                    (" — " + catalogue.series_line(ns, self.cat) if catalogue.series_line(ns, self.cat) else "")
+            else:
+                head = catalogue.night_head(key, ns)
+                cells = (head.split(" · ")[0].replace("Night of ", "").split(" (")[0], "", f"{lights} lights", "",
+                         ingest.nof(len({n.key for n in ns}), "target"), f"{red} of {len(ns)} reduced", "", size)
+                self.group_lines[cells[0]] = head
+            gid = t.insert("", tk.END, text="", open=gi < 3 or len(groups) <= 6, values=cells, tags=("group",))
+            for n in ns:
+                first = n.night_label if by_target else n.target
+                res = catalogue.results_words(n)
+                iid = t.insert(gid, tk.END, text="", values=(
+                    first, n.work, catalogue.lights_words(n), n.n_flats, n.source_words(), res,
+                    catalogue.series_words(n), catalogue.size_words(n.size)),
+                    tags=("warn",) if res.startswith("⚠") else ())
+                self.rows[iid] = n
+                if keep is not None and n.folder == keep.folder:
+                    sel_iid = iid
+        if sel_iid:
+            t.selection_set(sel_iid)
+            t.see(sel_iid)
+        nun = len(self.cat.unread)
+        self.unread_var.set(f"{ingest.nof(nun, 'folder')} in the library {'is' if nun == 1 else 'are'} not read as "
+                            f"nights (no lights with a date in them)." if nun else "")
+        if nun:
+            self.unread_link.pack(side=tk.LEFT, padx=(px(self.frame, 8), 0))
+        else:
+            self.unread_link.pack_forget()
+        self._fill_unread()
+        self.app.set_status(catalogue.summary(self.cat, self.shown) +
+                            f" Library read {human_time(max(0.0, time.time() - self.cat.read_at))} ago.")
+        self.app.refresh_gates()
+
+    def toggle_unread(self):
+        self.unread_open = not self.unread_open
+        self._fill_unread()
+
+    def _fill_unread(self):
+        box = self.unread_box
+        for w in box.winfo_children():
+            w.destroy()
+        if not (self.unread_open and self.cat and self.cat.unread):
+            box.pack_forget()
+            self.unread_link.configure(text="Show them")
+            return
+        self.unread_link.configure(text="Hide them")
+        box.pack(fill=tk.X, after=self.unread_label.master)
+        for rel, why in self.cat.unread:
+            r = ttk.Frame(box, style="Card.TFrame")
+            r.pack(anchor="w")
+            Link(r, self.app, os.path.join(self.cat.library, rel), rel).pack(side=tk.LEFT)
+            ttk.Label(r, text=f"  {why}", style="Hint.TLabel").pack(side=tk.LEFT)
+
+    def export(self):
+        if not self.shown:
+            return
+        if self.app.testing:
+            path = self.app.answers.pop(0) if self.app.answers else ""
+        else:
+            path = filedialog.asksaveasfilename(parent=self.app, title="Export the catalogue", defaultextension=".csv",
+                                                initialfile="SHOBS-DATA catalogue.csv",
+                                                filetypes=[("CSV", "*.csv")])
+        if not path:
+            return
+        try:
+            catalogue.export_csv(path, self.shown)
+        except OSError as exc:
+            self.app.set_status(f"✖ Could not write {path}: {exc}")
+            return
+        self.app.set_status(f"Exported {ingest.nof(len(self.shown), 'target-night')} to {path}.")
+
+    # -- one night
+    def _build_night(self, f):
+        top = ttk.Frame(f, style="Card.TFrame")
+        top.pack(fill=tk.X)
+        ttk.Button(top, text="← Catalogue", command=self.back).pack(side=tk.LEFT)
+        self.night_title = tk.StringVar()
+        ttk.Label(top, textvariable=self.night_title, style="Section.TLabel").pack(side=tk.LEFT, padx=(px(f, 14), 0))
+        self.where_row = ttk.Frame(f, style="Card.TFrame")
+        self.where_row.pack(fill=tk.X, pady=(px(f, 4), px(f, 6)))
+        body = ttk.Frame(f, style="Card.TFrame")
+        body.pack(fill=tk.BOTH, expand=True)
+        self.text = tk.Text(body, wrap="word", font=style.font(10), bg=style.CARD, relief="flat", borderwidth=0,
+                            height=14, cursor="arrow", padx=px(f, 2))
+        sb = ttk.Scrollbar(body, orient=tk.VERTICAL, command=self.text.yview)
+        self.text.configure(yscrollcommand=sb.set)
+        self.text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        sb.pack(side=tk.LEFT, fill=tk.Y)
+        self.text.tag_configure("h", font=style.font(11, "bold"), foreground=style.SIDE, spacing1=px(f, 8),
+                                spacing3=px(f, 2))
+        self.text.configure(tabs=(px(f, 118),))
+        self.text.tag_configure("k", font=style.font(10, "bold"), lmargin1=px(f, 6), lmargin2=px(f, 118))
+        self.text.tag_configure("v", lmargin1=px(f, 6), lmargin2=px(f, 118))
+        self.text.tag_configure("hint", foreground=style.HINT)
+        self.text.tag_configure("warn", foreground=style.WARN_FG, background=style.WARN_BG)
+        self.text.tag_configure("link", foreground=style.OK, underline=True)
+        self.text.tag_bind("link", "<Enter>", lambda _e: self.text.configure(cursor="hand2"))
+        self.text.tag_bind("link", "<Leave>", lambda _e: self.text.configure(cursor="arrow"))
+        self.links: dict = {}                        # tag → path
+        nrow = ttk.Frame(f, style="Card.TFrame")
+        nrow.pack(fill=tk.X, pady=(px(f, 8), 0))
+        ttk.Label(nrow, text="Night note", style="Section.TLabel").pack(anchor="w")
+        ttk.Label(nrow, text="Kept with the night (night_note.txt in its folder) and searched by Find a star.",
+                  style="Hint.TLabel").pack(anchor="w")
+        self.note = tk.Text(nrow, height=3, wrap="word", font=style.font(10), relief="solid", borderwidth=1)
+        self.note.pack(fill=tk.X, pady=(px(f, 4), 0))
+        btns = ttk.Frame(f, style="Card.TFrame")
+        btns.pack(anchor="w", pady=(px(f, 8), 0))
+        self.save_note_button = style.green_button(btns, "Save note", self.save_note)
+        self.save_note_button.pack(side=tk.LEFT)
+        self.app.gates.add(self.save_note_button, self.note_why)
+        self.rename_button = ttk.Button(btns, text="Rename Ouput to Output…", command=self.rename)
+        self.rename_button.pack(side=tk.LEFT, padx=(px(f, 8), 0))
+        self.app.gates.add(self.rename_button, self.rename_why)
+        self.reduce_button = ttk.Button(btns, text="Reduce in SHOBS-P", command=lambda: None)
+        self.reduce_button.pack(side=tk.LEFT, padx=(px(f, 24), 0))
+        self.app.gates.add(self.reduce_button, lambda: "Comes in a later version (M6): SHOBS-P opening this night.")
+
+    def open_night(self):
+        n = self.selected()
+        if n is not None:
+            self.show_night(n)
+
+    def back(self):
+        self.night = None
+        self.list_frame.tkraise()
+        self.fill()
+
+    def note_why(self) -> str:
+        n = self.night
+        if n is None:
+            return "Open a night first."
+        if self.note.get("1.0", tk.END).strip() == (n.note or "").strip():
+            return "The note is saved (type to change it)."
+        return ""
+
+    def rename_why(self) -> str:
+        n = self.night
+        if n is None or not n.misspelled:
+            return "Nothing to rename: this night's results folder is spelled Output."
+        if self.app.jobs.busy:
+            return "Wait for the running job to finish."
+        return catalogue.rename_problem(n.misspelled[0])
+
+    def save_note(self):
+        n = self.night
+        if n is None:
+            return
+        text = self.note.get("1.0", tk.END).strip()
+        try:
+            catalogue.write_note(n.folder, text)
+        except OSError as exc:
+            self.app.set_status(f"✖ Could not save the note in {n.folder}: {exc}")
+            return
+        n.note = text
+        self.app.set_status(f"Note saved with {n.target} {n.night_label}." if text else
+                            f"Note removed from {n.target} {n.night_label}.")
+        self.app.refresh_gates()
+
+    def rename(self):
+        n = self.night
+        if n is None or self.rename_why():
+            return
+        o = n.misspelled[0]
+        new = catalogue.fixed_name(o.name)
+        key = ask(self.app, "Rename the results folder?",
+                  f"Rename '{o.name}' to '{new}' in {n.folder}?\n\nOnly the folder's name changes; nothing in it is "
+                  "touched. A SHOBS-P series or settings file that names the old folder keeps the old name.",
+                  [("no", "Leave it"), ("yes", "Rename")], safe="no", green="yes")
+        if key != "yes":
+            return
+        try:
+            catalogue.rename_output(o)
+        except OSError as exc:
+            self.app.set_status(f"✖ Could not rename {o.name}: {exc}")
+            return
+        settings.log(f"catalogue: renamed {o.folder} to {new}")
+        self.app.set_status(f"Renamed {o.name} to {new}. Reading the library again…")
+        self.read()
+
+    def _link(self, path: str, words: str | None = None):
+        tag = f"link{len(self.links)}"
+        self.links[tag] = path
+        self.text.insert(tk.END, words or path, ("link", tag, "v"))
+        self.text.tag_bind(tag, "<Button-1>", lambda _e, p=path: show_where(self.app, p))
+
+    def _kv(self, key: str, value: str = "", tags=()):
+        self.text.insert(tk.END, f"{key}\t", ("k",))
+        if value:
+            self.text.insert(tk.END, value, ("v", *tags))
+
+    def show_night(self, n):
+        self.night = n
+        self.night_frame.tkraise()
+        span = catalogue.night_head(n.night, [n]).split(" · ")[0].replace("Night of ", "night of ")
+        self.night_title.set(f"{n.target} · {span}")
+        for w in self.where_row.winfo_children():
+            w.destroy()
+        Link(self.where_row, self.app, n.folder).pack(side=tk.LEFT)
+        ttk.Label(self.where_row, text=f"  · {n.work} · {catalogue.size_words(n.size)}", style="Hint.TLabel").pack(
+            side=tk.LEFT)
+        tx = self.text
+        tx.configure(state="normal")
+        tx.delete("1.0", tk.END)
+        for tag in self.links:
+            tx.tag_delete(tag)
+        self.links = {}
+        tx.insert(tk.END, "The frames\n", ("h",))
+        bits = [catalogue.lights_words(n)]
+        if n.filter:
+            bits.append(f"filter {n.filter}")
+        if n.binning:
+            bits.append(f"bin {n.binning}")
+        if n.first:
+            bits.append("first " + local_hm(n.first, n.longitude))
+        if n.last and n.last != n.first:
+            bits.append("last " + local_hm(n.last, n.longitude) + " local")
+        self._kv("Lights", ", ".join(bits) + "   ")
+        self._link(n.lights_dir, os.path.basename(n.lights_dir))
+        tx.insert(tk.END, "\n")
+        for d, cnt in n.extra:
+            self._kv("", f"+ {cnt} more in ")
+            self._link(d, os.path.relpath(d, n.folder))
+            tx.insert(tk.END, "\n")
+        if n.said:
+            self._kv("", f"⚠ Their headers say IMAGETYP '{n.said}'; their names and folder say Light, so they are "
+                         "listed as lights.", ("warn",))
+            tx.insert(tk.END, "\n")
+        cam = [n.camera or "camera not named"]
+        if n.gain is not None:
+            cam.append(f"gain {n.gain:g}")
+        if n.offset is not None:
+            cam.append(f"offset {n.offset:g}")
+        if n.temp is not None:
+            cam.append(f"{n.temp:g} °C")
+        self._kv("Camera", " · ".join([cam[0], ", ".join(cam[1:])]) if len(cam) > 1 else cam[0])
+        tx.insert(tk.END, "\n")
+        if n.ra is not None:
+            self._kv("Pointing", ra_dec_words(n.ra, n.dec) + (f" · focus {n.focus:g}" if n.focus is not None else ""))
+            tx.insert(tk.END, "\n")
+        a0, a1 = n.airmass
+        if a0 is not None:
+            self._kv("Airmass", f"{a0:.2f}" + (f" – {a1:.2f}" if a1 is not None and abs(a1 - a0) > 0.005 else "")
+                     + " (first and last frame)")
+            tx.insert(tk.END, "\n")
+        if n.flat_dir:
+            self._kv("Flats", f"{n.n_flats}" + (f", focus {n.flat_focus:g}" if n.flat_focus is not None else "")
+                     + (" (lights at " + f"{n.focus:g})" if n.focus is not None and n.flat_focus is not None and
+                        abs(n.focus - n.flat_focus) > 0.5 else "") + "   ")
+            self._link(n.flat_dir, os.path.basename(n.flat_dir))
+        else:
+            self._kv("Flats", "none in the night folder")
+        tx.insert(tk.END, "\n")
+        darks = self._darks(n)
+        if darks:
+            self._kv("Darks", f"library set {darks[1]}   ")
+            self._link(darks[0], os.path.relpath(darks[0], self.cat.library) if self.cat else darks[0])
+            tx.insert(tk.END, "\n")
+        self._kv("From", n.source_words() + (f" · {n.ingested}" if n.ingested else ""))
+        if n.ingested:
+            tx.insert(tk.END, "   ")
+            self._link(os.path.join(n.folder, "ingest_log.txt"), "ingest log")
+        tx.insert(tk.END, "\n")
+        tx.insert(tk.END, "Night results (Output)\n", ("h",))
+        kinds = catalogue.result_kinds(n)
+        for o in n.misspelled:
+            self._kv("", f"⚠ A results folder is named '{o.name}', not Output (Rename… below).   ", ("warn",))
+            self._link(o.folder, o.name)
+            tx.insert(tk.END, "\n")
+        if not kinds:
+            self._kv("", "Nothing yet." if not n.outputs else "The Output folder is empty.", ("hint",))
+            if n.outputs:
+                tx.insert(tk.END, "   ")
+                self._link(n.outputs[0].folder, n.outputs[0].name)
+            tx.insert(tk.END, "\n")
+        for k, paths in kinds.items():
+            self._kv(k[:1].upper() + k[1:])
+            for i, p in enumerate(paths):
+                if i:
+                    tx.insert(tk.END, "\n")
+                    self._kv("")
+                self._link(p, os.path.basename(p))
+            tx.insert(tk.END, "\n")
+        if n.made_by:
+            self._kv("Made by", n.made_by + " (from its settings file)")
+            tx.insert(tk.END, "\n")
+        self._kv("In a series", "" if n.series else "No (a single night).")
+        for i, s in enumerate(n.series):
+            if i:
+                tx.insert(tk.END, "\n")
+                self._kv("")
+            self._link(s.path, s.name)
+            tx.insert(tk.END, f"  ({s.n_nights} nights)", ("hint",))
+        tx.insert(tk.END, "\n")
+        for s in n.series[:1]:
+            for p in s.reports[-1:] + s.times[:1]:
+                self._kv("", "with the series: ")
+                self._link(p, os.path.basename(p))
+                tx.insert(tk.END, "\n")
+        tx.insert(tk.END, "\nWhere each result was sent (AAVSO, ExoFOP, ExoClock) and what is still pending comes with "
+                          "the ledger (M4). The catalogue lists what is in the folder.\n", ("hint",))
+        tx.configure(state="disabled")
+        self.note.delete("1.0", tk.END)
+        self.note.insert("1.0", n.note or "")
+        self.app.set_status(f"{n.target}, {n.night_label}: {n.all_lights} lights, {n.n_flats} flats; "
+                            + ("reduced." if n.reduced else "not reduced yet."))
+        self.app.refresh_gates()
+
+    def _darks(self, n):
+        """The library's dark set for the lights' exposure, when there is one: (folder, words)."""
+        if self.cat is None or n.exptime is None:
+            return None
+        root = os.path.join(self.cat.library, "Darks")
+        for name in catalogue._listdir(root):
+            exp = ingest._exp_of_folder(name)
+            if exp is not None and abs(exp - n.exptime) < 1e-6:
+                p = os.path.join(root, name)
+                cnt = sum(1 for x in catalogue._listdir(p) if catalogue.is_fits(x))
+                return p, f"{name}, {ingest.nof(cnt, 'frame')}"
+        return None
+
+
 # ---- Ingest log -----------------------------------------------------------------------------------------------------
 class LogPage:
     COLS = ("when", "source", "files", "verified", "failed", "deleted", "time")
@@ -1502,6 +2066,7 @@ class App(tk.Tk):
         self.testing = testing
         self.answers: list | None = None      # tests: answers to the next questions
         self.asked: list = []
+        self.shown: list = []                 # tests: what a link would have shown
         self.title(settings.APP_TITLE)
         self.configure(bg=style.FRAME_BG)
         self._set_window_icon()
@@ -1513,7 +2078,7 @@ class App(tk.Tk):
         self._build()
         self._place_window()
         self.refresh_steps()
-        self.show_page(2 if not self.prefs.get("library") else 0)
+        self.show_page(SETTINGS_PAGE if not self.prefs.get("library") else 0)
         self.set_status("First run: choose a library folder to start." if not self.prefs.get("library") else
                         f"Library: {self.prefs['library']}")
         settings.log(f"opened {settings.WRITTEN_BY}")
@@ -1603,9 +2168,9 @@ class App(tk.Tk):
 
     def step_why(self, i: int) -> str:
         """Ingest and Ingest log are greyed until there is a library; the other pages while a job runs."""
-        if i < 2 and not self.prefs.get("library"):
+        if i != SETTINGS_PAGE and not self.prefs.get("library"):
             return "Choose your library first (Settings)."
-        if self.jobs.busy and i != getattr(self, "page_index", None):
+        if self.jobs.busy and i != getattr(self, "page_index", None) and self.jobs.label != "Reading the library":
             return "Wait for the running job to finish."
         return ""
 
@@ -1656,9 +2221,10 @@ class App(tk.Tk):
         holder = ttk.Frame(card, style="Card.TFrame")
         holder.pack(fill=tk.BOTH, expand=True)
         self.ingest_page = IngestPage(self, holder)
+        self.catalogue_page = CataloguePage(self, holder)
         self.log_page = LogPage(self, holder)
         self.settings_page = SettingsPage(self, holder)
-        self.pages = [self.ingest_page, self.log_page, self.settings_page]
+        self.pages = [self.ingest_page, self.catalogue_page, self.log_page, self.settings_page]
         for p in self.pages:
             p.frame.place(relx=0, rely=0, relwidth=1, relheight=1)
         self.page_index = None
@@ -1679,7 +2245,7 @@ class App(tk.Tk):
         self.page_index = i
         page = self.pages[i]
         page.frame.tkraise()
-        self.title_var.set("Welcome" if i == 2 and not self.prefs.get("library") else PAGES[i])
+        self.title_var.set("Welcome" if i == SETTINGS_PAGE and not self.prefs.get("library") else PAGES[i])
         self.subtitle_var.set(SUBTITLES[PAGES[i]])
         for k, b in enumerate(self.step_buttons):
             b.configure(style="StepOn.TButton" if k == i else "Step.TButton")
