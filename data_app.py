@@ -560,6 +560,7 @@ class SettingsPage:
                      f"flat focus window {self.app.prefs['flat_focus_steps']} steps")
         if changed:
             self.app.ingest_page.reset("Settings changed: scan the source again.")
+            self.app.catalogue_page.library_changed()
         self.app.refresh_steps()
         if first:
             self.app.show_page(0)
@@ -1532,12 +1533,22 @@ class CataloguePage:
         self.open_button = ttk.Button(btns, text="Open night", command=self.open_night)
         self.open_button.pack(side=tk.LEFT)
         app.gates.add(self.open_button, self.night_why)
-        self.folder_button = ttk.Button(btns, text="Show its folder", command=lambda: self.selected() and show_where(
-            app, self.selected().folder))
+        self.folder_button = ttk.Button(btns, text="Show its folder", command=self.show_folder)
         self.folder_button.pack(side=tk.LEFT, padx=(px(f, 8), 0))
-        app.gates.add(self.folder_button, self.night_why)
+        app.gates.add(self.folder_button, self.folder_why)
+        self.export_row = ttk.Frame(btns, style="Card.TFrame")
+        self.export_row.pack(side=tk.LEFT, padx=(px(f, 24), 0))
+        self._fill_job = None
         for v in (self.find, self.work, self.start, self.end, self.results, self.group):
-            v.trace_add("write", lambda *_: self.fill())
+            v.trace_add("write", lambda *_: self.fill_soon())
+
+    def library_changed(self):
+        """Another library chosen: forget the old one's nights (and any open night) and read the new one next."""
+        self.cat = None
+        self.night = None
+        self.shown = []
+        self.stale = True
+        self.list_frame.tkraise()
 
     def on_select(self):
         sel = self.tree.selection()
@@ -1562,11 +1573,32 @@ class CataloguePage:
     def night_why(self) -> str:
         return "" if self.selected() else "Select a night in the list (a row under a heading)."
 
+    def heading_folder(self) -> str:
+        sel = self.tree.selection()
+        if not sel or sel[0] in self.rows or self.group.get() != "target":
+            return ""
+        v = self.tree.item(sel[0], "values")
+        return self.group_roots.get(v[0] if v else "", "")
+
+    def folder_why(self) -> str:
+        if self.selected() or self.heading_folder():
+            return ""
+        return "Select a night in the list (or, grouped by target, a star's heading)."
+
+    def show_folder(self):
+        n = self.selected()
+        p = n.folder if n is not None else self.heading_folder()
+        if p:
+            show_where(self.app, p)
+
     def selected(self):
         sel = self.tree.selection()
         return self.rows.get(sel[0]) if sel else None
 
     def refresh(self):
+        lib = self.app.prefs.get("library") or ""
+        if self.cat is not None and catalogue.norm_path(self.cat.library) != catalogue.norm_path(lib):
+            self.library_changed()
         self.list_frame.tkraise() if self.night is None else self.night_frame.tkraise()
         if self.stale and not self.read_why():
             self.read()
@@ -1581,12 +1613,26 @@ class CataloguePage:
         self.app.set_status("Reading the library…")
         self.app.jobs.run(lambda step, cancel: catalogue.read(lib, step, cancel), self.read_done, "Reading the library")
 
+    def on_page(self) -> bool:
+        return getattr(self.app, "page_index", None) == PAGES.index("Catalogue")
+
     def read_done(self, cat, exc):
         if exc is not None:
             self.stale = True
-            self.app.set_status(f"✖ Could not read the library: {exc}. Details are in {settings.log_path()}.")
+            if isinstance(exc, catalogue.NotThere):
+                self.app.set_status(f"✖ {exc}.")
+            else:
+                self.app.set_status(f"✖ Could not read the library: {exc}. Details are in {settings.log_path()}.")
+            self.fill()
             return
-        if cat is None:
+        if cat is None:                            # called off (closing): read again next time
+            self.stale = True
+            return
+        lib = self.app.prefs.get("library") or ""
+        if catalogue.norm_path(cat.library) != catalogue.norm_path(lib):
+            self.stale = True                      # the library changed while it was being read
+            if self.on_page():
+                self.read()
             return
         self.cat = cat
         if self.night is not None:                 # the open night, as just read
@@ -1602,6 +1648,23 @@ class CataloguePage:
         return dict(find=self.find.get(), work=self.work.get(), start=catalogue.parse_day(self.start.get()),
                     end=catalogue.parse_day(self.end.get()), results=self.results.get())
 
+    def fill_soon(self):
+        """Typing in Find a star: the list is refilled once typing pauses (0.2 s), not at every key."""
+        if self._fill_job is not None:
+            try:
+                self.app.after_cancel(self._fill_job)
+            except tk.TclError:
+                pass
+        if self.app.testing:
+            self._fill_job = None
+            self.fill()
+            return
+        self._fill_job = self.app.after(200, self._fill_now)
+
+    def _fill_now(self):
+        self._fill_job = None
+        self.fill()
+
     def fill(self):
         t = self.tree
         keep = self.selected()
@@ -1613,6 +1676,8 @@ class CataloguePage:
         if self.cat is None:
             self.shown = []
             self.hint.set("Reading the library…" if self.app.jobs.busy else "Read the library to see its nights.")
+            self.unread_var.set("")
+            self.unread_link.pack_forget()
             self.app.refresh_gates()
             return
         self.shown = catalogue.select(self.cat, **self.filters())
@@ -1620,31 +1685,37 @@ class CataloguePage:
                "of a folder name. A night's note is searched too. Double-click a night to open it.")
         self.hint.set(f"⚠ {bad}" if bad else tip)
         self.hint_label.configure(style="Warn.TLabel" if bad else "Hint.TLabel")
+        filtered = any((self.find.get().strip(), self.work.get() != "All", self.start.get().strip(),
+                        self.end.get().strip(), self.results.get() != "Any"))
         groups = catalogue.by_target(self.shown) if by_target else \
             [(d, None, ns) for d, ns in catalogue.by_night(self.shown)]
         sel_iid = None
         self.group_lines = {}
+        self.group_roots = {}
         for gi, (key, name, ns) in enumerate(groups):
             lights = sum(n.all_lights for n in ns)
             size = catalogue.size_words(sum(n.size for n in ns))
             red = sum(1 for n in ns if n.reduced)
             if by_target:
                 dated = sorted(n.night for n in ns if n.night)
+                latest = max((n.latest for n in ns if n.night), default=None)
                 when = (f"first {ingest.night_name(dated[0])} · " if len(dated) > 1 else "") + \
-                    (f"last {ingest.night_name(dated[-1])}, {catalogue.ago_words(dated[-1])}" if dated else "")
+                    (f"last {ingest.night_name(latest)}, {catalogue.ago_words(latest)}" if latest else "")
                 ss = sorted(catalogue.target_series(ns), key=lambda s: (-s.n_nights, -s.mtime))
                 ser = (f"{ss[0].name} ({sum(1 for n in ns if ss[0] in n.series)} of {len(ns)})" +
                        (f" +{len(ss) - 1} more" if len(ss) > 1 else "")) if ss else "—"
                 cells = (name, " / ".join(sorted({n.work for n in ns})), ingest.nof(len(ns), "night"), "",
                          f"{red} reduced", when, ser, size)
-                self.group_lines[name] = catalogue.target_head(name, ns, self.cat) + \
-                    (" — " + catalogue.series_line(ns, self.cat) if catalogue.series_line(ns, self.cat) else "")
+                sline = catalogue.series_line(ns, self.cat)
+                self.group_lines[name] = catalogue.target_head(name, ns, self.cat) + (" — " + sline if sline else "")
+                self.group_roots[name] = catalogue.target_root(self.cat.library, ns[0])
             else:
                 head = catalogue.night_head(key, ns)
                 cells = (head.split(" · ")[0].replace("Night of ", "").split(" (")[0], "", f"{lights} lights", "",
                          ingest.nof(len({n.key for n in ns}), "target"), f"{red} of {len(ns)} reduced", "", size)
                 self.group_lines[cells[0]] = head
-            gid = t.insert("", tk.END, text="", open=gi < 3 or len(groups) <= 6, values=cells, tags=("group",))
+            gid = t.insert("", tk.END, text="", open=filtered or gi < 3 or len(groups) <= 6, values=cells,
+                           tags=("group",))
             for n in ns:
                 first = n.night_label if by_target else n.target
                 res = catalogue.results_words(n)
@@ -1660,14 +1731,15 @@ class CataloguePage:
             t.see(sel_iid)
         nun = len(self.cat.unread)
         self.unread_var.set(f"{ingest.nof(nun, 'folder')} in the library {'is' if nun == 1 else 'are'} not read as "
-                            f"nights (no lights with a date in them)." if nun else "")
+                            f"nights." if nun else "")
         if nun:
             self.unread_link.pack(side=tk.LEFT, padx=(px(self.frame, 8), 0))
         else:
             self.unread_link.pack_forget()
         self._fill_unread()
-        self.app.set_status(catalogue.summary(self.cat, self.shown) +
-                            f" Library read {human_time(max(0.0, time.time() - self.cat.read_at))} ago.")
+        if self.on_page() and self.night is None:
+            self.app.set_status(catalogue.summary(self.cat, self.shown) +
+                                f" Library read {human_time(max(0.0, time.time() - self.cat.read_at))} ago.")
         self.app.refresh_gates()
 
     def toggle_unread(self):
@@ -1707,6 +1779,10 @@ class CataloguePage:
             self.app.set_status(f"✖ Could not write {path}: {exc}")
             return
         self.app.set_status(f"Exported {ingest.nof(len(self.shown), 'target-night')} to {path}.")
+        for w in self.export_row.winfo_children():
+            w.destroy()
+        ttk.Label(self.export_row, text="Exported:", style="Hint.TLabel").pack(side=tk.LEFT)
+        Link(self.export_row, self.app, path, os.path.basename(path)).pack(side=tk.LEFT, padx=(px(self.frame, 4), 0))
 
     # -- one night
     def _build_night(self, f):
@@ -1759,8 +1835,27 @@ class CataloguePage:
         n = self.selected()
         if n is not None:
             self.show_night(n)
+        elif self.heading_folder():
+            show_where(self.app, self.heading_folder())
+
+    def note_pending(self) -> bool:
+        n = self.night
+        return n is not None and self.note.get("1.0", tk.END).strip() != (n.note or "").strip()
+
+    def keep_or_lose_note(self) -> bool:
+        """Leaving a night with a changed note: ask to save it (the safe answer). False when the save failed."""
+        if not self.note_pending():
+            return True
+        key = ask(self.app, "Save the note?", f"The note for {self.night.target} {self.night.night_label} has changed "
+                  "and is not saved yet.", [("lose", "Don't save"), ("save", "Save note")], safe="save",
+                  green="save")
+        if key == "save":
+            return self.save_note()
+        return True
 
     def back(self):
+        if not self.keep_or_lose_note():
+            return
         self.night = None
         self.list_frame.tkraise()
         self.fill()
@@ -1776,25 +1871,26 @@ class CataloguePage:
     def rename_why(self) -> str:
         n = self.night
         if n is None or not n.misspelled:
-            return "Nothing to rename: this night's results folder is spelled Output."
+            return "Nothing to rename: no results folder of this night is spelled Ouput."
         if self.app.jobs.busy:
             return "Wait for the running job to finish."
         return catalogue.rename_problem(n.misspelled[0])
 
-    def save_note(self):
+    def save_note(self) -> bool:
         n = self.night
         if n is None:
-            return
+            return False
         text = self.note.get("1.0", tk.END).strip()
         try:
             catalogue.write_note(n.folder, text)
         except OSError as exc:
             self.app.set_status(f"✖ Could not save the note in {n.folder}: {exc}")
-            return
+            return False
         n.note = text
         self.app.set_status(f"Note saved with {n.target} {n.night_label}." if text else
                             f"Note removed from {n.target} {n.night_label}.")
         self.app.refresh_gates()
+        return True
 
     def rename(self):
         n = self.night
@@ -1829,6 +1925,10 @@ class CataloguePage:
             self.text.insert(tk.END, value, ("v", *tags))
 
     def show_night(self, n):
+        same = self.night is not None and catalogue.norm_path(self.night.folder) == catalogue.norm_path(n.folder)
+        typed = self.note.get("1.0", tk.END).strip() if same and self.note_pending() else None
+        if not same and self.night is not None and not self.keep_or_lose_note():
+            return
         self.night = n
         self.night_frame.tkraise()
         span = catalogue.night_head(n.night, [n]).split(" · ")[0].replace("Night of ", "night of ")
@@ -1857,13 +1957,21 @@ class CataloguePage:
         self._kv("Lights", ", ".join(bits) + "   ")
         self._link(n.lights_dir, os.path.basename(n.lights_dir))
         tx.insert(tk.END, "\n")
+        if n.last_night:
+            self._kv("", f"⚠ These lights run from the night of {ingest.night_name(n.night)} to the night of "
+                         f"{ingest.night_name(n.last_night)}: more than one night in one folder. Give each night its "
+                         "own folder to see them apart.", ("warn",))
+            tx.insert(tk.END, "\n")
+        if n.problem:
+            self._kv("", f"⚠ {n.problem}; details are in {settings.log_path()}.", ("warn",))
+            tx.insert(tk.END, "\n")
         for d, cnt in n.extra:
             self._kv("", f"+ {cnt} more in ")
             self._link(d, os.path.relpath(d, n.folder))
             tx.insert(tk.END, "\n")
         if n.said:
-            self._kv("", f"⚠ Their headers say IMAGETYP '{n.said}'; their names and folder say Light, so they are "
-                         "listed as lights.", ("warn",))
+            self._kv("", f"Their headers say IMAGETYP '{n.said}'; their names and folder say Light, so they are "
+                         "listed as lights.", ("hint",))
             tx.insert(tk.END, "\n")
         cam = [n.camera or "camera not named"]
         if n.gain is not None:
@@ -1931,16 +2039,21 @@ class CataloguePage:
             self._link(s.path, s.name)
             tx.insert(tk.END, f"  ({s.n_nights} nights)", ("hint",))
         tx.insert(tk.END, "\n")
-        for s in n.series[:1]:
+        for s in n.series:
             for p in s.reports[-1:] + s.times[:1]:
-                self._kv("", "with the series: ")
+                self._kv("", f"with {s.name}: ")
                 self._link(p, os.path.basename(p))
                 tx.insert(tk.END, "\n")
         tx.insert(tk.END, "\nWhere each result was sent (AAVSO, ExoFOP, ExoClock) and what is still pending comes with "
                           "the ledger (M4). The catalogue lists what is in the folder.\n", ("hint",))
         tx.configure(state="disabled")
         self.note.delete("1.0", tk.END)
-        self.note.insert("1.0", n.note or "")
+        self.note.insert("1.0", typed if typed is not None else (n.note or ""))     # typed, unsaved text is kept
+        if n.misspelled:
+            o = n.misspelled[0]
+            self.rename_button.configure(text=f"Rename {o.name} to {catalogue.fixed_name(o.name)}…")
+        else:
+            self.rename_button.configure(text="Rename Ouput to Output…")
         self.app.set_status(f"{n.target}, {n.night_label}: {n.all_lights} lights, {n.n_flats} flats; "
                             + ("reduced." if n.reduced else "not reduced yet."))
         self.app.refresh_gates()
@@ -2090,7 +2203,8 @@ class App(tk.Tk):
         open the question is answered first."""
         if getattr(self, "_asking", False):
             return
-        if not self.jobs.busy:
+        if not self.jobs.busy or self.jobs.label == "Reading the library":
+            self.jobs.cancel.set()                    # a library read just stops: nothing is written
             self.destroy()
             return
         key = ask(self, "Stop and close?", "SHOBS-DATA is still working. Close now and it stops after the current "

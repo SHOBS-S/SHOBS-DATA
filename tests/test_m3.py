@@ -223,13 +223,159 @@ def test_second_read_uses_the_cache(lib, monkeypatch):
 
 
 def test_reveal_shows_the_place_not_the_file(tmp_path, monkeypatch):
-    f = tmp_path / "a.txt"
+    d = tmp_path / "V1,2 x"
+    d.mkdir()
+    f = d / "a,b.txt"
     f.write_text("x")
-    monkeypatch.setattr(catalogue.sys if hasattr(catalogue, "sys") else __import__("sys"), "platform", "win32")
-    assert catalogue.reveal_command(str(f))[:2] == ["explorer", "/select,"]
-    assert catalogue.reveal_command(str(tmp_path)) == ["explorer", os.path.normpath(str(tmp_path))]
-    monkeypatch.setattr(__import__("sys"), "platform", "darwin")
+    monkeypatch.setattr(catalogue.sys, "platform", "win32")
+    p = os.path.normpath(str(f))
+    assert catalogue.reveal_command(str(f)) == f'explorer /select,"{p}"'      # always quoted, commas and all
+    assert catalogue.reveal_command(str(d)) == f'explorer "{os.path.normpath(str(d))}"'
+    gone = str(tmp_path / "gone.txt")                                           # not a folder: still only /select
+    assert catalogue.reveal_command(gone).startswith("explorer /select,")
+    monkeypatch.setattr(catalogue.sys, "platform", "darwin")
     assert catalogue.reveal_command(str(f))[:2] == ["open", "-R"]
+    monkeypatch.setattr(catalogue.sys, "platform", "linux")
+    assert catalogue.reveal_command(str(f)) == ["xdg-open", os.path.normpath(str(d))]   # the folder, never the file
+
+
+# ---- the review's cases (Fable, 2 Dec 2026) ------------------------------------------------------------------------
+def test_odd_headers_and_a_bad_cache_never_stop_the_read(lib):
+    v = os.path.join(lib, "Variables", "Odd")
+    synth.frame(os.path.join(v, "1Nov26", "Lights", "Light_a.fit"), "light", datetime(2026, 11, 2, 2, 0), "Odd",
+                exptime=10, extra={"XBINNING": 0})
+    bad = os.path.join(v, "2Nov26", "Lights", "Light_b.fit")
+    synth.frame(bad, "light", datetime(2026, 11, 3, 2, 0), "Odd", exptime=10)
+    with fits.open(bad, mode="update") as h:
+        h[0].header["DATE-OBS"] = "0001-01-01T00:00:00"
+    mobs_dir = os.path.join(v, "3Nov26", "Lights")
+    os.makedirs(mobs_dir)
+    h = fits.Header()
+    h["DATE_OBS"] = "2026-11-03T22:00:00-0700"
+    h["OBJECT"] = "Odd"
+    fits.PrimaryHDU(np.zeros((4, 4), np.int16), h).writeto(os.path.join(mobs_dir, "x.fits"))
+    with open(os.path.join(settings.data_dir(), catalogue.CACHE_NAME), "w") as fh:
+        json.dump({"v": catalogue.CACHE_VERSION, "lights": []}, fh)
+    cat = catalogue.read(lib)
+    odd = {n.night_label: n for n in cat.nights if n.target == "Odd"}
+    assert "1Nov26" in odd and odd["1Nov26"].binning is None and "3Nov26" in odd
+    assert len(cat.nights) >= 9                                   # the rest of the library is all there
+
+
+def test_loose_folder_with_darks_first(lib):
+    mg = os.path.join(lib, "Exoplanet", "Matthew Garrod", "WASP-10b_20250702")
+    for i in range(4):
+        synth.frame(os.path.join(mg, f"Dark_{i}.fit"), "dark", datetime(2025, 7, 2, 10, 0), exptime=65)
+    lights(mg, 3, "WASP-10", when=datetime(2025, 7, 2, 4, 0), exptime=65)
+    cat = catalogue.read(lib)
+    n = next(n for n in cat.nights if n.target == "WASP-10")
+    assert n.n_lights == 3 and n.last.minute == 2                 # the darks are neither counted nor the 'last'
+
+
+def test_a_stray_frame_never_swallows_a_real_night(lib):
+    v = os.path.join(lib, "Variables", "HD219134")
+    synth.frame(os.path.join(v, "Light_test.fit"), "light", T0 + timedelta(minutes=30), "HD 219134", exptime=0.75)
+    synth.frame(os.path.join(lib, "Variables", "Light_loose.fit"), "light", T0, "HD 219134", exptime=0.75)
+    cat = catalogue.read(lib)
+    n30 = next(n for n in cat.nights if n.night_label == "30Nov26" and n.folder.endswith("30Nov26"))
+    assert n30.n_lights == 3 and not n30.extra and n30.reduced and n30.series
+    stray = [n for n in cat.nights if n.folder == v]
+    assert len(stray) == 1 and stray[0].n_lights == 1             # listed as what it is, beside the real night
+    assert not any(n.folder == os.path.join(lib, "Variables") for n in cat.nights)
+
+
+def test_missing_library_says_so_and_keeps_the_cache(lib, tmp_path):
+    catalogue.read(lib)
+    cache = os.path.join(settings.data_dir(), catalogue.CACHE_NAME)
+    before = open(cache).read()
+    with pytest.raises(catalogue.NotThere):
+        catalogue.read(str(tmp_path / "unplugged"))
+    assert open(cache).read() == before
+
+
+def test_cancelled_read_gives_nothing(lib):
+    import threading
+    ev = threading.Event()
+    ev.set()
+    assert catalogue.read(lib, cancel=ev) is None
+
+
+def test_lights_spanning_nights_are_shown_as_such(lib):
+    bl = os.path.join(lib, "Variables", "BL Cam", "Lights")
+    synth.frame(os.path.join(bl, "Light_BL Cam_9999.fit"), "light", datetime(2026, 10, 25, 2, 0), "BL Cam",
+                exptime=120)
+    cat = catalogue.read(lib)
+    n = next(n for n in cat.nights if n.target == "BL Cam")
+    assert n.night_label == "19Oct26–24Oct26" and n.latest == date(2026, 10, 24)
+    g = [x for x in catalogue.by_target(cat.nights) if x[1] == "BL Cam"][0]
+    assert "last 24Oct26" in catalogue.target_head("BL Cam", g[2], cat)
+
+
+def test_newest_whole_series_report_and_loose_series(lib):
+    v = os.path.join(lib, "Variables", "HD219134")
+    write(os.path.join(v, "21-22Oct26", "Output", "AAVSO_HD_219134_TG_26-SEP-2026_to_22-OCT-2026_SHOBS-P.txt"), "#")
+    write(os.path.join(v, "Series File", "Broken.cvseries"), "not json")
+    write(os.path.join(v, "Series File", "List.cvseries"), "[1, 2]")
+    write(os.path.join(v, "Series File", "Old.cvseries"), json.dumps(
+        {"meta": {"star_id": "GSC 1234-5678"}, "observations": [{"path": "Z:/old/Lights/a.fit"}]}))
+    write(os.path.join(v, "Series File", "HD_219134_backup2.cvseries"), "{}")
+    cat = catalogue.read(lib)
+    s = next(s for s in cat.series if s.name == "HD_219134.cvseries")
+    assert os.path.basename(s.reports[-1]).endswith("01-DEC-2026_SHOBS-P.txt")
+    assert "HD_219134_backup2.cvseries" not in [x.name for x in cat.series]
+    hd = [g for g in catalogue.by_target(cat.nights) if g[1] == "HD219134"][0]
+    line = catalogue.series_line(hd[2], cat)
+    assert "Broken.cvseries could not be read" in line and "List.cvseries could not be read" in line
+    assert "Old.cvseries holds no night found here" in line
+
+
+def test_find_with_planet_letter_and_extra_folders(lib):
+    cat = catalogue.read(lib)
+    assert {n.target for n in catalogue.select(cat, find="HD 219134 b")} == {"HD219134"}
+    assert [n.night_label for n in catalogue.select(cat, find="defocus")] == ["21Oct26"]
+    assert catalogue.select(cat, find="13430") == []              # no match across folder names joined together
+
+
+def test_derived_lights_folders_are_not_lights(lib):
+    lights(os.path.join(lib, "Variables", "HD219134", "30Nov26", "Lights_calibrated"), 3, "HD 219134")
+    lights(os.path.join(lib, "Variables", "HD219134", "30Nov26", "process"), 2, "HD 219134")
+    cat = catalogue.read(lib)
+    n = next(n for n in cat.nights if n.night_label == "30Nov26")
+    assert n.n_lights == 3 and not n.extra
+
+
+def test_replaced_frame_is_read_again(lib):
+    catalogue.read(lib)
+    p = os.path.join(lib, "Variables", "BL Cam", "Lights", "Light_BL Cam_0000.fit")
+    synth.frame(p, "light", datetime(2026, 10, 20, 2, 0), "BL Cam", exptime=300)
+    st = os.stat(os.path.dirname(p))
+    os.utime(os.path.dirname(p), (st.st_atime, st.st_mtime))      # same folder time: only the file changed
+    n = next(n for n in catalogue.read(lib).nights if n.target == "BL Cam")
+    assert n.exptime == 300
+
+
+def test_notes_odd_encodings_and_no_leftovers(lib, tmp_path, monkeypatch):
+    f = str(tmp_path / "n")
+    os.makedirs(f)
+    with open(os.path.join(f, catalogue.NOTE_FILE), "wb") as fh:
+        fh.write("Café clouds".encode("cp1252"))
+    assert catalogue.read_note(f) == "Café clouds"
+    monkeypatch.setattr(catalogue.os, "replace", lambda *_a: (_ for _ in ()).throw(OSError("locked")))
+    with pytest.raises(OSError):
+        catalogue.write_note(f, "new")
+    assert sorted(os.listdir(f)) == [catalogue.NOTE_FILE]
+
+
+def test_norm_path_and_tail():
+    assert catalogue.norm_path("W:\\Variables\\HD219134\\10Nov26\\Lights\\") == "w:/variables/hd219134/10nov26/lights"
+    assert catalogue.tail("W:/Variables/HD219134/10Nov26/Lights") == catalogue.tail(
+        "\\\\NAS\\astro\\Variables\\HD219134\\10NOV26\\lights") == "hd219134/10nov26/lights"
+
+
+def test_summary_words(lib):
+    cat = catalogue.read(lib)
+    one = catalogue.select(cat, find="bl cam")
+    assert "1 of " in catalogue.summary(cat, one) and "1 target-nights" not in catalogue.summary(cat, one)
 
 
 # ---- the page ---------------------------------------------------------------------------------------------------------
@@ -333,3 +479,63 @@ def test_catalogue_rereads_after_an_ingest(app):
     app.show_page(0)
     app.show_page(data_app.PAGES.index("Catalogue"))
     assert app.jobs.wait(60) and not cp.stale
+
+
+def test_library_change_forgets_the_old_catalogue(app, tmp_path):
+    cp = _show(app)
+    n = next(n for n in cp.cat.nights if n.night_label == "30Nov26")
+    cp.show_night(n)
+    other = str(tmp_path / "W2")
+    lights(os.path.join(other, "Variables", "XX Cyg", "5Nov26", "Lights"), 2, "XX Cyg",
+           when=datetime(2026, 11, 6, 2, 0))
+    sp = app.settings_page
+    app.show_page(data_app.SETTINGS_PAGE)
+    sp.library.set(other)
+    app.probe.now(other)
+    sp.save()
+    assert cp.cat is None and cp.night is None
+    _show(app)
+    assert [n.target for n in cp.cat.nights] == ["XX Cyg"]
+
+
+def test_unsaved_note_survives_a_rename_and_is_asked_about(app):
+    cp = _show(app)
+    n = next(n for n in cp.cat.nights if n.night_label == "1Dec26")
+    cp.show_night(n)
+    cp.note.insert("1.0", "Typed, not saved")
+    assert cp.rename_button.cget("text") == "Rename Ouput to Output…"
+    app.answers = ["yes"]
+    cp.rename()
+    assert app.jobs.wait(60)
+    assert cp.note.get("1.0", tk.END).strip() == "Typed, not saved"
+    app.answers = ["save"]
+    cp.back()
+    assert catalogue.read_note(n.folder) == "Typed, not saved" and cp.night is None
+
+
+def test_missing_library_on_the_page(app, tmp_path):
+    cp = _show(app)
+    app.prefs["library"] = str(tmp_path / "unplugged")
+    cp.library_changed()
+    os.makedirs(str(tmp_path / "unplugged"))
+    os.rmdir(str(tmp_path / "unplugged"))
+    cp.read()
+    assert app.jobs.wait(60)
+    assert "is not there (is the drive connected?)" in app.status_var.get() and cp.cat is None
+
+
+def test_heading_folder_and_export_link(app, tmp_path):
+    cp = _show(app)
+    cp.group.set("target")
+    head = list(cp.tree.get_children())[0]
+    cp.tree.selection_set(head)
+    app.update()
+    app.refresh_gates()
+    assert not cp.folder_button.instate(["disabled"])
+    cp.show_folder()
+    assert app.shown[-1].endswith(os.path.join("Variables", "HD219134"))
+    p = str(tmp_path / "x.csv")
+    app.answers = [p]
+    cp.export()
+    links = [w for w in cp.export_row.winfo_children() if isinstance(w, data_app.Link)]
+    assert links and links[0].path == p

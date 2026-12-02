@@ -22,7 +22,8 @@ the Catalogue reads the library again by itself the next time you open it.
 ## What counts as a night
 
 - **A lights folder** is a folder of light frames: by their header (IMAGETYP), or with no IMAGETYP at all
-  (MicroObservatory writes none). Frames named *Light_…* in a *Lights* or *Science* folder count even when the header
+  (MicroObservatory writes none). Files whose names say dark, flat or bias (*Dark_…*, *MasterFlat.fits*) are never
+  counted as lights, even when they sit among them. Frames named *Light_…* in a *Lights* or *Science* folder count even when the header
   says *Flat* or *Dark* (some early nights were written that way); the night's page says so.
 - **The night folder** is the folder above a folder named *Lights…* or *Science…* (`10Nov26\Lights` is the night
   10Nov26), or the lights folder itself when the frames sit loose in it (`TrES-1b_20250611\*.fit`).
@@ -31,18 +32,27 @@ the Catalogue reads the library again by itself the next time you open it.
 - **The target** is the folder above a dated night folder (`Variables\HD219134\10Nov26` → HD219134), the target folder
   when the lights sit right in it (`Variables\BL Cam\Lights`), and otherwise the frames' OBJECT.
 - **Lights filed inside a night** (a second *Lights post-flip* folder, a *Defocus Test*, a *bad* folder) belong to that
-  night: the Lights column shows them as *210 + 6 × 0.75 s*.
-- Folders SHOBS-P or EXOTIC made (*Debayered*, *SHOBS-P masters*, EXOTIC's *…_Results1_4.3.2*, *pipelineout*…) are
-  never read as nights, and nor are calibration folders.
+  night: the Lights column shows them as *210 + 6 × 0.75 s*. A dated night folder is never folded into another, and a
+  frame left loose in a target folder stays a row of its own beside the night it was shot on (it never takes that
+  night's place).
+- **One lights folder holding more than one night** (frames from 19 and 24 Oct in `BL Cam\Lights`) shows as
+  *19Oct26–24Oct26*, and its page says so with a ⚠: give each night its own folder to see them apart.
+- Folders SHOBS-P, EXOTIC or other programs made (*Debayered*, *SHOBS-P masters*, EXOTIC's *…_Results1_4.3.2*,
+  *pipelineout*, *Lights_calibrated*, *process*, *stacked*…) are never read as nights, and nor are calibration folders.
 
 At the bottom, *N folders in the library are not read as nights* lists the folders that hold no night, with the
-reason (*no frames in it*, *frames still zipped (.gz)*, *no lights with a date in them*). **Show them** opens the list;
-each folder name is a link.
+reason (*no frames in it*, *frames still zipped (.gz)*, *no lights with a date in them*, *could not be read*). One
+frame SHOBS-DATA cannot make sense of never stops the read: its folder is listed here, and the details are in
+`data.log`. **Show them** opens the list; each folder name is a link.
+
+If the library cannot be reached (the drive is unplugged or asleep), the status bar says *✖ W:\ is not there (is the
+drive connected?)* and nothing is listed; what SHOBS-DATA kept from the last read stays, so the next read is quick.
 
 ## Finding a night
 
-- **Find a star**: a star's name, with spaces, hyphens and capitals ignored (*hd219134* finds *HD 219134*), or any part
-  of a folder name (*MOBS*, *Joanna*, *Matthew*). A night's note is searched too.
+- **Find a star**: a star's name, with spaces, hyphens and capitals ignored (*hd219134* finds *HD 219134*; *HD 219134 b*
+  finds it too), or any part of a folder name (*MOBS*, *Joanna*, *Matthew*, *Defocus*). A night's note is searched too.
+  The list follows as you type; while any filter is on, every heading is open so no match is hidden.
 - **Work**: Exoplanet, Variables, Discovery, or Unsorted (anything filed elsewhere).
 - **Nights from … to**: type a date like *1Nov26* or *2026-11-01*; leave a box empty for no limit. A box that is not a
   date turns the hint line yellow and says how to type it.
@@ -58,7 +68,9 @@ its targets under it.
 **Target** shows each star as a heading, with its nights under it, newest first. The heading says how many nights,
 how many are reduced, the first and last night and **how long since the last one** (*last 1Dec26, 1 day ago*), and
 the series that holds most of its nights. Select a heading and the status bar gives the whole line: every series file
-that holds the star's nights, the nights in no series, and the whole-series reports. *HD219134*, *HD 219134* and
+that holds the star's nights, the nights in no series, the newest whole-series report, and any series file in the
+star's folder that holds none of its nights (*holds no night found here*) or *could not be read*. With a heading
+selected, **Show its folder** shows the star's folder. *HD219134*, *HD 219134* and
 *HD-219134* are one star.
 
 ![The Catalogue, grouped by target](images/10-catalogue-target.png)
@@ -79,7 +91,8 @@ The columns:
 Select a night and the status bar gives its whole results and series line. Double-click a night (or select it and
 press **Open night**) for its own page. **Show its folder** opens the night folder.
 
-**Export CSV…** saves the nights shown (with your filters) as a spreadsheet file.
+**Export CSV…** saves the nights shown (with your filters) as a spreadsheet file; a link to it appears beside the
+buttons.
 
 ## Links: seeing where a file is
 
@@ -99,15 +112,17 @@ The top line is the night folder (a link), its Work and size. Below:
   (with a link to its ingest log).
 - **Night results (Output)**: each result, every file a link, and **Made by**: the SHOBS-P version named in its
   settings file.
-- **In a series**: every series file that holds the night (links), how many nights each holds, and the whole-series
-  report and times-of-maximum file kept with the series.
+- **In a series**: every series file that holds the night (links), how many nights each holds, and for each the
+  newest whole-series report and the times-of-maximum file kept with it.
 
 **Night note**: type anything about the night (*Clear until midnight, then thin cloud from the west*) and press
 **Save note**. It is kept in the night folder as `night_note.txt`, travels with the night, and **Find a star** searches
-it. Empty the box and save to remove the note. **Save note** is greyed until you change the text.
+it. Empty the box and save to remove the note. **Save note** is greyed until you change the text. If you leave the
+night (**← Catalogue**, or opening another night) with a changed note, SHOBS-DATA asks *Save the note?* (Enter saves
+it); typed text is also kept when the page is refreshed, for example after a rename.
 
-**Rename Ouput to Output…** appears live only when the night's results folder is spelled *Ouput* (or *SHOBS-P Ouput*,
-*Exotic Ouput*). It asks first, and only the folder's name changes. It is greyed with the reason when a folder of the
+**Rename … to …** names the folder it will rename (*Rename SHOBS-P Ouput to SHOBS-P Output…*) and is live only when one
+of the night's results folders is spelled *Ouput*. It asks first, and only the folder's name changes. It is greyed with the reason when a folder of the
 right name is already there. A SHOBS-P settings file that names the old folder keeps the old name.
 
 **Reduce in SHOBS-P** is greyed: SHOBS-P opening a night from here comes in a later version (M6).

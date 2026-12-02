@@ -37,14 +37,16 @@ NOTE_FILE = "night_note.txt"
 CACHE_NAME = "data_catalogue.json"
 CACHE_VERSION = 3                 # raise when what is read from a header changes (old entries are then re-read)
 LIGHT_DIR_NAMES = {"lights", "light", "science"}
-_LIGHT_DIR_RX = re.compile(r"^(lights?|science)\b", re.I)    # 'Lights post-flip', 'Science Files - after flip (dew)'
+_LIGHT_DIR_RX = re.compile(r"^(lights?|science)(?![a-z0-9_])", re.I)    # 'Lights post-flip', 'Science Files - after flip (dew)'
 FLAT_DIR_NAMES = {"flats", "flat"}
 # never a lights folder, and never looked inside for one: derived copies, calibration, results, tools' scratch
 SKIP_DIRS = {"debayered", "shobs-p masters", "pipelineout", "_exotic_masters", "working_artifacts", "masters", "master",
              "processed", "__macosx", "_zips", "_to_delete", "gz_originals", "temp", "preview", "thumbnails",
              "$recycle.bin", "system volume information", "darks", "dark", "bias", "darkflats", "dark flats",
              "flats", "flat", "calibration", "outside data", "tess_qlp", "scripts", "resources", "_diag",
-             ingest.STAGING.lower()}
+             ingest.STAGING.lower(), "process", "stacked", "registered", "aligned", "calibrated", "reduced"}
+DERIVED_WORDS = ("calibrated", "aligned", "registered", "stacked", "debayer", "process")   # Lights_calibrated…
+JUNK_FILES = {"desktop.ini", "thumbs.db", ".ds_store"}
 MAX_DEPTH = 5                       # below a Work folder (Work\Observer\Target\Night\Lights is 4)
 _OUTPUT_RX = re.compile(r"(output|ouput|results?)", re.I)
 _EXOTIC_RX = re.compile(r"_Results\d+_\d", re.I)
@@ -107,6 +109,7 @@ class Night:
     size: int = 0
     extra: list = field(default_factory=list)         # [(lights folder, n)] more lights filed in this night
     calib_dir: str = ""                               # a Calibration folder holding the flats
+    problem: str = ""                                 # something on the night that could not be read
 
     @property
     def lights_dirs(self) -> list:
@@ -124,7 +127,13 @@ class Night:
     def night_label(self) -> str:
         if self.night is None:
             return "no date"
+        if self.last_night:                           # one lights folder holding more than one night
+            return f"{ingest.night_name(self.night)}–{ingest.night_name(self.last_night)}"
         return ingest.night_name(self.night)
+
+    @property
+    def latest(self):
+        return self.last_night or self.night
 
     @property
     def misspelled(self) -> list:
@@ -149,6 +158,8 @@ class Series:
     reports: list = field(default_factory=list)       # whole-series AAVSO reports (paths) found in night Outputs
     times: list = field(default_factory=list)         # times-of-extremum CSVs beside it
     mtime: float = 0.0
+    root: str = ""                                    # the target folder it was found under
+    bad: bool = False                                 # could not be read
 
     @property
     def name(self) -> str:
@@ -196,19 +207,19 @@ def _listdir(p: str) -> list:
 _OFFSET_RX = re.compile(r"([+-])(\d{2}):?(\d{2})$")
 
 
-def obs_time(h: dict) -> tuple[datetime | None, bool]:
-    """(DATE-OBS as aware UTC, local_given). MicroObservatory writes local time with its offset
-    ('2026-10-23T23:45:36.129-0700'): that is honoured (and the night is then the offset's local date), where
-    fitsinfo would read it as UTC."""
+def obs_time(h: dict) -> tuple[datetime | None, float | None]:
+    """(DATE-OBS as aware UTC, the offset in hours when a local time was given). MicroObservatory writes local time
+    with its offset ('2026-10-23T23:45:36.129-0700'): that is honoured (and the night is then the offset's local
+    date), where fitsinfo would read it as UTC. A zero offset is UTC."""
     v = str(h.get("DATE-OBS") or h.get("DATE_OBS") or "").strip()
     m = _OFFSET_RX.search(v)
-    if m and "T" in v and not v.endswith(("+00:00", "+0000", "-00:00")):
+    if m and "T" in v:
+        hours = (1 if m[1] == "+" else -1) * (int(m[2]) + int(m[3]) / 60)
         base = fitsinfo._parse_when(v[:m.start()])
         if base is not None:
             from datetime import timedelta
-            off = (1 if m[1] == "+" else -1) * timedelta(hours=int(m[2]), minutes=int(m[3]))
-            return base - off, True                   # base was read as if UTC: shift to real UTC
-    return fitsinfo.date_obs(h), False
+            return base - timedelta(hours=hours), (hours if hours else None)   # base was read as if UTC
+    return fitsinfo.date_obs(h), None
 
 
 def _light_info(path: str, in_lights_dir: bool = False) -> dict | None:
@@ -221,7 +232,7 @@ def _light_info(path: str, in_lights_dir: bool = False) -> dict | None:
     by_name = fitsinfo.frame_kind({}, path)          # what the file name says
     said = ""
     if kind != "light":
-        if not h.get("DATE-OBS"):
+        if not (h.get("DATE-OBS") or h.get("DATE_OBS")):
             return None
         if kind is None and by_name in (None, "light"):
             pass                                      # no IMAGETYP (MicroObservatory, SharpCap…): a light
@@ -229,14 +240,14 @@ def _light_info(path: str, in_lights_dir: bool = False) -> dict | None:
             said = str(h.get("IMAGETYP") or "")       # 'Light_…' in a Lights folder, header says Flat/Dark
         else:
             return None
-    when, local_given = obs_time(h)
+    when, offset = obs_time(h)
     lon = fitsinfo.longitude(h)
-    if local_given and lon is None:
-        v = str(h.get("DATE-OBS"))
-        m = _OFFSET_RX.search(v)
-        lon = (1 if m[1] == "+" else -1) * (int(m[2]) + int(m[3]) / 60) * 15.0   # the offset as a 'longitude'
+    if offset is not None and lon is None:
+        lon = offset * 15.0                           # the offset as a 'longitude': its local date is the night
     ra, dec = fitsinfo.ra_dec(h)
     bx = fitsinfo.num(h, "XBINNING", "BINNING")
+    if bx is not None and not (bx == bx and 1 <= bx <= 64):
+        bx = None                                     # 'nan', 0, nonsense
     return {
         "when": when.isoformat() if when else None,
         "lon": lon,
@@ -263,13 +274,28 @@ def _is_mobs(h: dict, path: str) -> bool:
             or os.path.basename(path).upper().startswith("MOBS_"))
 
 
-def _first_light(folder: str, names: list) -> tuple[str, dict] | None:
-    """The first light frame in a folder (up to 3 tried) and its header facts."""
+def light_names(names: list) -> list:
+    """The FITS names in a folder that may be lights: any name that reads as a dark, flat or bias is left out
+    (Dark_…, Flat_… and Bias_… sort before Light_…)."""
+    return [n for n in names if fitsinfo.frame_kind({}, n) in (None, "light")]
+
+
+def _first_light(folder: str, names: list, tries: int = 3) -> tuple[str, dict] | None:
+    """The first light frame among names (up to tries headers) and its header facts."""
     lit = bool(_LIGHT_DIR_RX.match(os.path.basename(folder)))
-    for n in names[:3]:
+    for n in names[:tries]:
         info = _light_info(os.path.join(folder, n), lit)
         if info:
             return n, info
+    return None
+
+
+def _last_light(folder: str, names: list, tries: int = 3) -> dict | None:
+    lit = bool(_LIGHT_DIR_RX.match(os.path.basename(folder)))
+    for n in reversed(names[-tries:]):
+        info = _light_info(os.path.join(folder, n), lit)
+        if info:
+            return info
     return None
 
 
@@ -291,7 +317,8 @@ def _load_cache() -> dict:
     try:
         with open(_cache_path(), encoding="utf-8") as fh:
             got = json.load(fh)
-        if isinstance(got, dict) and got.get("v") == CACHE_VERSION:
+        if isinstance(got, dict) and got.get("v") == CACHE_VERSION and isinstance(got.get("lights"), dict) \
+                and isinstance(got.get("series"), dict):
             return got
     except (OSError, ValueError):
         pass
@@ -306,18 +333,47 @@ def _stamp(p: str):
         return None
 
 
+def _folder_stamp(folder: str, names: list):
+    """A folder's change mark: its time, how many lights, and the first and last names with their time and size, so a
+    frame replaced under the same name is noticed too."""
+    st = _stamp(folder)
+    if st is None or not names:
+        return st
+    return st + [len(names), names[0], _stamp(os.path.join(folder, names[0])), names[-1],
+                 _stamp(os.path.join(folder, names[-1]))]
+
+
+def _skip_link(path: str) -> bool:
+    """A symbolic link or junction: never followed (it may loop back into the library)."""
+    try:
+        return os.path.islink(path) or bool(getattr(os.path, "isjunction", lambda _p: False)(path))
+    except OSError:
+        return True
+
+
+def walk(top: str, max_depth: int = 8):
+    """os.walk that follows no links or junctions and stops max_depth folders down."""
+    base = top.rstrip("\\/").count(os.sep)
+    for root, dirs, files in os.walk(top):
+        dirs[:] = [d for d in dirs if not _skip_link(os.path.join(root, d))]
+        if root.rstrip("\\/").count(os.sep) - base >= max_depth:
+            dirs[:] = []
+        yield root, dirs, files
+
+
 # ---- reading the library ----------------------------------------------------------------------------------------------
 def _lights_folders(top: str, step=None, cancel=None):
     """(folder, fits names) for every folder under top that could hold lights, skipping derived/calibration/result
     folders. Yields each folder that has FITS files in it; the caller decides if they are lights."""
-    for root, dirs, files in os.walk(top):
+    for root, dirs, files in walk(top, MAX_DEPTH + 1):
         if cancel is not None and cancel.is_set():
             return
         depth = os.path.relpath(root, top).count(os.sep) + (0 if root == top else 1)
         keep = []
         for d in sorted(dirs):
             dl = d.lower()
-            if dl in SKIP_DIRS or dl.startswith(".") or _EXOTIC_RX.search(d) or is_output_name(d):
+            if (dl in SKIP_DIRS or dl.startswith(".") or _EXOTIC_RX.search(d) or is_output_name(d)
+                    or any(w in dl for w in DERIVED_WORDS)):
                 continue
             keep.append(d)
         dirs[:] = keep if depth < MAX_DEPTH else []
@@ -326,10 +382,17 @@ def _lights_folders(top: str, step=None, cancel=None):
             yield root, fits
 
 
-def read(library: str, step=None, cancel=None) -> Catalogue:
-    """Read the whole library into a Catalogue (read-only, apart from the header cache in ~/.shobs)."""
+class NotThere(OSError):
+    pass
+
+
+def read(library: str, step=None, cancel=None) -> Catalogue | None:
+    """Read the whole library into a Catalogue (read-only, apart from the header cache in ~/.shobs). None when
+    called off; NotThere when the library folder cannot be reached (the cache is then left as it was)."""
     import time
     t0 = time.time()
+    if not library or not os.path.isdir(library):
+        raise NotThere(f"{library or 'The library'} is not there (is the drive connected?)")
     cat = Catalogue(library=library)
     cache = _load_cache()
     fresh = {"v": CACHE_VERSION, "lights": {}, "series": {}}
@@ -343,48 +406,62 @@ def read(library: str, step=None, cancel=None) -> Catalogue:
             if step and len(candidates) % 20 == 0:
                 step(f"Looking through the library: {len(candidates)} folders of frames so far")
     if cancel is not None and cancel.is_set():
-        return cat
+        return None
+    failed: list = []
     for i, (top, folder, fits) in enumerate(candidates):
         if cancel is not None and cancel.is_set():
-            return cat
+            return None
         if step:
             step(f"Reading the library: folder {i + 1} of {len(candidates)}")
-        key = norm_path(folder)
-        stamp = _stamp(folder)
-        got = cache["lights"].get(key)
-        if isinstance(got, dict) and got.get("stamp") == stamp and got.get("n") == len(fits):
-            entry = got
-        else:
-            entry = {"stamp": stamp, "n": len(fits), "first": None, "last": None}
-            first = _first_light(folder, fits)
-            if first:
-                entry["first"] = first[1]
-                lit = bool(_LIGHT_DIR_RX.match(os.path.basename(folder)))
-                last = _light_info(os.path.join(folder, fits[-1]), lit) if len(fits) > 1 else first[1]
-                entry["last"] = last or first[1]
-        fresh["lights"][key] = entry
-        if not entry.get("first"):
+        try:
+            names = light_names(fits)
+            if not names:
+                continue
+            key = norm_path(folder)
+            stamp = _folder_stamp(folder, names)
+            got = cache["lights"].get(key)
+            if isinstance(got, dict) and got.get("stamp") == stamp and got.get("n") == len(names):
+                entry = got
+            else:
+                entry = {"stamp": stamp, "n": len(names), "first": None, "last": None}
+                first = _first_light(folder, names)
+                if first:
+                    entry["first"] = first[1]
+                    last = _last_light(folder, names) if len(names) > 1 else first[1]
+                    entry["last"] = last or first[1]
+            fresh["lights"][key] = entry
+            if not entry.get("first"):
+                continue
+            n = _night(library, top, folder, names, entry)
+        except Exception as exc:                      # one odd file never stops the whole read
+            settings.log(f"catalogue: could not read {folder}: {exc!r}")
+            failed.append((os.path.relpath(folder, library), f"could not be read ({type(exc).__name__})"))
             continue
-        n = _night(library, top, folder, fits, entry)
         if n is not None:
             cat.nights.append(n)
-    cat.nights = _merge(cat.nights)
+    cat.nights = _merge(cat.nights, library)
     _series(cat, cache, fresh, step, cancel)
     folders = {norm_path(n.folder) for n in cat.nights}
     sizes = cache.get("sizes") if isinstance(cache.get("sizes"), dict) else {}
     fresh["sizes"] = {}
     for i, n in enumerate(cat.nights):
         if cancel is not None and cancel.is_set():
-            return cat
+            return None
         if step:
             step(f"Reading each night's results: {i + 1} of {len(cat.nights)}")
-        _outputs_and_more(n, folders - {norm_path(n.folder)}, sizes, fresh["sizes"])
+        try:
+            _outputs_and_more(n, folders - {norm_path(n.folder)}, sizes, fresh["sizes"])
+        except Exception as exc:
+            settings.log(f"catalogue: could not read the results of {n.folder}: {exc!r}")
+            n.problem = f"its results could not be read ({type(exc).__name__})"
     _unread(cat, tops)
+    cat.unread.extend(failed)
     _whole_series_reports(cat)
-    try:
-        settings.write_json(_cache_path(), fresh)
-    except OSError:
-        pass
+    if tops:                                          # nothing found at all (a wrong folder): keep the old cache
+        try:
+            settings.write_json(_cache_path(), fresh)
+        except OSError:
+            pass
     cat.nights.sort(key=lambda n: (n.night or date.min, n.target.lower()), reverse=True)
     cat.read_at = time.time()
     cat.seconds = cat.read_at - t0
@@ -399,14 +476,22 @@ def _night(library: str, top: str, folder: str, fits: list, entry: dict) -> Nigh
     parts = rel.split(os.sep)
     when, wlast = _when(f.get("when")), _when(last.get("when"))
     lon = f.get("lon")
-    night = ingest.night_of(when, lon)
-    last_night = ingest.night_of(wlast, lon) if wlast else None
+    try:
+        night = ingest.night_of(when, lon)
+    except (OverflowError, ValueError, OSError):
+        night, when = None, None
+    try:
+        last_night = ingest.night_of(wlast, lon) if wlast else None
+    except (OverflowError, ValueError, OSError):
+        last_night, wlast = None, None
     if night is None:
         night = ingest.night_from_folder(parts[-1])
     if night is None:
         return None                                   # no date in its lights: listed as not read
+    if len(parts) == 1:
+        return None                                   # frames loose in a Work folder itself: listed as not read
     if len(parts) == 2:
-        target = parts[1]
+        target = _strip_date(parts[1])
     elif len(parts) >= 3 and ingest.night_from_folder(parts[-1]) is not None:
         target = parts[-2]
     else:
@@ -428,26 +513,52 @@ def _name_from_folders(parts: list) -> str:
     for p in reversed(parts[1:]):
         if len(p) <= 2 or _LIGHT_DIR_RX.match(p):
             continue
-        return re.sub(r"[_\s-]*(\d{8}|\d{4}-\d{2}-\d{2})$", "", p) or p
+        return _strip_date(p)
     return parts[-1]
 
 
-def _merge(nights: list) -> list:
+def _strip_date(name: str) -> str:
+    """'TrES-1b_20250611' → 'TrES-1b', 'HD-219134_2026-10-08' → 'HD-219134'."""
+    return re.sub(r"[_\s-]*(\d{8}|\d{4}-\d{2}-\d{2})$", "", name) or name
+
+
+def is_real_night(n: Night) -> bool:
+    """A night folder in its own right: its name is a date (10Nov26, '15Nov26 MOBS (Joanna)'), or its lights sit in a
+    Lights/Science folder right under it. Such a night is never folded into another one."""
+    return (ingest.night_from_folder(os.path.basename(n.folder)) is not None
+            or (norm_path(os.path.dirname(n.lights_dir)) == norm_path(n.folder)
+                and bool(_LIGHT_DIR_RX.match(os.path.basename(n.lights_dir)))))
+
+
+def can_host(n: Night) -> bool:
+    """May take in lights filed below it: a real night folder, or a loose-frames night folder deeper than a target
+    folder (Matthew Garrod\\Qatar-1b_20250621) that holds no dated night folders. Never a Work or target folder."""
+    if is_real_night(n):
+        return True
+    if len(n.rel.split(os.sep)) < 3:
+        return False
+    return not any(ingest.night_from_folder(d) for d in _listdir(n.folder) if os.path.isdir(os.path.join(n.folder, d)))
+
+
+def _merge(nights: list, library: str = "") -> list:
     """Lights folders inside one night folder are one night: a second Lights folder ('Lights post-flip'), and
-    lights filed in a sub-folder of the night ('Defocus Test\\HD219134-150', 'bad') are kept as its extra lights."""
+    lights filed in a sub-folder of the night ('Defocus Test\\HD219134-150', 'bad') are kept as its extra lights.
+    Only a real night folder takes in another's lights, and a real night folder is never taken in: a stray frame left
+    in a target folder stays a stray, beside the night it was shot on."""
     nights.sort(key=lambda n: (norm_path(n.folder).count("/"), -n.n_lights))
     out: list = []
     by_folder: dict = {}
     for n in nights:
         f = norm_path(n.folder)
         host = by_folder.get(f)
-        if host is None:
-            q = f
-            while "/" in q and host is None:
-                q = q.rsplit("/", 1)[0]
-                host = by_folder.get(q)
-        if host is not None and host.night == n.night and ingest.night_from_folder(os.path.basename(n.folder)) in (
-                None, n.night) or host is not None and f == norm_path(host.folder):
+        if host is not None:                          # the same night folder: a second Lights folder
+            host.extra.append((n.lights_dir, n.n_lights))
+            continue
+        q = f
+        while "/" in q and host is None:
+            q = q.rsplit("/", 1)[0]
+            host = by_folder.get(q)
+        if host is not None and host.night == n.night and can_host(host) and not is_real_night(n):
             host.extra.append((n.lights_dir, n.n_lights))
             continue
         by_folder[f] = n
@@ -476,9 +587,11 @@ def _outputs_and_more(n: Night, others: set, sizes: dict | None = None, fresh_si
                     pass
         elif (is_output_name(d) or _EXOTIC_RX.search(d)) and p != n.lights_dir:
             files = []
-            for root, dirs, fs in os.walk(p):
+            for root, dirs, fs in walk(p, 6):
                 dirs[:] = [x for x in dirs if x.lower() not in ("working_artifacts", "temp")]
                 for x in fs:
+                    if x.lower() in JUNK_FILES:
+                        continue
                     files.append(os.path.relpath(os.path.join(root, x), p))
             n.outputs.append(Output(folder=p, files=sorted(files), misspelled="ouput" in dl))
     if "ingest_log.txt" in names:
@@ -518,7 +631,7 @@ def _size(n: Night, others: set, sizes: dict, fresh: dict) -> int:
     """Bytes in the night folder; a hand-filed target folder that is also a night leaves out the other nights filed
     below it. Each folder's own total is kept with its change time, so a second read only lists folders."""
     total = 0
-    for root, dirs, files in os.walk(n.folder):
+    for root, dirs, files in walk(n.folder, 10):
         dirs[:] = [d for d in dirs if norm_path(os.path.join(root, d)) not in others]
         key = norm_path(root)
         st = _stamp(root)
@@ -574,7 +687,7 @@ def _unread(cat: Catalogue, tops: list) -> None:
 
 def _why_unread(p: str) -> str:
     any_fits = gz = False
-    for root, dirs, files in os.walk(p):
+    for root, dirs, files in walk(p):
         if any(is_fits(f) for f in files):
             any_fits = True
         if any(f.lower().endswith((".fits.gz", ".fit.gz", ".fts.gz")) for f in files):
@@ -593,18 +706,17 @@ def _series(cat: Catalogue, cache: dict, fresh: dict, step=None, cancel=None) ->
     """Every SHOBS-P series file under the target folders of the nights found, and which nights each holds."""
     roots = set()
     for n in cat.nights:
-        parts = n.rel.split(os.sep)
-        roots.add(os.path.join(cat.library, *parts[:2]) if len(parts) >= 2 else n.folder)
+        roots.add(target_root(cat.library, n))
     files = []
     for r in sorted(roots):
-        for root, dirs, fs in os.walk(r):
+        for root, dirs, fs in walk(r, 6):
             dirs[:] = [d for d in dirs if d.lower() not in SKIP_DIRS and not _EXOTIC_RX.search(d)
                        and d.lower() not in LIGHT_DIR_NAMES]
             for f in fs:
                 stem, ext = os.path.splitext(f)
                 if ext.lower() == ".cvseries" and not _SERIES_COPY_RX.search(stem):
-                    files.append(os.path.join(root, f))
-    for i, p in enumerate(sorted(set(files))):
+                    files.append((os.path.join(root, f), r))
+    for i, (p, troot) in enumerate(sorted(set(files))):
         if cancel is not None and cancel.is_set():
             return
         if step:
@@ -617,9 +729,11 @@ def _series(cat: Catalogue, cache: dict, fresh: dict, step=None, cancel=None) ->
         else:
             entry = {"stamp": stamp, "star": "", "folders": []}
             try:
-                with open(p, encoding="utf-8") as fh:
+                with open(p, encoding="utf-8-sig") as fh:
                     d = json.load(fh)
-                meta = d.get("meta") or {}
+                if not isinstance(d, dict):
+                    raise TypeError("not a series file")
+                meta = d.get("meta") if isinstance(d.get("meta"), dict) else {}
                 entry["star"] = str(meta.get("star_id") or "")
                 fl = set()
                 for o in d.get("observations") or []:
@@ -629,9 +743,11 @@ def _series(cat: Catalogue, cache: dict, fresh: dict, step=None, cancel=None) ->
                 entry["folders"] = sorted(fl)
             except (OSError, ValueError, AttributeError, TypeError):
                 entry["bad"] = True
+                settings.log(f"catalogue: could not read the series file {p}")
         fresh["series"][key] = entry
         s = Series(path=p, star=entry.get("star") or os.path.splitext(os.path.basename(p))[0],
-                   key=ingest.norm_name(entry.get("star") or ""), folders=set(entry.get("folders") or []))
+                   key=ingest.norm_name(entry.get("star") or ""), folders=set(entry.get("folders") or []),
+                   root=troot, bad=bool(entry.get("bad")))
         s.tails = {tail(x) for x in s.folders}
         sdir = os.path.dirname(p)
         s.times = [os.path.join(sdir, x) for x in _listdir(sdir) if _TIMES_RX.search(x) and not _TIMES_COPY_RX.search(x)]
@@ -640,7 +756,9 @@ def _series(cat: Catalogue, cache: dict, fresh: dict, step=None, cancel=None) ->
         for d in n.lights_dirs:
             lk, lt = norm_path(d), tail(d)
             for s in cat.series:
-                if (lk in s.folders or lt in s.tails) and s not in n.series:
+                if s in n.series:
+                    continue
+                if lk in s.folders or lt in s.tails or any(x.startswith(lk + "/") for x in s.folders):
                     n.series.append(s)
     for s in cat.series:
         s.n_nights = sum(1 for n in cat.nights if s in n.series)
@@ -650,6 +768,13 @@ def _series(cat: Catalogue, cache: dict, fresh: dict, step=None, cancel=None) ->
             s.mtime = 0.0
     for n in cat.nights:                              # the series holding most nights first (the main one)
         n.series.sort(key=lambda s: (-s.n_nights, -s.mtime, s.name.lower()))
+
+
+def target_root(library: str, n: Night) -> str:
+    """The target folder a night is filed under (Work\\Target), or the night folder when it is right in a Work
+    folder."""
+    parts = n.rel.split(os.sep)
+    return os.path.join(library, *parts[:2]) if len(parts) >= 2 else n.folder
 
 
 def _whole_series_reports(cat: Catalogue) -> None:
@@ -665,6 +790,8 @@ def _whole_series_reports(cat: Catalogue) -> None:
                         p = os.path.join(o.folder, rel)
                         if p not in s.reports:
                             s.reports.append(p)
+    for s in cat.series:
+        s.reports.sort(key=lambda r: (_span_end(os.path.basename(r)), r))
 
 
 def is_whole_series(name: str) -> bool:
@@ -831,10 +958,15 @@ def matches(n: Night, find: str) -> bool:
     qa = alnum(q)
     if qa and (qa in alnum(n.target) or qa in alnum(n.obj)):
         return True
-    if q.lower() in n.rel.lower():
+    qk = ingest.norm_name(q)                          # 'HD 219134 b' = HD219134
+    if qk and n.key and (qk == n.key or (len(qk) >= 3 and qk in n.key)):
         return True
-    if qa and qa in alnum(n.rel):
-        return True
+    rels = [n.rel] + [os.path.relpath(d, n.folder) for d, _c in n.extra]
+    for rel in rels:
+        if q.lower() in rel.lower():
+            return True
+        if qa and any(qa in alnum(part) for part in re.split(r"[\\/]", rel)):
+            return True
     return bool(q.lower() in n.note.lower())
 
 
@@ -883,7 +1015,7 @@ def by_target(nights: list) -> list:
             names[n.target] = names.get(n.target, 0) + 1
         name = max(names, key=lambda x: (names[x], " " in x, x))
         out.append((k, name, ns))
-    out.sort(key=lambda g: (g[2][0].night or date.min, g[1].lower()), reverse=True)
+    out.sort(key=lambda g: (max((n.latest or date.min) for n in g[2]), g[1].lower()), reverse=True)
     return out
 
 
@@ -925,7 +1057,7 @@ def target_head(name: str, nights: list, cat: Catalogue | None = None, today: da
     works = sorted({n.work for n in nights})
     red = sum(1 for n in nights if n.reduced)
     dated = [n.night for n in nights if n.night]
-    first, last = (min(dated), max(dated)) if dated else (None, None)
+    first, last = (min(dated), max(n.latest for n in nights if n.night)) if dated else (None, None)
     mobs = sum(1 for n in nights if n.mobs)
     extra = f", {mobs} from MicroObservatory" if mobs else ""
     s = f"{name} · {' / '.join(works)} · {ingest.nof(len(nights), 'night')}{extra} ({red} reduced)"
@@ -948,8 +1080,10 @@ def target_series(nights: list) -> list:
 def series_line(nights: list, cat: Catalogue) -> str:
     """'Series: X.cvseries (6 of the 7 nights; 12Nov26 is in no series) · whole-series AAVSO report …'"""
     ss = sorted(target_series(nights), key=lambda s: (-s.n_nights, -s.mtime, s.name.lower()))
+    roots = {norm_path(target_root(cat.library, n)) for n in nights}
     key = nights[0].key if nights else ""
-    loose = [s for s in cat.series if s not in ss and s.key and s.key == key and not s.n_nights]
+    loose = [s for s in cat.series if s not in ss and not s.n_nights and
+             (norm_path(s.root) in roots or (s.key and s.key == key))]
     if not ss and not loose:
         return ""
     bits = []
@@ -974,7 +1108,8 @@ def series_line(nights: list, cat: Catalogue) -> str:
     if times:
         line += " · times-of-extremum CSV"
     for s in loose:
-        line += f"{' · ' if line else ''}series file {s.name} holds no night found here"
+        line += f"{' · ' if line else ''}series file {s.name} " + \
+            ("could not be read" if s.bad else "holds no night found here")
     return line
 
 
@@ -989,14 +1124,16 @@ def _span_end(name: str):
 
 
 # ---- links: show where a thing is (John, 2 Dec: open its location, never the file itself) ----------------------------
-def reveal_command(path: str) -> list | None:
+def reveal_command(path: str) -> list | str | None:
     """The command that shows path in the file manager: a folder opened, a file's folder opened with the file
-    selected. Never opens the file itself."""
-    import sys
+    selected. Never opens the file itself: on Windows anything that is not a folder goes by /select. Explorer reads
+    its own command line and splits it at commas, so the path is always in quotes (a list would quote it only when
+    it has a space)."""
     p = os.path.normpath(path)
     is_dir = os.path.isdir(p)
     if sys.platform == "win32":
-        return ["explorer", p] if is_dir else ["explorer", "/select,", p]
+        p = p.replace('"', "")
+        return f'explorer "{p}"' if is_dir else f'explorer /select,"{p}"'
     if sys.platform == "darwin":
         return ["open", p] if is_dir else ["open", "-R", p]
     return ["xdg-open", p if is_dir else os.path.dirname(p)]
@@ -1016,11 +1153,17 @@ def reveal(path: str) -> bool:
 
 # ---- the note, the rename, the export ---------------------------------------------------------------------------------
 def read_note(folder: str) -> str:
-    try:
-        with open(os.path.join(folder, NOTE_FILE), encoding="utf-8", errors="replace") as fh:
-            return fh.read().strip()
-    except OSError:
-        return ""
+    """The night's note (UTF-8, or the Windows code page for a note typed in Notepad long ago)."""
+    p = os.path.join(folder, NOTE_FILE)
+    for enc in ("utf-8-sig", "cp1252"):
+        try:
+            with open(p, encoding=enc) as fh:
+                return fh.read().strip()
+        except UnicodeDecodeError:
+            continue
+        except OSError:
+            return ""
+    return ""
 
 
 def write_note(folder: str, text: str) -> None:
@@ -1032,9 +1175,13 @@ def write_note(folder: str, text: str) -> None:
             os.remove(p)
         return
     tmp = p + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        fh.write(text + "\n")
-    os.replace(tmp, p)
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(text + "\n")
+        os.replace(tmp, p)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
 
 
 def fixed_name(name: str) -> str:
@@ -1065,22 +1212,31 @@ CSV_COLS = ("Night", "Target", "Work", "Lights", "Exposure s", "Filter", "Flats"
 
 def export_csv(path: str, nights: list) -> None:
     tmp = path + ".tmp"
+    try:
+        _write_csv(tmp, nights)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+def _write_csv(tmp: str, nights: list) -> None:
     with open(tmp, "w", encoding="utf-8-sig", newline="") as fh:
         w = csv.writer(fh)
         w.writerow(CSV_COLS)
         for n in nights:
-            w.writerow([n.night.isoformat() if n.night else "", n.target, n.work, n.n_lights,
+            w.writerow([n.night.isoformat() if n.night else "", n.target, n.work, n.all_lights,
                         "" if n.exptime is None else f"{n.exptime:g}", n.filter, n.n_flats, n.source_words(),
                         results_words(n).replace("⚠ ", ""), n.made_by, "; ".join(s.name for s in n.series),
                         f"{n.size / 1048576:.0f}", n.note.replace("\n", " "), n.folder])
-    os.replace(tmp, path)
 
 
 def summary(cat: Catalogue, shown: list) -> str:
     red = sum(1 for n in shown if n.reduced)
     nights = len({n.night for n in shown})
     if len(shown) == len(cat.nights):
-        lead = f"{ingest.nof(nights, 'night')}, {len(shown)} target-nights ({red} reduced)"
+        lead = f"{ingest.nof(nights, 'night')}, {ingest.nof(len(shown), 'target-night')} ({red} reduced)"
     else:
-        lead = f"showing {ingest.nof(nights, 'night')}, {len(shown)} of {len(cat.nights)} target-nights ({red} reduced)"
+        lead = (f"showing {ingest.nof(nights, 'night')}, {len(shown)} of "
+                f"{ingest.nof(len(cat.nights), 'target-night')} ({red} reduced)")
     return f"Catalogue: {lead}."

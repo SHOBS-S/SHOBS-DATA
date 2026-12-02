@@ -31,9 +31,10 @@ only to tell you off afterwards.
 | Open this folder (Ingest log) | *Select an ingest above.* · *Looking for its folders…* · *Select an ingest above. (None of its folders is there any more.)* |
 | Read the library again (Catalogue) | *Choose your library first (Settings).* · *Wait for the running job to finish.* |
 | Export CSV… (Catalogue) | *Nothing to export: no nights shown.* |
-| Open night, Show its folder (Catalogue) | *Select a night in the list (a row under a heading).* |
+| Open night (Catalogue) | *Select a night in the list (a row under a heading).* |
+| Show its folder (Catalogue) | *Select a night in the list (or, grouped by target, a star's heading).* |
 | Save note (a night's page) | *The note is saved (type to change it).* |
-| Rename Ouput to Output… (a night's page) | *Nothing to rename: this night's results folder is spelled Output.* · *There is already a folder named Output beside it.* · *Ouput is not there any more (read the library again).* · *Wait for the running job to finish.* |
+| Rename … to … (a night's page) | *Nothing to rename: no results folder of this night is spelled Ouput.* · *There is already a folder named Output beside it.* · *Ouput is not there any more (read the library again).* · *Wait for the running job to finish.* |
 | Reduce in SHOBS-P (a night's page) | *Comes in a later version (M6): SHOBS-P opening this night.* |
 | Any of them | *Wait for the running job to finish.* · *Looking for that folder…* (for a second or two after you type a path: SHOBS-DATA looks at drives away from the window so a sleeping drive never freezes it) |
 
@@ -52,7 +53,10 @@ only to tell you off afterwards.
 | *Catalogue: 95 nights, 120 target-nights (98 reduced). Library read 2 s ago.* | The Catalogue's count. With a filter on: *showing …*. |
 | ⚠ *In a folder named Ouput, not Output: …* (Catalogue) | The night's results folder is misspelled. Open the night and use **Rename Ouput to Output…**, or leave it: the results are still listed. |
 | ⚠ *'tuesday' is not a date: type it like 1Dec26 or 2026-12-01.* | A Nights from / to box. The list ignores that box until it is a date. |
-| ⚠ *Their headers say IMAGETYP 'Flat'; their names and folder say Light, so they are listed as lights.* (a night's page) | The capture wrote the wrong frame type. Nothing to do unless they really are flats. |
+| *Their headers say IMAGETYP 'Flat'; their names and folder say Light, so they are listed as lights.* (a night's page) | Information: the capture wrote the wrong frame type. |
+| ⚠ *These lights run from the night of 19Oct26 to the night of 24Oct26: more than one night in one folder…* (a night's page) | Move each night's frames into its own night folder, then **Read the library again**. |
+| ✖ *W:\ is not there (is the drive connected?).* (Catalogue) | Connect or wake the drive, then **Read the library again**. |
+| *Save the note?* (leaving a night) | The note was changed but not saved. **Save note** (Enter) keeps it; **Don't save** drops the change. |
 | *Showing … in the file manager.* / ⚠ *… is not there any more: read the library again.* | A link was clicked. If the file or folder was moved since the library was read, read it again. |
 | ✖ *Could not read the library: …* / ✖ *Could not save the note in …* / ✖ *Could not rename …* | The drive did not answer or a file is locked. Details are in `data.log` (chapter 9). |
 | *VSX did not answer, so this is only a guess* | No internet or VSX was busy: the target went to Discovery. Change its Work if that is wrong. |
