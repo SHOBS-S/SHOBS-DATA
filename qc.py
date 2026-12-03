@@ -239,6 +239,20 @@ def _good_pos(v) -> bool:
             and 0 <= v[0] < 360 and -90 <= v[1] <= 90)
 
 
+def _half_field_arcmin(header: dict):
+    """(half the frame's shorter side, half its diagonal) in arcminutes, from the plate scale (IM_SCALE, as
+    MicroObservatory writes it, else XPIXSZ and FOCALLEN) and the frame's size; None when the header can't say."""
+    scale = fitsinfo.num(header, "IM_SCALE", "PIXSCALE", "SCALE")
+    if scale is None:
+        pix, fl = fitsinfo.num(header, "XPIXSZ"), fitsinfo.num(header, "FOCALLEN")
+        scale = 206.265 * pix / fl if pix and fl else None
+    w, h = fitsinfo.num(header, "NAXIS1"), fitsinfo.num(header, "NAXIS2")
+    if not scale or not w or not h or scale <= 0:
+        return None
+    a, b = w * scale / 120.0, h * scale / 120.0
+    return min(a, b), math.hypot(a, b)
+
+
 def _sep_deg(ra1, dec1, ra2, dec2) -> float:
     a, b = math.radians(dec1), math.radians(dec2)
     c = math.sin(a) * math.sin(b) + math.cos(a) * math.cos(b) * math.cos(math.radians(ra1 - ra2))
@@ -1132,7 +1146,30 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
     if pos is None:
         chk.append(["Target on the frame", f"Not judged: {pos_why}"])
     elif not nj:
-        chk.append(["Target on the frame", "Not judged: the frames carry no sky position (WCS)"])
+        # no plate solution (MicroObservatory never writes one): say how far the header's pointing is from the target,
+        # as information only (a pointing is where the telescope was sent, not proof of where the frame landed)
+        offs = []
+        for fr in frames:
+            try:
+                ra, dec = fitsinfo.ra_dec(fr["header"])
+            except Exception:
+                ra = dec = None
+            if ra is not None and dec is not None:
+                offs.append(_sep_deg(ra, dec, pos[0], pos[1]) * 60.0)
+        extra = ""
+        if offs:
+            d = float(np.median(offs))
+            extra = (f"; the headers' pointing is {d:.1f}′ from {target} (where the telescope was sent, not proof of "
+                     "where the frames landed)")
+            half = _half_field_arcmin(frames[0]["header"])
+            if half is not None:
+                short, diag = half
+                if d > diag:
+                    extra += f", farther than the frame reaches ({diag:.0f}′ from its centre to a corner)"
+                elif d > short * 0.8:
+                    extra += (f", near or past an edge (the frame reaches {short:.0f}′ from its centre to its nearer "
+                              "edges): look at a frame before reducing")
+        chk.append(["Target on the frame", "Not judged: the frames carry no sky position (WCS)" + extra])
     else:
         noff = sum(off)
         words = (f"All {nj} judged frames" if nj > 1 else "The 1 judged frame") if nj < n else \

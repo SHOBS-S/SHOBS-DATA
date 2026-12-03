@@ -2950,7 +2950,7 @@ class QualityPage:
         tf.pack(fill=tk.BOTH, expand=True, pady=(px(f, 8), 0))
         self.tree = ttk.Treeview(tf, columns=("tick", "night", "quality"), show="headings", selectmode="extended",
                                  height=16)
-        for c, w, t in (("tick", 44, "Check"), ("night", 300, "Night · target"), ("quality", 150, "Quality")):
+        for c, w, t in (("tick", 62, "Check"), ("night", 300, "Night · target"), ("quality", 150, "Quality")):
             self.tree.heading(c, text=t)
             self.tree.column(c, width=px(f, w), anchor="center" if c == "tick" else "w", stretch=c == "night")
         sb = ttk.Scrollbar(tf, orient=tk.VERTICAL, command=self.tree.yview)

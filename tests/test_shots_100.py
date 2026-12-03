@@ -205,3 +205,12 @@ def test_selftest_link_check_matches_reveal_on_windows(monkeypatch, tmp_path):
     f.write_bytes(b"x")
     assert catalogue.reveal_command(str(f)).startswith('explorer /select,"')
     assert catalogue.reveal_command(str(tmp_path)) == f'explorer "{os.path.normpath(str(tmp_path))}"'
+
+
+def test_half_field_from_mobs_scale_and_from_optics():
+    import qc
+    short, diag = qc._half_field_arcmin({"IM_SCALE": 5.21, "NAXIS1": 650, "NAXIS2": 500})
+    assert abs(short - 21.7) < 0.1 and abs(diag - 35.6) < 0.2
+    short2, _d = qc._half_field_arcmin({"XPIXSZ": 3.76, "FOCALLEN": 2904, "NAXIS1": 6248, "NAXIS2": 4176})
+    assert abs(short2 - 0.267 * 4176 / 120) < 0.1
+    assert qc._half_field_arcmin({"NAXIS1": 10}) is None
