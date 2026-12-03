@@ -2548,19 +2548,24 @@ class LogPage:
     def __init__(self, app: "App", parent):
         self.app = app
         f = self.frame = ttk.Frame(parent, style="Card.TFrame")
-        self.tree = ttk.Treeview(f, columns=self.COLS, show="headings", selectmode="browse", height=8)
+        self.tree = ttk.Treeview(f, columns=self.COLS, show="headings", selectmode="browse", height=6)
         for c in self.COLS:
             self.tree.heading(c, text=self.HEADS[c])
-            self.tree.column(c, width=px(f, 300 if c == "source" else 140 if c == "when" else 90),
+            self.tree.column(c, width=px(f, 240 if c == "source" else 170 if c == "when" else 86),
                              anchor="w" if c in ("when", "source") else "center", stretch=c == "source")
         style.fit_headings(self.tree)
         self.tree.pack(fill=tk.BOTH, expand=True)
         self.tree.bind("<<TreeviewSelect>>", lambda _e: self.show())
-        self.detail = tk.Text(f, height=10, wrap="none", font=(style.MONO_FONT, 10), bg="#f7f9fa", relief="flat",
+        dbox = ttk.Frame(f, style="Card.TFrame")
+        dbox.pack(fill=tk.BOTH, expand=True, pady=(px(f, 8), 0))
+        self.detail = tk.Text(dbox, height=10, wrap="none", font=(style.MONO_FONT, 10), bg="#f7f9fa", relief="flat",
                               borderwidth=1)
-        self.detail.pack(fill=tk.BOTH, expand=True, pady=(px(f, 8), 0))
+        xs = ttk.Scrollbar(dbox, orient=tk.HORIZONTAL, command=self.detail.xview)   # long folder paths
+        self.detail.configure(xscrollcommand=xs.set)
+        xs.pack(side=tk.BOTTOM, fill=tk.X)
+        self.detail.pack(fill=tk.BOTH, expand=True)
         row = ttk.Frame(f, style="Card.TFrame")
-        row.pack(anchor="w", pady=(px(f, 8), 0))
+        row.pack(side=tk.BOTTOM, anchor="w", pady=(px(f, 8), 0), before=self.tree)    # never squeezed out
         self.open_button = ttk.Button(row, text="Open this folder", command=self.open_selected)
         self.open_button.pack(side=tk.LEFT)
         app.gates.add(self.open_button, self.open_why)
@@ -2846,15 +2851,19 @@ class App(tk.Tk):
         w.configure(background=style.CARD)
         body = ttk.Frame(w, style="Card.TFrame", padding=px(self, 16))
         body.pack(fill=tk.BOTH, expand=True)
-        ttk.Label(body, text="Every ingest, newest first: when, from where, how many files, and anything that did "
-                             "not verify. Each night folder also keeps its own ingest_log.txt.",
-                  style="Hint.TLabel").pack(anchor="w", pady=(0, px(self, 8)))
+        hint = ttk.Label(body, text="Every ingest, newest first: when, from where, how many files, and anything that "
+                                    "did not verify. Each night folder also keeps its own ingest_log.txt.",
+                         style="Hint.TLabel", justify=tk.LEFT)
+        hint.pack(anchor="w", fill=tk.X, pady=(0, px(self, 8)))
+        style_follow(hint, body)
         self.log_page = LogPage(self, body)
-        ttk.Button(body, text="Close", command=self.close_history).pack(anchor="e", pady=(px(self, 8), 0))
+        ttk.Button(body, text="Close", command=self.close_history).pack(side=tk.BOTTOM, anchor="e",
+                                                                         pady=(px(self, 8), 0),
+                                                                         before=self.log_page.frame)
         w.protocol("WM_DELETE_WINDOW", self.close_history)
         w.bind("<Escape>", lambda _e: self.close_history())
         try:
-            w.geometry(f"{px(self, 1000)}x{px(self, 560)}+{self.winfo_rootx() + px(self, 60)}+"
+            w.geometry(f"{px(self, 1000)}x{px(self, 620)}+{self.winfo_rootx() + px(self, 60)}+"
                        f"{self.winfo_rooty() + px(self, 60)}")
         except tk.TclError:
             pass
