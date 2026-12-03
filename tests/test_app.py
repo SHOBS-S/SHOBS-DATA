@@ -97,10 +97,10 @@ def test_first_run_then_ingest(app, tmp_path):
     app.close_history()
     assert app.history_win is None and app.log_page is None
     app.refresh_history()                            # nothing open: nothing to refresh, no error
-    # the sidebar: four pages, Quality check greyed until M5
+    # the sidebar: four pages; Quality check (M5) open once there is a library
     assert data_app.PAGES == ("Ingest", "Quality check", "Catalogue", "Settings")
-    assert app.step_buttons[data_app.QUALITY_PAGE].instate(["disabled"])
-    assert "M5" in app.step_why(data_app.QUALITY_PAGE)
+    assert not app.step_buttons[data_app.QUALITY_PAGE].instate(["disabled"])
+    assert app.step_why(data_app.QUALITY_PAGE) == ""
 
 
 def test_delete_originals_after_yes(app, tmp_path):

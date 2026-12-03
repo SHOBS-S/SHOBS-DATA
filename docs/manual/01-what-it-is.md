@@ -62,7 +62,7 @@ New in 0.5.0 (M5, the quality check; chapter 11):
   named). Each night gets **✔ Worth reducing**, **⚠ Marginal** or **✖ Don't bother**, with plots and a table of checks.
 - It runs only when you press **Run checks**, never touches a frame, and writes one small file in the night folder.
   Its limits are on the Settings page.
-- **Flats:** a night that has its own focus-matched flats is no longer offered another night's flats that carry no
+- **Flats:** a night that has its own flats that suit it is no longer offered another night's flats that carry no
   focus position (FOCUSPOS) (chapter 4).
 
 ## What comes later

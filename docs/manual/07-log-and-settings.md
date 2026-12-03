@@ -44,12 +44,12 @@ every file by name. It is appended to, never rewritten.
   | Note stars stretched more than … × round | 1.5 | Skipped when the stars are defocused donuts. |
   | Linear limit for the target's peak | from the SHOBS-FLUX camera profile | Or **typed:** a number of ADU. With no FLUX profile for the frames' camera, the typed number is used; with none typed, the target's peak is listed but not judged. |
 
-  **Restore QC defaults** puts the table's defaults back in the boxes (press **Save** to keep them). It is greyed
-  when the boxes already hold the defaults (*These are the defaults.*).
+  **Restore QC defaults** puts the table's defaults back in the boxes and empties the typed linear limit (press
+  **Save** to keep them). It is greyed when the boxes already hold the defaults (*These are the defaults.*).
 - **Save** is greyed until something has changed (*Nothing has changed.*), while a job runs, while the flat focus
   window is not a whole number (*The flat focus window must be a whole number of steps, 1 or more.*), and while a
   quality-check box can't be used (*Each quality-check box needs a number.* · *The % boxes, frames and minutes need
-  whole numbers.* · *A quality-check box is out of range (… to …).* · *The ✖ Don't bother share must be bigger than
+  whole numbers.* · *The ⚠ Marginal share box must be 1 to 99.* (and the like for each box) · *The ✖ Don't bother share must be bigger than
   the ⚠ Marginal share.* · *The typed linear limit must be a whole number of ADU, 100 or more.* · *Type the linear
   limit (ADU), or choose the SHOBS-FLUX camera profile.*).
 

@@ -134,8 +134,9 @@ Flats shot when there were no lights that night (at dawn after a session, or in 
 the targets at the same camera angle and focus the night **before**, else the night **after**, if their lights are in
 the same source; a note under the table says so, for example *HD219134: Its flats are from the night of 14Nov26 (no lights
 that night).* Only flats with no such lights go to `Unsorted\<night>\Flats`. Such flats with **no focus position**
-(no FOCUSPOS in their headers) can't show that they suit a night's lights, so they join only a night that has no flats
-of its own; a night with its own flats keeps just those (new in 0.5.0: before, five leftover flats from 1Dec26 were
+(no FOCUSPOS in their headers) can't show that they suit a night's lights, so they join only a night that has no good
+flats of its own (flats, not dark-flats, from its own night, not flagged at another camera angle or focus); a night
+with its own good flats keeps just those (new in 0.5.0: before, five leftover flats from 1Dec26 were
 offered to both 2Dec26 targets beside their own dawn flats).
 
 The ASIAIR writes the site's longitude only on lights, so flats, darks and bias get their night from the source's
