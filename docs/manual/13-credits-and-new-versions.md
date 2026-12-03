@@ -20,9 +20,10 @@ program folder has the same details for citation tools.
 
 At start, a few seconds after the window opens, SHOBS-DATA asks GitHub whether a newer release is out, at most once a
 day. Nothing about you is sent, and it never downloads or installs anything. When there is one, a link on the right of
-the status strip says so, for example **SHOBS-DATA 1.0.1 is available — click for details**. Clicking it opens a
-**New version** window listing what the release brings, with **Open release page**, where the zip and this manual
-are. Install it the way you installed this one: your library and settings are kept.
+the status strip says so, for example **SHOBS-DATA 1.0.1 is available — click for details** (with room on the strip,
+it names the release's main new feature instead). When the release lists what it brings, clicking the link opens a
+**New version** window with that list and **Open release page**; otherwise it opens the release page itself, where
+the zip and this manual are. Install it the way you installed this one: your library and settings are kept.
 
 With no internet, or if GitHub does not answer, nothing is shown. To stop the check, untick **Check for new versions
 at start** on the Credits and sources page.

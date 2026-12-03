@@ -234,3 +234,38 @@ def test_credits_and_new_version(tmp_path):
         assert a.credits_button.cget("style") == "Step.TButton"
     finally:
         a.destroy()
+
+
+def test_masters_alone_never_make_other_frames(tmp_path):
+    """Check 2 N-2: a master beside the lights is not a frame the check could have seen."""
+    folder, paths, res = _cloudy(tmp_path)
+    qc.write(folder, res, True)
+    with open(os.path.join(folder, "master_dark.fit"), "wb") as fh:
+        fh.write(b"SIMPLE  =                    T")
+    assert link.find_quality(folder)["problem"] is None
+
+
+def test_a_farther_result_is_tried_after_one_for_other_frames(tmp_path):
+    """Check 2 N-1: a stale result nearer the folder lets the folder's own (outside) result be found."""
+    folder, paths, res = _cloudy(tmp_path)
+    lights = os.path.join(folder, "Lights")
+    qc.write(lights, res, False)                              # tonight's own check of the folder as it is
+    stale = dict(res, frames=[dict(f, file="Old_" + f["file"]) for f in res["frames"]])
+    qc.write(folder, stale, True)                             # an old result in the folder above
+    q = link.find_quality(lights)
+    assert q["problem"] is None and q["path"] == qc.outside_store(lights)
+
+
+def test_update_note_and_window_place(tmp_path):
+    import data_app
+    a = data_app.App(testing=True)
+    try:
+        a.geometry("1600x900+0+0")
+        a.update_idletasks()
+        a.show_update({"app": "SHOBS-DATA", "version": "1.0.1", "tag": "v1.0.1", "text": "SHOBS-DATA 1.0.1: Faster",
+                       "url": "https://github.com/SHOBS-S/SHOBS-DATA/releases/tag/v1.0.1", "highlights": ["Faster"]})
+        assert a.update_var.get() in ("SHOBS-DATA 1.0.1: Faster", "SHOBS-DATA 1.0.1 is available — click for details")
+        a.open_update()
+        assert hasattr(a._new_version_win, "_place")
+    finally:
+        a.destroy()

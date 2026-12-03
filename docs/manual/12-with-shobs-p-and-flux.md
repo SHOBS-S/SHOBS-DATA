@@ -40,7 +40,8 @@ for a checked one. The night's lights may sit in a folder named Lights, Light or
 post-flip**), or one or two folders inside it.
 
 A results file that can't be used is named as such and never acted on: a damaged file, one written by a newer
-SHOBS-DATA than the program reading it, or one made for other frames (a capture folder used again for another night
+SHOBS-DATA than the program reading it, or one where none of the folder's frames is one the check looked at (a capture
+folder used again for another night
 keeps the old result: when none of the folder's frames is one the check looked at, the old result is not used).
 Frames added to a night after its check are not judged; SHOBS-P says how many.
 

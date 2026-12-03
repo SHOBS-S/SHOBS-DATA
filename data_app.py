@@ -3838,11 +3838,33 @@ class App(tk.Tk):
             return                                     # unticked while the check ran
         self.update_note = dict(note or {})
         self.update_url = self.update_note.get("url") or ""
-        short = (f"{self.update_note.get('app') or settings.APP_NAME} "
-                 f"{self.update_note.get('version') or self.update_note.get('tag')} is available — "
-                 + ("click for details" if self.update_note.get("highlights") else "see the release notes"))
-        self.update_var.set(short)
+        self._fit_update_note()
         settings.log(f"new version: {self.update_note.get('tag')} ({self.update_url})")
+
+    UPDATE_STATUS_ROOM = 640       # px kept for the status message beside the note (as FLUX and SCHED)
+
+    def _fit_update_note(self, _e=None):
+        """The note with its first highlight when the strip has room for it, else the short form (as FLUX)."""
+        note = self.update_note
+        if not note:
+            return
+        full = note.get("text") or ""
+        short = (f"{note.get('app') or settings.APP_NAME} {note.get('version') or note.get('tag')} is available — "
+                 + ("click for details" if note.get("highlights") else "see the release notes"))
+        try:
+            from tkinter import font as tkfont
+            room = int(self.winfo_width()) - px(self, self.UPDATE_STATUS_ROOM)
+            f = getattr(self, "_update_font", None)
+            if f is None:
+                f = self._update_font = tkfont.Font(self, font=style.font(10, "underline"))
+            text = full if full and f.measure(full) <= room else short
+        except Exception:
+            text = short
+        if self.update_var.get() != text:
+            self.update_var.set(text)
+        if not getattr(self, "_update_fit_bound", False):
+            self._update_fit_bound = True
+            self.bind("<Configure>", lambda e: self._fit_update_note() if e.widget is self else None, add="+")
 
     def open_update(self):
         note = self.update_note
@@ -3922,6 +3944,21 @@ class NewVersionWindow:
         ttk.Button(btns, text="Close", command=self.close).pack(side=tk.LEFT, padx=(px(app, 8), 0))
         try:
             self.win.bind("<Escape>", lambda _e: self.close())
+        except tk.TclError:
+            pass
+        self._place()
+
+    def _place(self):
+        """Over the middle of the main window, kept on the screen (as FLUX's)."""
+        try:
+            self.win.update_idletasks()
+            w, h = self.win.winfo_reqwidth(), self.win.winfo_reqheight()
+            x = self.app.winfo_rootx() + max(0, (self.app.winfo_width() - w) // 2)
+            y = self.app.winfo_rooty() + max(0, (self.app.winfo_height() - h) // 3)
+            sw, sh = self.app.winfo_screenwidth(), self.app.winfo_screenheight()
+            if 0 <= self.app.winfo_rootx() < sw and 0 <= self.app.winfo_rooty() < sh:   # primary screen only
+                x, y = min(max(0, x), max(0, sw - w)), min(max(0, y), max(0, sh - h - 40))
+            self.win.geometry(f"+{x}+{y}")
         except tk.TclError:
             pass
 

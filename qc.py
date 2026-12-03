@@ -1277,7 +1277,7 @@ def write(folder: str, res: dict, in_library: bool = True) -> str:
                 rel = os.path.relpath(os.path.dirname(os.path.abspath(frame_path)), os.path.abspath(folder))
             except ValueError:   # another drive (Windows)
                 rel = None
-            if rel is not None and not rel.startswith(".."):
+            if rel is not None and rel != os.pardir and not rel.startswith(os.pardir + os.sep):
                 f["dir"] = "" if rel == "." else rel.replace(os.sep, "/")
         frames.append(f)
     out["frames"] = frames
