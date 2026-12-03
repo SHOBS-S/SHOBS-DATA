@@ -32,3 +32,11 @@ the Ingest page), 13-15 show the Sent column and the night page's ledger, plus o
 16. 10-ledger.png: a night's page with its ledger: an AAVSO report marked sent (date and WebObs reference), an ExoFOP
     package pending, a row added by hand
 
+
+0.5.0 (M5, 3 Dec 2026): Quality check is live in the sidebar (no longer greyed), so every shot showing the sidebar is
+reshot again at release (screenshots wait for the release build, after M6), plus three new:
+
+17. 11-quality.png: the Quality check page with 2Dec26 · HD219134 selected (⚠ Marginal, the four strips, the checks
+    table, the flip-step note) and a few nights ticked
+18. 11-running.png: Run checks running, the busy bar reading "Checking …: frame n of N"
+19. 07-settings-qc.png: the Settings page with the Quality check section (defaults, linear limit from the FLUX profile)
