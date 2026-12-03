@@ -319,3 +319,19 @@ def test_a_cut_off_cell_shows_its_whole_text_on_hover(app):
     app.update()
     x, y, w, h = lt.bbox(row, "to")
     assert ht.cut_cell_at(x + 5, y + h // 2) is None                  # fits: no tip
+
+
+def test_an_exofop_zip_and_its_unzipped_folder_are_one_package(lib):
+    """Found on W: (3 Dec 2026): TOI-2046b_…_JABA_SHOBS-P.zip beside its unzipped folder counted twice, and a zip in
+    a re-run's sub-folder was named after that sub-folder."""
+    out = os.path.join(lib, "Exoplanet", "TOI-4427 b", "1Dec26", "Output")
+    write(os.path.join(out, "TOI-4427b_2026_JABA_SHOBS-P.zip"), "zip")              # beside its folder (fixture)
+    write(os.path.join(out, "Rerun with 90s no flats", "TOI-4427b_2026_JABA_SHOBS-P_2.zip"), "zip")
+    write(os.path.join(out, "Rerun with 90s no flats", "notes.txt"), "x")
+    n = _find(catalogue.read(lib), "TOI-4427 b")
+    pk = catalogue.result_kinds(n)["ExoFOP package"]
+    assert [os.path.relpath(p, out).replace("\\", "/") for p in pk] == [
+        "Rerun with 90s no flats/TOI-4427b_2026_JABA_SHOBS-P_2.zip", "TOI-4427b_2026_JABA_SHOBS-P.zip"]
+    assert catalogue.results_words(n).startswith("AAVSO report, 2 ExoFOP packages")
+    shown = [r.shown for r in catalogue.ledger_rows(n) if r.result == "ExoFOP package"]
+    assert shown == ["Rerun with 90s no flats/TOI-4427b_2026_JABA_SHOBS-P_2.zip", "TOI-4427b_2026_JABA_SHOBS-P.zip"]

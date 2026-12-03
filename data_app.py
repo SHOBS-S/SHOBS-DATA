@@ -2199,7 +2199,7 @@ class CataloguePage:
         n, sel = self.night, self.ledger_sel()
         one = sel[0] if len(sel) == 1 else None
         tos = {r.to for r in sel}
-        intro = (f"{one.result}" + (f" ({one.name})" if one.name else "") if one else
+        intro = (f"{one.result}" + (f" ({one.shown})" if one.file else "") if one else
                  f"The {len(sel)} selected rows") + f" of {n.target}, {n.night_label}."
         got = ledger_dialog(self.app, "Mark sent", intro, to=tos.pop() if len(tos) == 1 else "",
                             day=ledger.date_words(one.date) if one and one.date else
@@ -2283,7 +2283,7 @@ class CataloguePage:
                              "another way.")
         sel = []
         for r in rs:
-            file_words = (r.name + ("" if r.there else "  (gone)")) if r.file else "(added by hand)"
+            file_words = (r.shown + ("" if r.there else "  (gone)")) if r.file else "(added by hand)"
             iid = lt.insert("", tk.END, values=(r.result, file_words, r.to or "—", STATUS_WORDS[r.status],
                                                 ledger.date_words(r.date) or ("—" if r.status != ledger.SENT
                                                                               else "not known"),

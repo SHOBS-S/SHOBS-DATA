@@ -133,6 +133,13 @@ class Row:
         return os.path.basename(self.file.replace("\\", "/")) if self.file else ""
 
     @property
+    def shown(self) -> str:
+        """The file as the page shows it: its name, with the sub-folder inside Output when it is in one
+        ('Rerun with 90s no flats/K2-113b_…zip'), so two results of the same name are told apart."""
+        parts = [x for x in self.file.replace("\\", "/").split("/") if x]
+        return "/".join(parts[1:]) if len(parts) > 2 else (parts[-1] if parts else "")
+
+    @property
     def by_hand(self) -> bool:
         return not self.file
 

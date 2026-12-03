@@ -51,6 +51,7 @@ JUNK_FILES = {"desktop.ini", "thumbs.db", ".ds_store"}
 MAX_DEPTH = 5                       # below a Work folder (Work\Observer\Target\Night\Lights is 4)
 _OUTPUT_RX = re.compile(r"(output|ouput|results?)", re.I)
 _EXOTIC_RX = re.compile(r"_Results\d+_\d", re.I)
+_PKG_ZIP_RX = re.compile(r"_shobs-p(_\d+)?\.zip$", re.I)
 _SPAN_RX = re.compile(r"_(\d{2}-[A-Z]{3}-\d{4})_to_(\d{2}-[A-Z]{3}-\d{4})_", re.I)
 _SERIES_COPY_RX = re.compile(r"_(prev|backup\d*)$", re.I)
 _TIMES_RX = re.compile(r"_times_of_extremum\.csv$", re.I)
@@ -913,9 +914,10 @@ def result_kinds(n: Night) -> dict:
                     seen_exotic.add(ex)
                     out.setdefault("EXOTIC run", []).append(os.path.join(o.folder, *parts[:parts.index(ex) + 1]))
                 continue
-            if bl.startswith("exofop_") or (len(parts) > 1 and parts[0].lower().startswith("exofop_")) \
-                    or re.search(r"_shobs-p(_\d+)?\.zip$", bl) or (len(parts) > 1 and "_jaba_" in parts[0].lower()):
-                key = parts[0] if len(parts) > 1 else b
+            in_pkg = len(parts) > 1 and (parts[0].lower().startswith("exofop_") or "_jaba_" in parts[0].lower())
+            if in_pkg or bl.startswith("exofop_") or _PKG_ZIP_RX.search(bl):
+                # a package folder counts once; a zip counts as itself, even inside another folder (a re-run's)
+                key = os.path.join(*parts[:1]) if in_pkg else os.path.join(*parts)
                 lst = out.setdefault("ExoFOP package", [])
                 q = os.path.join(o.folder, key)
                 if q not in lst:
@@ -945,6 +947,10 @@ def result_kinds(n: Night) -> dict:
                 out.setdefault("suspects", []).append(p)
             else:
                 out.setdefault("other files", []).append(p)
+    pk = out.get("ExoFOP package")
+    if pk:                                          # X.zip and the X folder it unzips to are one package (the zip)
+        zips = {norm_path(p[:-4]) for p in pk if p.lower().endswith(".zip")}
+        out["ExoFOP package"] = [p for p in pk if p.lower().endswith(".zip") or norm_path(p) not in zips]
     return {k: out[k] for k in KIND_ORDER if k in out}
 
 
