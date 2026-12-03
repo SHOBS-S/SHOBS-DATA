@@ -17,12 +17,14 @@ import threading
 import time
 import traceback
 import tkinter as tk
-from datetime import date
+from datetime import date, datetime
 from tkinter import filedialog, ttk
 
 import catalogue
+import fitsinfo
 import ingest
 import ledger
+import qc
 import settings
 import style
 from style import px
@@ -37,7 +39,9 @@ SUBTITLES = {
               "copy proven against its original. The originals are never changed.",
     "Catalogue": "Every night in the library and where its results went. Folders filed by hand count too. Click any "
                  "folder or file name to see where it is.",
-    "Quality check": "Checks a night's frames before anyone reduces them (comes in the next version).",
+    "Quality check": "Looks at every light frame of the nights you tick, before you reduce them: clouds, the sky, star "
+                     "size and shape, the target, gaps. Runs only when you press Run checks; the limits are on the "
+                     "Settings page.",
     "Settings": "Where your library is, how night folders are named, and which flats go with which lights.",
 }
 
@@ -615,6 +619,55 @@ class SettingsPage:
                                   "Chapter 7 of the manual says how to choose it.",
                   style="Hint.TLabel", wraplength=px(f, 620), justify=tk.LEFT).pack(anchor="w", fill=tk.X,
                                                                                    pady=(px(f, 6), 0))
+        # M5: the quality check's limits (John, 3 Dec 2026: every QC limit lives here)
+        self.qbox = ttk.LabelFrame(f, text="Quality check (used the next time you press Run checks or Check again)",
+                                   style="Group.TLabelframe", padding=px(f, 12))
+        self.qvars: dict = {}
+        rows = (("qc_cloud_mag", "A frame is cloud-hit when its stars lose", "mag",
+                 "Against the night's clearest frames. 0.5 mag is about 37 % of the light gone."),
+                ("qc_marginal_pct", "Night is ⚠ Marginal when cloud-hit frames pass", "%",
+                 "Below this, with nothing else wrong: ✔ Worth reducing."),
+                ("qc_bother_pct", "Night is ✖ Don't bother when cloud-hit frames pass", "%", ""),
+                ("qc_min_usable", "… or when usable frames are fewer than", "frames",
+                 "Usable: not cloud-hit, target on the frame, under the linear limit."),
+                ("qc_gap_min", "Note a gap between frames longer than", "min",
+                 "A gap where the field turns is named as the meridian flip."),
+                ("qc_grow_pct", "Note frames whose stars grow by more than", "%",
+                 "Star size against the night's typical: focus drift, dew or seeing."),
+                ("qc_elong", "Note stars stretched more than", "× round",
+                 "Tracking or wind. Skipped when the stars are defocused donuts."))
+        grid = ttk.Frame(self.qbox, style="Card.TFrame")
+        grid.pack(anchor="w", fill=tk.X)
+        for r, (key, words, unit, hint) in enumerate(rows):
+            ttk.Label(grid, text=words, style="Card.TLabel").grid(row=r, column=0, sticky="w", pady=px(f, 2))
+            v = tk.StringVar(value=self._qc_text(key, app.prefs))
+            v.trace_add("write", lambda *_a: self.app.refresh_gates())
+            self.qvars[key] = v
+            ttk.Entry(grid, textvariable=v, width=7, justify=tk.RIGHT).grid(row=r, column=1, padx=px(f, 6))
+            ttk.Label(grid, text=unit, style="Card.TLabel").grid(row=r, column=2, sticky="w")
+            ttk.Label(grid, text=hint, style="Hint.TLabel").grid(row=r, column=3, sticky="w", padx=(px(f, 12), 0))
+        lrow = ttk.Frame(self.qbox, style="Card.TFrame")
+        lrow.pack(anchor="w", fill=tk.X, pady=(px(f, 8), 0))
+        ttk.Label(lrow, text="Linear limit for the target's peak:", style="Card.TLabel").pack(side=tk.LEFT)
+        self.qc_linear = tk.StringVar(value=qc.limits(app.prefs)["qc_linear"])
+        self.qc_linear.trace_add("write", lambda *_a: self.app.refresh_gates())
+        ttk.Radiobutton(lrow, text="from the SHOBS-FLUX camera profile", value="flux", variable=self.qc_linear,
+                        style="Card.TRadiobutton").pack(side=tk.LEFT, padx=(px(f, 8), 0))
+        ttk.Radiobutton(lrow, text="typed:", value="typed", variable=self.qc_linear,
+                        style="Card.TRadiobutton").pack(side=tk.LEFT, padx=(px(f, 12), 0))
+        self.qc_linear_adu = tk.StringVar(value=str(qc.limits(app.prefs)["qc_linear_adu"] or ""))
+        self.qc_linear_adu.trace_add("write", lambda *_a: self.app.refresh_gates())
+        self.adu_entry = ttk.Entry(lrow, textvariable=self.qc_linear_adu, width=9, justify=tk.RIGHT)
+        self.adu_entry.pack(side=tk.LEFT, padx=px(f, 4))
+        ttk.Label(lrow, text="ADU", style="Card.TLabel").pack(side=tk.LEFT)
+        ttk.Label(self.qbox, text="With no FLUX profile for the frames' camera, the typed number is used (and with "
+                                  "none typed, the target's brightness is listed but not judged).",
+                  style="Hint.TLabel", wraplength=px(f, 720), justify=tk.LEFT).pack(anchor="w", pady=(px(f, 4), 0))
+        self.qc_defaults_button = ttk.Button(self.qbox, text="Restore QC defaults", command=self.qc_defaults)
+        self.qc_defaults_button.pack(anchor="w", pady=(px(f, 8), 0))
+        app.gates.add(self.qc_defaults_button, lambda: "" if any(
+            self.qvars[k].get().strip() != self._qc_text(k, {}) for k in qc.LIMITS) or self.qc_linear.get() != "flux"
+            else "These are the defaults.")
         self.save_button = style.green_button(f, "Save", self.save)
         self.save_button.pack(anchor="w", pady=(0, px(f, 12)))
         self.where = tk.StringVar()
@@ -623,6 +676,48 @@ class SettingsPage:
         self._fbox_shown = False
         app.gates.add(self.save_button, self.save_why)
         self.update_hint()
+
+    @staticmethod
+    def _qc_text(key: str, prefs: dict) -> str:
+        v = qc.limit(prefs, key)
+        return f"{v:g}" if isinstance(v, float) else str(v)
+
+    def qc_values(self):
+        """The QC boxes as checked values, or (None, the reason) for the first box that can't be used."""
+        out = {}
+        for key, (_d, lo, hi, whole) in qc.LIMITS.items():
+            t = self.qvars[key].get().strip().replace(",", "")
+            try:
+                v = float(t)
+            except ValueError:
+                return None, "Each quality-check box needs a number."
+            if whole and v != int(v):
+                return None, "The % boxes, frames and minutes need whole numbers."
+            if not (lo <= v <= hi):
+                return None, f"A quality-check box is out of range ({lo:g} to {hi:g})."
+            out[key] = int(v) if whole else v
+        if out["qc_bother_pct"] <= out["qc_marginal_pct"]:
+            return None, "The ✖ Don't bother share must be bigger than the ⚠ Marginal share."
+        out["qc_linear"] = self.qc_linear.get()
+        adu = self.qc_linear_adu.get().strip()
+        out["qc_linear_adu"] = qc.linear_typed(adu) if adu else None
+        if adu and out["qc_linear_adu"] is None:
+            return None, "The typed linear limit must be a whole number of ADU, 100 or more."
+        if out["qc_linear"] == "typed" and out["qc_linear_adu"] is None:
+            return None, "Type the linear limit (ADU), or choose the SHOBS-FLUX camera profile."
+        return out, ""
+
+    def qc_defaults(self):
+        for k in qc.LIMITS:
+            self.qvars[k].set(self._qc_text(k, {}))
+        self.qc_linear.set("flux")
+
+    def qc_changed(self) -> bool:
+        vals, _why = self.qc_values()
+        if vals is None:
+            return True
+        now = qc.limits(self.app.prefs)
+        return any(vals[k] != now[k] for k in vals)
 
     @property
     def first_run(self) -> bool:
@@ -633,9 +728,11 @@ class SettingsPage:
         self._opened = time.time()                 # only answers from after the page opened
         if self.first_run and self._fbox_shown:
             self.fbox.pack_forget()
+            self.qbox.pack_forget()
             self._fbox_shown = False
         elif not self.first_run and not self._fbox_shown:
             self.fbox.pack(anchor="w", fill=tk.X, pady=(0, px(self.frame, 12)), before=self.save_button)
+            self.qbox.pack(anchor="w", fill=tk.X, pady=(0, px(self.frame, 12)), before=self.save_button)
             self._fbox_shown = True
         if self.first_run:
             self.intro.set("Welcome. Pick the folder SHOBS-DATA copies every night's frames into: your library. It can "
@@ -669,8 +766,12 @@ class SettingsPage:
         n = self.flat_focus_value()
         if n is None:
             return "The flat focus window must be a whole number of steps, 1 or more."
+        if not self.first_run:
+            _vals, why = self.qc_values()
+            if why:
+                return why
         if (p == (self.app.prefs.get("library") or "") and self.night_style.get() == self.app.prefs.get("night_style")
-                and n == self.app.prefs.get("flat_focus_steps") and not self.first_run):
+                and n == self.app.prefs.get("flat_focus_steps") and not self.first_run and not self.qc_changed()):
             return "Nothing has changed."
         return ""
 
@@ -731,12 +832,16 @@ class SettingsPage:
         self.app.prefs["library"] = os.path.normpath(self.library.get().strip())
         self.app.prefs["night_style"] = self.night_style.get()
         self.app.prefs["flat_focus_steps"] = self.flat_focus_value()
+        qc_now = not first and self.qc_changed()
+        if not first:
+            self.app.prefs.update(self.qc_values()[0])
         if settings.save(self.app.prefs):
             self.app.set_status(f"Library: {self.app.prefs['library']}")
         else:
             self.app.set_status(f"✖ The settings could not be saved in {settings.settings_path()}.")
         settings.log(f"library {self.app.prefs['library']}, night style {self.app.prefs['night_style']}, "
-                     f"flat focus window {self.app.prefs['flat_focus_steps']} steps")
+                     f"flat focus window {self.app.prefs['flat_focus_steps']} steps"
+                     + (f"; quality-check limits {qc.limits(self.app.prefs)}" if qc_now else ""))
         if changed:
             self.app.ingest_page.reset("Settings changed: scan the source again.")
         if new_library:
@@ -1934,6 +2039,8 @@ class CataloguePage:
                     again.ledger, again.ledger_problem = [], str(exc)
                 self.show_night(again)
         self.fill()
+        if getattr(self.app, "page_index", None) == QUALITY_PAGE:
+            self.app.quality_page.fill()
 
     def filters(self):
         return dict(find=self.find.get(), work=self.work.get(), start=catalogue.parse_day(self.start.get()),
@@ -2764,16 +2871,466 @@ class LogPage:
 
 
 class QualityPage:
-    """M5 fills this page; until then its sidebar button is greyed (step_why) and it is never shown."""
+    """M5: the quality check. Tick nights, Run checks; each night's verdict and its plots. Frames are only read; the
+    result is one small file in the night folder (outside folders: in ~/.shobs/data_quality). Limits: Settings."""
+
+    SHOW = ("All nights", "Not checked", "Checked")
 
     def __init__(self, app: "App", parent):
         self.app = app
-        self.frame = ttk.Frame(parent, style="Card.TFrame")
-        ttk.Label(self.frame, text="The quality check comes in the next version.", style="Hint.TLabel").pack(
-            anchor="w")
+        self.items: dict = {}                 # iid → dict(folder, label, lights, target, library, result)
+        self.ticked: set = set()              # folders ticked
+        self.running = False
+        f = self.frame = ttk.Frame(parent, style="Card.TFrame")
+        body = ttk.Frame(f, style="Card.TFrame")
+        body.pack(fill=tk.BOTH, expand=True)
+        left = ttk.Frame(body, style="Card.TFrame")
+        left.pack(side=tk.LEFT, fill=tk.Y)
+        top = ttk.Frame(left, style="Card.TFrame")
+        top.pack(anchor="w", fill=tk.X)
+        ttk.Label(top, text="Show", style="Bold.TLabel").pack(side=tk.LEFT)
+        self.show = tk.StringVar(value=self.SHOW[0])
+        cb = ttk.Combobox(top, textvariable=self.show, values=self.SHOW, state="readonly", width=12)
+        cb.pack(side=tk.LEFT, padx=(px(f, 6), px(f, 10)))
+        cb.bind("<<ComboboxSelected>>", lambda _e: self.fill())
+        self.add_button = ttk.Button(top, text="Add a folder…", command=self.add_folder)
+        self.add_button.pack(side=tk.LEFT)
+        app.gates.add(self.add_button, lambda: "Wait for the running job to finish." if app.jobs.busy else "",
+                      "Check a folder that is not in your library (a tester's night, outside data). Nothing is "
+                      "written into it: its results are kept in SHOBS-DATA's own folder.")
+        tf = ttk.Frame(left, style="Card.TFrame")
+        tf.pack(fill=tk.BOTH, expand=True, pady=(px(f, 8), 0))
+        self.tree = ttk.Treeview(tf, columns=("tick", "night", "quality"), show="headings", selectmode="extended",
+                                 height=16)
+        for c, w, t in (("tick", 44, "Check"), ("night", 300, "Night · target"), ("quality", 150, "Quality")):
+            self.tree.heading(c, text=t)
+            self.tree.column(c, width=px(f, w), anchor="center" if c == "tick" else "w", stretch=c == "night")
+        sb = ttk.Scrollbar(tf, orient=tk.VERTICAL, command=self.tree.yview)
+        self.tree.configure(yscrollcommand=sb.set)
+        self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        sb.pack(side=tk.LEFT, fill=tk.Y)
+        self.tree.tag_configure("ok", foreground=style.OK)
+        self.tree.tag_configure("marginal", foreground=style.WARN_FG)
+        self.tree.tag_configure("bad", foreground=style.BAD)
+        self.tree.tag_configure("none", foreground=style.HINT)
+        style.HeadingTips(self.tree, {
+            "tick": "Ticked nights are checked when you press Run checks. Click a box, or select rows (Ctrl or Shift "
+                    "for several) and press Space.",
+            "quality": "✔ worth reducing · ⚠ marginal · ✖ don't bother. A night keeps its verdict until you press "
+                       "Check again."})
+        self.tree.bind("<ButtonRelease-1>", self.on_click, add="+")
+        self.tree.bind("<space>", self.on_space)
+        self.tree.bind("<<TreeviewSelect>>", lambda _e: self.show_detail())
+        btns = ttk.Frame(left, style="Card.TFrame")
+        btns.pack(anchor="w", pady=(px(f, 10), 0))
+        self.run_button = style.green_button(btns, "Run checks", self.run)
+        self.run_button.pack(side=tk.LEFT)
+        app.gates.add(self.run_button, self.run_why)
+        self.again_button = ttk.Button(btns, text="Check again", command=self.again)
+        self.again_button.pack(side=tk.LEFT, padx=(px(f, 8), 0))
+        app.gates.add(self.again_button, self.again_why, "Check the selected nights again (after changing a limit in "
+                                                         "Settings, say)")
+        self.stop_button = ttk.Button(btns, text="Stop", command=self.stop)
+        self.stop_button.pack(side=tk.LEFT, padx=(px(f, 8), 0))
+        app.gates.add(self.stop_button, lambda: "" if self.running else "Nothing is being checked.")
+        self.hint = ttk.Label(left, text="Frames are only read, never moved or changed. Each night's results go in "
+                                         f"one small file in its night folder ({qc.RESULT_NAME}).",
+                              style="Hint.TLabel", wraplength=px(f, 480), justify=tk.LEFT)
+        self.hint.pack(anchor="w", pady=(px(f, 8), 0))
+        # the selected night
+        right = self.right = ttk.Frame(body, style="Card.TFrame")
+        right.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(px(f, 16), 0))
+        self.head = tk.StringVar()
+        self.head_label = ttk.Label(right, textvariable=self.head, style="Bold.TLabel")
+        self.head_label.pack(anchor="w")
+        self.summary = tk.StringVar()
+        self.summary_label = ttk.Label(right, textvariable=self.summary, style="Card.TLabel", justify=tk.LEFT,
+                                       wraplength=px(f, 600))
+        self.summary_label.pack(anchor="w", fill=tk.X, pady=(px(f, 4), px(f, 6)))
+        style_follow(self.summary_label, right)
+        self.canvas = tk.Canvas(right, height=px(f, 300), bg=style.CARD, highlightthickness=0)
+        self.canvas.pack(fill=tk.X)
+        self.canvas.bind("<Configure>", lambda _e: self.draw())
+        cf = ttk.Frame(right, style="Card.TFrame")
+        cf.pack(fill=tk.BOTH, expand=True, pady=(px(f, 6), 0))
+        self.checks = ttk.Treeview(cf, columns=("check", "result"), show="headings", height=8, selectmode="none")
+        self.checks.heading("check", text="Check")
+        self.checks.heading("result", text="Result")
+        self.checks.column("check", width=px(f, 150), stretch=False)
+        self.checks.column("result", width=px(f, 520), stretch=True)
+        self.checks.pack(fill=tk.BOTH, expand=True)
+        self.cell_tip = Tip(self.checks, self._cell_words)
+        self.checks.bind("<Motion>", self._cell_at, add="+")
+        self._cell = ""
+        self.notes = tk.StringVar()
+        nl = ttk.Label(right, textvariable=self.notes, style="Card.TLabel", justify=tk.LEFT, wraplength=px(f, 600))
+        nl.pack(anchor="w", fill=tk.X, pady=(px(f, 4), 0))
+        style_follow(nl, right)
+        self.where_row = ttk.Frame(right, style="Card.TFrame")
+        self.where_row.pack(anchor="w", fill=tk.X, pady=(px(f, 4), 0))
+        self.result = None
+        self.current = None
 
+    # -- the list
     def refresh(self):
-        pass
+        cp = self.app.catalogue_page
+        lib = self.app.prefs.get("library") or ""
+        if cp.cat is not None and catalogue.norm_path(cp.cat.library) != catalogue.norm_path(lib):
+            cp.library_changed()
+        if (cp.cat is None or cp.stale) and not cp.read_why():
+            cp.read()                         # its read_done fills this list too
+        self.fill()
+
+    def library_nights(self) -> list:
+        cat = self.app.catalogue_page.cat
+        if cat is None:
+            return []
+        return [n for n in cat.nights if n.all_lights and catalogue.is_real_night(n)]
+
+    def outside(self) -> list:
+        got = self.app.prefs.get("qc_outside")
+        return [p for p in got if isinstance(p, str)] if isinstance(got, list) else []
+
+    def fill(self):
+        sel = [self.items[i]["folder"] for i in self.tree.selection() if i in self.items]
+        self.tree.delete(*self.tree.get_children())
+        self.items = {}
+        rows = []
+        for n in self.library_nights():
+            rows.append(dict(folder=n.folder, label=f"{n.night_label} · {n.target}", lights=n.lights_dirs,
+                             target=n.obj or n.target, library=True, when=n.night))
+        for p in self.outside():
+            lights = os.path.join(p, "Lights")
+            lights = lights if os.path.isdir(lights) else p
+            rows.append(dict(folder=p, label=f"{os.path.basename(p) or p} (not in the library)", lights=[lights],
+                             target="", library=False, when=None))
+        rows.sort(key=lambda r: (r["when"] is None, -(r["when"].toordinal() if r["when"] else 0), r["label"].lower()))
+        show = self.show.get()
+        for r in rows:
+            r["result"] = qc.read(r["folder"], r["library"])
+            checked = bool(r["result"]) and not r["result"].get("problem")
+            if (show == "Not checked" and checked) or (show == "Checked" and not checked):
+                continue
+            if checked:
+                v = r["result"]["verdict"]
+                words, tag = qc.VERDICT_WORDS[v], v
+            elif r["result"]:
+                words, tag = "Not checked (" + r["result"]["problem"] + ")", "none"
+            else:
+                words, tag = "Not checked", "none"
+            iid = self.tree.insert("", tk.END, values=(TICK_ON if r["folder"] in self.ticked else TICK_OFF,
+                                                       r["label"], words), tags=(tag,))
+            self.items[iid] = r
+        keep = [i for i, r in self.items.items() if r["folder"] in sel]
+        if keep:
+            self.tree.selection_set(keep)
+        elif self.items and not self.tree.selection():
+            first = next(iter(self.items))
+            self.tree.selection_set([first])
+        self.show_detail()
+        self.app.refresh_gates()
+
+    def on_click(self, e):
+        if self.app.jobs.busy or self.tree.identify_region(e.x, e.y) != "cell":
+            return
+        iid = self.tree.identify_row(e.y)
+        if iid in self.items and self.tree.identify_column(e.x) == "#1" and not (e.state & 0x0005):
+            self.toggle([iid])
+
+    def on_space(self, _e=None):
+        self.toggle(list(self.tree.selection()))
+        return "break"
+
+    def toggle(self, iids: list):
+        iids = [i for i in iids if i in self.items]
+        if not iids or self.app.jobs.busy:
+            return
+        on = self.items[iids[0]]["folder"] not in self.ticked
+        for i in iids:
+            (self.ticked.add if on else self.ticked.discard)(self.items[i]["folder"])
+            self.tree.set(i, "tick", TICK_ON if on else TICK_OFF)
+        self.app.refresh_gates()
+
+    def add_folder(self):
+        p = filedialog.askdirectory(parent=self.app, title="Choose a night's folder to check")
+        if not p:
+            return
+        p = os.path.normpath(p)
+        lib = self.app.prefs.get("library") or ""
+        if lib and catalogue.norm_path(p).startswith(catalogue.norm_path(lib).rstrip("\\/") + os.sep):
+            self.app.set_status("That folder is in your library: it is in the list already (read the library again "
+                                "if it is new).")
+            return
+        if not qc.light_files([os.path.join(p, "Lights") if os.path.isdir(os.path.join(p, "Lights")) else p]):
+            self.app.set_status(f"No FITS frames in {p} or its Lights folder.")
+            return
+        out = self.outside()
+        if p not in out:
+            self.app.prefs["qc_outside"] = out + [p]
+            settings.save(self.app.prefs)
+        self.ticked.add(p)
+        self.show.set(self.SHOW[0])
+        self.fill()
+
+    # -- running
+    def to_run(self) -> list:
+        return [r for r in self.items.values() if r["folder"] in self.ticked
+                and not (r["result"] and not r["result"].get("problem"))]
+
+    def run_why(self) -> str:
+        n = len(self.to_run())
+        self.run_button.configure(text=f"Run checks ({ingest.nof(n, 'night')})" if n else "Run checks")
+        if self.app.jobs.busy:
+            return "Wait for the running job to finish."
+        if not self.ticked:
+            return "Tick the nights to check first."
+        if not n:
+            return "The ticked nights are checked already: select them and press Check again."
+        return ""
+
+    def again_why(self) -> str:
+        if self.app.jobs.busy:
+            return "Wait for the running job to finish."
+        sel = [self.items[i] for i in self.tree.selection() if i in self.items]
+        if not sel:
+            return "Select the nights to check again."
+        if not any(r["result"] for r in sel):
+            return "Not checked yet: tick them and press Run checks."
+        return ""
+
+    def run(self):
+        if self.run_why():
+            return
+        self._start(self.to_run())
+
+    def again(self):
+        if self.again_why():
+            return
+        self._start([self.items[i] for i in self.tree.selection() if i in self.items])
+
+    def stop(self):
+        if self.running:
+            self.app.jobs.cancel.set()
+
+    def _start(self, rows: list):
+        prefs = dict(self.app.prefs)
+        self.running = True
+
+        def work(step, cancel):
+            done = []
+            for k, r in enumerate(rows):
+                if cancel.is_set():
+                    break
+                paths = qc.light_files(r["lights"])
+                target = r["target"]
+                if not target and paths:
+                    try:
+                        target = str(fitsinfo.read_header(paths[0]).get("OBJECT") or "")
+                    except Exception:
+                        target = ""
+                head = f"Checking {r['label']}" + (f" ({k + 1} of {len(rows)})" if len(rows) > 1 else "")
+                try:
+                    res = qc.check(paths, target, prefs, step=lambda t: step(f"{head}: {t}"), cancel=cancel)
+                except qc.Stopped:
+                    break
+                step(f"{head}: saving the results")
+                try:
+                    qc.write(r["folder"], res, r["library"])
+                    done.append((r, res, ""))
+                except OSError as exc:
+                    done.append((r, res, str(exc)))
+            return done
+        self.app.jobs.run(work, self.done, "Checking")
+
+    def done(self, got, exc):
+        self.running = False
+        if exc is not None:
+            self.app.set_status(f"✖ The check stopped: {exc}. Details are in {settings.log_path()}.")
+            self.fill()
+            return
+        got = got or []
+        bad = [r for r, _res, err in got if err]
+        for r, res, err in got:
+            settings.log(f"quality check {r['folder']}: {res.get('verdict')} — {res.get('summary')}"
+                         + (f" (results NOT saved: {err})" if err else ""))
+        for r, _res, _err in got:
+            self.ticked.discard(r["folder"])
+        n = len(got)
+        if bad:
+            self.app.set_status(f"✖ {ingest.nof(len(bad), 'night')} checked but the results could not be saved "
+                                f"({bad[0]['folder']}). Details are in {settings.log_path()}.")
+        elif n:
+            words = ", ".join(f"{r['label']}: {qc.VERDICT_WORDS[res['verdict']]}" for r, res, _e in got[:3])
+            self.app.set_status(f"Checked {ingest.nof(n, 'night')}. {words}{'…' if n > 3 else ''}")
+        else:
+            self.app.set_status("Stopped before any night was finished: nothing was saved.")
+        self.fill()
+        if got:
+            want = got[-1][0]["folder"]
+            for i, r in self.items.items():
+                if r["folder"] == want:
+                    self.tree.selection_set([i])
+                    self.tree.see(i)
+                    break
+
+    # -- the selected night
+    def show_detail(self):
+        sel = [self.items[i] for i in self.tree.selection() if i in self.items]
+        r = sel[0] if sel else None
+        self.current = r
+        res = r["result"] if r and r["result"] and not r["result"].get("problem") else None
+        self.result = res
+        self.checks.delete(*self.checks.get_children())
+        for w in self.where_row.winfo_children():
+            w.destroy()
+        if r is None:
+            self.head.set("")
+            self.summary.set("Pick a night on the left." if self.items else
+                             "No nights with lights in the library yet (or the library is still being read).")
+            self.notes.set("")
+            self.draw()
+            return
+        if res is None:
+            self.head.set(r["label"])
+            self.summary.set("Not checked yet: tick it and press Run checks." +
+                             (f" ({r['result']['problem']}.)" if r["result"] else ""))
+            self.notes.set("")
+            self.draw()
+            return
+        self.head.set(f"{r['label']} · {qc.VERDICT_WORDS[res['verdict']]}")
+        self.head_label.configure(foreground={qc.OK: style.OK, qc.MARGINAL: style.WARN_FG,
+                                              qc.BAD: style.BAD}[res["verdict"]])
+        self.summary.set(res.get("summary", ""))
+        for c in res.get("checks", []):
+            self.checks.insert("", tk.END, values=tuple(c))
+        notes = res.get("notes") or []
+        when = res.get("checked", "")
+        self.notes.set(("Notes: " + " ".join(notes) + "\n" if notes else "") +
+                       f"Checked {when.replace('T', ' ').rstrip('Z')} UTC by {res.get('written_by', '')}.")
+        ttk.Label(self.where_row, text="Results file:", style="Hint.TLabel").pack(side=tk.LEFT)
+        path = qc.result_path(r["folder"], r["library"])
+        Link(self.where_row, self.app, path).pack(side=tk.LEFT, padx=(px(self.frame, 4), 0))
+        self.draw()
+
+    def _cell_at(self, e):
+        iid = self.checks.identify_row(e.y)
+        col = self.checks.identify_column(e.x)
+        self._cell = self.checks.set(iid, "result" if col == "#2" else "check") if iid else ""
+
+    def _cell_words(self) -> str:
+        return self._cell
+
+    def draw(self):
+        """Four strips on one time axis: starlight lost, sky level, star size, target peak; cloud-hit frames shaded,
+        gaps grey, the cloud line and the linear limit dashed."""
+        c = self.canvas
+        c.delete("all")
+        res = self.result
+        W = max(c.winfo_width(), 300)
+        if res is None or not res.get("frames"):
+            return
+        fr = res["frames"]
+        times = []
+        for f in fr:
+            try:
+                times.append(datetime.fromisoformat(f["time"].replace("Z", "+00:00")) if f.get("time") else None)
+            except ValueError:
+                times.append(None)
+        ok = [t for t in times if t is not None]
+        if len(ok) < 2:
+            c.create_text(10, 10, anchor="nw", text="Not enough dated frames to plot.", fill=style.HINT)
+            return
+        t0, t1 = min(ok), max(ok)
+        span = max((t1 - t0).total_seconds(), 60.0)
+        lab = px(c, 128)
+        x0, x1 = lab, W - px(c, 8)
+        X = lambda t: x0 + (t - t0).total_seconds() / span * (x1 - x0)
+        lim = res.get("limits", {})
+        strips = [
+            ("Starlight lost", "mag", [f.get("starlight_lost_mag") for f in fr], 0.0, None,
+             lim.get("qc_cloud_mag"), style.WARN_FG),
+            ("Sky level", "ADU", [f.get("sky_adu") for f in fr], None, None, None, None),
+            ("Star size (HFR)", "", [f.get("hfr") for f in fr], None, None, None, None),
+            ("Target peak", "ADU", [f.get("target_peak_adu") for f in fr], 0.0, None, res.get("linear_limit_adu"),
+             style.BAD),
+        ]
+        sh = px(c, 58)
+        gapy = px(c, 8)
+        y = px(c, 2)
+        for name, unit, vals, lo, hi, line, line_col in strips:
+            top, bot = y, y + sh
+            c.create_rectangle(x0, top, x1, bot, outline=style.LINE, fill=style.CARD)
+            for i, f in enumerate(fr):                 # cloud-hit frames
+                if f.get("cloud") and times[i] is not None:
+                    a = X(times[i])
+                    c.create_rectangle(a - 1.5, top + 1, a + 1.5, bot - 1, outline="", fill="#f6dfb8")
+            for g in res.get("gaps", []):              # gaps
+                try:
+                    i = [f["file"] for f in fr].index(g["before"])
+                except ValueError:
+                    continue
+                if times[i - 1] and times[i]:
+                    c.create_rectangle(X(times[i - 1]), top + 1, X(times[i]), bot - 1, outline="",
+                                       fill=style.FRAME_BG)
+            c.create_text(px(c, 4), top + px(c, 4), anchor="nw", text=name, fill=style.TEXT, font=style.font(9))
+            v = [(times[i], x) for i, x in enumerate(vals) if x is not None and times[i] is not None]
+            if name == "Sky level" and not res.get("sky_judged", True):
+                c.create_text((x0 + x1) / 2, (top + bot) / 2, text="Not judged: these exposures show only the bias "
+                                                                    "level", fill=style.HINT, font=style.font(9))
+                y = bot + gapy
+                continue
+            if not v:
+                c.create_text((x0 + x1) / 2, (top + bot) / 2, text="Not judged", fill=style.HINT, font=style.font(9))
+                y = bot + gapy
+                continue
+            ys = [x for _t, x in v] + ([line] if line else [])
+            a, b = (lo if lo is not None else min(ys)), (hi if hi is not None else max(ys))
+            if b - a < 1e-9:
+                b = a + 1.0
+            pad = (b - a) * 0.08
+            a2, b2 = (a if lo is not None else a - pad), b + pad
+            Y = lambda val: bot - 3 - (val - a2) / (b2 - a2) * (sh - 6)
+            c.create_text(px(c, 4), bot - px(c, 4), anchor="sw", fill=style.HINT, font=style.font(8),
+                          text=f"{a:,.4g} to {b:,.4g} {unit}".strip())
+            if line:
+                c.create_line(x0, Y(line), x1, Y(line), fill=line_col, dash=(4, 3))
+            pts, prev = [], None
+            for t, val in v:
+                if prev is not None and (t - prev).total_seconds() > lim.get("qc_gap_min", 10) * 60:
+                    if len(pts) >= 4:
+                        c.create_line(*pts, fill=style.OK, width=1.5)
+                    elif len(pts) == 2:
+                        c.create_oval(pts[0] - 1.5, pts[1] - 1.5, pts[0] + 1.5, pts[1] + 1.5, fill=style.OK,
+                                      outline="")
+                    pts = []
+                pts += [X(t), Y(val)]
+                prev = t
+            if len(pts) >= 4:
+                c.create_line(*pts, fill=style.OK, width=1.5)
+            elif len(pts) == 2:
+                c.create_oval(pts[0] - 1.5, pts[1] - 1.5, pts[0] + 1.5, pts[1] + 1.5, fill=style.OK, outline="")
+            y = bot + gapy
+        # the time axis: whole hours in the computer's local time
+        loc0, loc1 = t0.astimezone(), t1.astimezone()
+        h = loc0.replace(minute=0, second=0, microsecond=0)
+        from datetime import timedelta
+        while h <= loc1:
+            if h >= loc0:
+                xx = X(h.astimezone(t0.tzinfo))
+                c.create_line(xx, px(c, 2), xx, y - gapy, fill=style.LINE)
+                c.create_text(xx, y - gapy + px(c, 2), anchor="n", text=h.strftime("%H:%M"), fill=style.HINT,
+                              font=style.font(8))
+            h += timedelta(hours=1)
+        c.create_text(x0, y - gapy + px(c, 2), anchor="nw", text=qc.local_hm(t0), fill=style.HINT, font=style.font(8))
+        c.create_text(x1, y - gapy + px(c, 2), anchor="ne", text=qc.local_hm(t1), fill=style.HINT, font=style.font(8))
+        ly = y - gapy + px(c, 18)
+        items = [("#f6dfb8", "cloud-hit frames"), (style.FRAME_BG, "no frames (a gap)")]
+        xx = x0
+        for col, words in items:
+            c.create_rectangle(xx, ly, xx + 12, ly + 9, fill=col, outline=style.LINE)
+            t = c.create_text(xx + 16, ly + 4, anchor="w", text=words, fill=style.HINT, font=style.font(8))
+            xx = c.bbox(t)[2] + 14
+        c.configure(height=ly + px(c, 16))
 
 
 # ---- the window -----------------------------------------------------------------------------------------------------
@@ -2889,9 +3446,7 @@ class App(tk.Tk):
         pass                                     # the page buttons are gates (step_why), refreshed with the others
 
     def step_why(self, i: int) -> str:
-        """Quality check is greyed until M5; the others until there is a library, and while a job runs."""
-        if i == QUALITY_PAGE:
-            return "Comes in the next version (M5): checks a night's frames before you reduce them."
+        """The pages are greyed until there is a library, and while a job runs."""
         if i != SETTINGS_PAGE and not self.prefs.get("library"):
             return "Choose your library first (Settings)."
         if self.jobs.busy and i != getattr(self, "page_index", None) and self.jobs.label != "Reading the library":

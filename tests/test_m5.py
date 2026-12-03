@@ -285,3 +285,100 @@ def test_flux_profile_linear_limit(tmp_path):
     assert v == 60931 and key["camera_id"] in words
     r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
     assert "60,931, SHOBS-FLUX profile" in dict(r["checks"])["Target brightness"]
+
+
+# ---- the window ----------------------------------------------------------------------------------------------------
+needs_display = pytest.mark.skipif(not os.environ.get("DISPLAY") and os.name != "nt", reason="needs a display")
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    import tkinter as tk
+    import data_app
+    monkeypatch.setattr(qc, "ask_simbad", no_simbad)
+    monkeypatch.setattr(qc.check, "__defaults__", (None, None, no_simbad))
+    a = data_app.App(testing=True)
+    a.update()
+    yield a
+    try:
+        a.destroy()
+    except tk.TclError:
+        pass
+
+
+def _library_with_nights(tmp_path):
+    folder, paths = night(tmp_path, n=22, dims=lambda i: 0.9 if i >= 12 else 0.0)
+    lib = str(tmp_path / "W")
+    return lib, folder
+
+
+@needs_display
+def test_quality_page_runs_checks_and_shows_the_night(app, tmp_path):
+    import data_app
+    lib, folder = _library_with_nights(tmp_path)
+    app.prefs["library"] = lib
+    settings.save(app.prefs)
+    app.refresh_gates()
+    assert not app.step_buttons[data_app.QUALITY_PAGE].instate(["disabled"])
+    app.show_page(data_app.QUALITY_PAGE)
+    assert app.jobs.wait(60)
+    q = app.quality_page
+    assert len(q.items) == 1
+    iid = next(iter(q.items))
+    assert q.tree.set(iid, "quality") == "Not checked"
+    assert q.run_button.instate(["disabled"]) and "Tick" in q.run_why()
+    q.toggle([iid])
+    assert q.tree.set(iid, "tick") == data_app.TICK_ON and q.run_button.cget("text") == "Run checks (1 night)"
+    assert not q.run_button.instate(["disabled"])
+    before = sorted(os.listdir(os.path.join(folder, "Lights")))
+    q.run_button.invoke()
+    assert app.jobs.busy and not q.stop_button.instate(["disabled"])
+    assert app.jobs.wait(120)
+    assert sorted(os.listdir(os.path.join(folder, "Lights"))) == before
+    assert os.path.exists(os.path.join(folder, qc.RESULT_NAME))
+    iid = next(iter(q.items))
+    assert q.tree.set(iid, "quality") == "✖ Don't bother"                 # 10 of 22 usable < 20
+    assert "Don't bother" in q.head.get() and q.checks.get_children()
+    app.update()
+    assert q.canvas.find_all()                                          # the strips were drawn
+    # checked: Run checks greyed for it, Check again works on the selection
+    q.toggle([iid])
+    assert q.run_button.instate(["disabled"]) and "Check again" in q.run_why()
+    q.tree.selection_set([iid])
+    assert not q.again_button.instate(["disabled"])
+    # Show: Not checked hides it
+    q.show.set("Not checked")
+    q.fill()
+    assert not q.items
+
+
+@needs_display
+def test_settings_qc_limits(app, tmp_path):
+    import data_app
+    lib = str(tmp_path / "W")
+    os.makedirs(lib)
+    app.prefs["library"] = lib
+    settings.save(app.prefs)
+    app.show_page(data_app.SETTINGS_PAGE)
+    sp = app.settings_page
+    sp.library.set(lib)
+    app.probe.now(lib)
+    sp.update_hint()
+    assert sp.qbox.winfo_ismapped() or sp._fbox_shown
+    assert sp.save_why() == "Nothing has changed."
+    sp.qvars["qc_cloud_mag"].set("0.7")
+    assert sp.save_why() == ""
+    sp.qvars["qc_bother_pct"].set("10")
+    assert "bigger than" in sp.save_why() and sp.save_button.instate(["disabled"]) is not None
+    sp.qvars["qc_bother_pct"].set("85")
+    sp.qc_linear.set("typed")
+    assert "Type the linear limit" in sp.save_why()
+    sp.qc_linear_adu.set("40,000")
+    assert sp.save_why() == ""
+    sp.save()
+    got = settings.load()
+    assert got["qc_cloud_mag"] == 0.7 and got["qc_bother_pct"] == 85 and got["qc_linear_adu"] == 40000
+    assert qc.limits(got)["qc_linear"] == "typed"
+    assert not sp.qc_defaults_button.instate(["disabled"])
+    sp.qc_defaults()
+    assert sp.qvars["qc_cloud_mag"].get() == "0.5" and sp.qc_linear.get() == "flux"
