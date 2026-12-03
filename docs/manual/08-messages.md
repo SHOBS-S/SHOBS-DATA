@@ -34,6 +34,7 @@ only to tell you off afterwards.
 | Run checks (Quality check) | *Tick the nights to check first.* · *The ticked nights are checked already: select them and press Check again.* · *The ticked nights are hidden: set Show to All nights.* · *Its results file was written by a newer SHOBS-DATA (or another program), so it is left as it is.* · *Wait for the running job to finish.* |
 | Check again (Quality check) | *Select the nights to check again.* · *Not checked yet: tick them and press Run checks.* · *Its results file was written by a newer SHOBS-DATA (or another program), so it is left as it is.* · *Its Lights folder is not there any more (is the drive connected?).* · *Wait for the running job to finish.* |
 | Take off the list (Quality check) | *Select a folder you added (one marked not in the library).* · *Wait for the running job to finish.* |
+| Check again (Quality check), while a drive is asked | *Looking for that folder…* |
 | Stop (Quality check) | *Nothing is being checked.* |
 | Add a folder… (Quality check) | *Wait for the running job to finish.* |
 | Open this folder (Ingest history) | *Select an ingest above.* · *Looking for its folders…* · *Select an ingest above. (None of its folders is there any more.)* |
@@ -79,15 +80,17 @@ only to tell you off afterwards.
 | *N frames share a file name with another frame going to the same folder: both are kept…* | Two capture runs numbered from 0001: the second is saved as *name (2).fit*. |
 | *Calling off the scan…* · *Scan called off.* | **Cancel** during a scan. Scan again when you are ready. |
 | *Checked 2 nights. 2Dec26 · HD219134: ⚠ Marginal, …* (Quality check) | The check finished; the verdicts are in the list. |
-| *Stopped after 1 of 3 nights: …* / *Stopped after 0 of 3 nights: nothing was saved.* (Quality check) | **Stop** was pressed. Nights finished before Stop keep their results. |
+| *Stopped after 1 of 3 nights: …* / *Stopped after 0 of 3 nights: nothing was saved.* (Quality check; with *Stopped after …* in front of a ✖ line when a night also could not be checked) | **Stop** was pressed. Nights finished before Stop keep their results. |
 | ✖ *1 night not checked: 2Dec26 · HD219134: its Lights folder is not there (nothing was saved).* | The drive is not connected, or the folder moved. Any earlier result stays as it was. |
 | ✖ *1 night not checked: …: 120 of 210 frames could not be read (nothing was saved).* · *…: no light frames were found (nothing was saved).* | The frames are damaged, or the drive dropped out while reading. Any earlier result stays as it was. |
 | ✖ *1 night not checked: …: the results could not be saved: …* | The night folder could not be written (a read-only drive, say). Details are in `data.log`. |
+| *Take it off the list?* (Take off the list, for an added folder with a saved result) | **Take off, keep the result** (adding the folder again brings the verdict back), **Take off and delete the result**, or **Cancel** (Escape). The folder itself is never touched. |
 | *Not checked (its results file can't be read)* / *(… is not one SHOBS-DATA wrote)* / *(… was written by a newer SHOBS-DATA)* / *(… has no verdict)* (the Quality list) | A damaged results file of SHOBS-DATA's own (can't be read, no verdict) is replaced when the night is checked. One a newer SHOBS-DATA or another program wrote is left as it is: update SHOBS-DATA, or move that file away. |
-| *Pick a night on the left.* · *No nights with lights in the library yet (or the library is still being read).* · *Not checked yet: tick it and press Run checks.* · *Not enough dated frames to plot.* (the Quality page's right side) | Information only. |
+| *Pick a night on the left.* · *No nights with lights in the library yet (or the library is still being read).* · *Not checked yet: tick it and press Run checks.* · *Not checked yet: tick it and press Run checks. (Its results file can't be read: it is replaced when the night is checked.)* · *Not checked here: its results file was written by a newer SHOBS-DATA, so it is left as it is.* · *Not enough dated frames to plot.* (the Quality page's right side) | Information only. |
+| Notes on a checked night: *The light stepped down … at the meridian flip …* · *The field was recentred at … and the light stepped down …* · *N frames with no plate solution (WCS): not judged for clouds.* · *N frames with stars but none of the night's (another field, or few stars in its filter): not judged for clouds.* · *N frames with no exposure time on a night of mixed exposures: not judged for clouds.* · *The frames span more than two days: is more than one night in this folder?* · *Stars grew on …* · *Stretched stars on …* · *The target is off the frame on …* · *The target is at or over the linear limit on …* · *N files could not be read: …* | Plain notes: worth knowing, not a reason to skip the night (chapter 11). |
 | ✖ *The check stopped: …* | Something went wrong reading the frames. Details are in `data.log` (chapter 9). |
 | *That folder is in your library: it is in the list already…* (Add a folder…) | Library nights are listed already; read the library again if the night is new. |
-| *No FITS frames in … or its Lights folder.* (Add a folder…) | Pick the night's folder or its Lights folder. |
+| *No light frames in … or its Lights folder.* (Add a folder…) | Pick the night's folder or its Lights folder (a folder of only flats, darks or bias has none). |
 | *The library is inside this source: its folders were left out.* | Information only. |
 | *…: Its flats are from the night of 14Nov26 (no lights that night).* | Dawn or daytime flats joined the night next to them (chapter 4). |
 | ⚠ *N frames with no DATE-OBS go to an Undated night folder.* | The capture program did not write the time. |

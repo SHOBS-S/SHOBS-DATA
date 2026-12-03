@@ -38,7 +38,7 @@ every file by name. It is appended to, never rewritten.
   | A frame is cloud-hit when its stars lose … mag | 0.5 | Against the night's clearest frames (0.5 mag is about 37 % of the light). 0.05 to 5. |
   | Night is ⚠ Marginal when cloud-hit frames pass … % | 20 | Below this, with nothing else wrong: ✔. Whole number, 1 to 99. |
   | Night is ✖ Don't bother when cloud-hit frames pass … % | 80 | Must be bigger than the Marginal share. Whole number, 2 to 100. |
-  | … or when usable frames are fewer than … frames | 20 | Usable: not cloud-hit, target on the frame, under the linear limit. |
+  | … or when usable frames are fewer than … frames | 20 | Usable: not cloud-hit, has stars, target on the frame, under the linear limit. |
   | Note a gap between frames longer than … min | 10 | A plain note; a gap where the field turns is named the meridian flip. |
   | Note frames whose stars grow by more than … % | 30 | Star size against the night's typical. |
   | Note stars stretched more than … × round | 1.5 | Skipped when the stars are defocused donuts. |

@@ -596,7 +596,8 @@ def test_review_window_cases(app, tmp_path):
     oid = next(i for i, r in q.items.items() if not r["library"])
     q.tree.selection_set([oid])
     assert q.remove_why() == ""
-    app.refresh_gates()
+    app.update()
+    assert not q.remove_button.instate(["disabled"])             # the buttons follow the selection by themselves
     q.remove_button.invoke()
     assert not any(not r["library"] for r in q.items.values()) and app.prefs["qc_outside"] == []
     q.tree.selection_set([next(iter(q.items))])
@@ -621,3 +622,144 @@ def test_review_s9_nan_in_a_box_greys_save(app, tmp_path):
     assert sp.save_why() == "Nothing has changed."                     # N11: kept as it is stored
     sp.qvars["qc_marginal_pct"].set("150")
     assert sp.save_why() == "The ⚠ Marginal share box must be 1 to 99."
+
+
+# ---- check 2's cases (Fable, 3 Dec 2026) ----------------------------------------------------------------------------
+def test_check2_s1_a_short_clear_night_is_not_called_cloudy(tmp_path):
+    folder, paths = night(tmp_path, n=10)
+    r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
+    assert r["verdict"] == qc.BAD and r["summary"].startswith("A short run: 10 frames"), r["summary"]
+    assert "Cloud" not in r["summary"]
+
+
+def test_check2_s2_no_wcs_night_with_a_flip(tmp_path):
+    folder, paths = night(tmp_path, n=30, flip_at=12, gap_at=12)
+    for p in paths:
+        with fits.open(p, mode="update") as hd:
+            for k in ("CTYPE1", "CTYPE2"):
+                del hd[0].header[k]
+    r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
+    assert r["matched_by"] == "pixels" and r["n_cloud"] == 0, [f["starlight_lost_mag"] for f in r["frames"]]
+    assert r["verdict"] == qc.OK
+
+
+def test_check2_s3_a_night_mostly_without_wcs_is_matched_by_pixels(tmp_path):
+    folder, paths = night(tmp_path, n=30, dims=lambda i: 1.5 if 10 <= i < 20 else 0.0)
+    for p in paths[4:]:
+        with fits.open(p, mode="update") as hd:
+            for k in ("CTYPE1", "CTYPE2"):
+                del hd[0].header[k]
+    r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
+    assert r["matched_by"] == "pixels" and r["n_cloud"] == 10 and r["verdict"] == qc.MARGINAL
+
+
+def test_check2_s4_another_field_is_not_cloud(tmp_path):
+    folder, paths = night(tmp_path, n=20)
+    global RA0
+    keep = RA0
+    try:
+        RA0 = keep + 2.0                                    # a second field, 2° away
+        f2, p2 = night(tmp_path / "other", n=20)
+    finally:
+        RA0 = keep
+    r = qc.check(paths + p2, "2MASS J02481220+5052548", {}, ask=no_simbad)
+    assert r["n_cloud"] == 0, [f["starlight_lost_mag"] for f in r["frames"]]
+    assert any("another field" in n for n in r["notes"])
+
+
+def test_check2_s5_interleaved_filters_still_see_thin_cloud(tmp_path):
+    folder, paths = night(tmp_path, n=40, dims=lambda i: (1.2 if i % 2 else 0.0) + (0.45 if i >= 20 else 0.0))
+    for i, p in enumerate(paths):
+        with fits.open(p, mode="update") as hd:
+            hd[0].header["FILTER"] = "B" if i % 2 else "V"
+    r = qc.check(paths, "2MASS J02481220+5052548", {"qc_cloud_mag": 0.3}, ask=no_simbad)
+    lost = [f["starlight_lost_mag"] for f in r["frames"]]
+    assert r["n_cloud"] == 20 and all(abs(v - 0.45) < 0.1 for v in lost[20:]), lost
+
+
+def test_check2_s6_the_flip_step_is_said(tmp_path):
+    folder, paths = night(tmp_path, n=50, flip_at=25, gap_at=25, dims=lambda i: 0.37 if i >= 25 else 0.0)
+    r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
+    assert r["n_cloud"] == 0
+    assert any("stepped down 0.37 mag at the meridian flip" in n and "not cloud" in n for n in r["notes"]), r["notes"]
+    assert r["steps"][0]["counted_as_cloud"] is False
+
+
+def test_check2_s7_a_sharp_star_keeps_its_peak(tmp_path):
+    ra, dec = qc.coords_from_name("2MASS J02481220+5052548")
+    p = star_frame(str(tmp_path / "sharp.fit"), datetime(2026, 12, 3, tzinfo=timezone.utc), fwhm=1.6,
+                   target=(ra, dec, 3e5))
+    true = float(fits.getdata(p).max())
+    on, peak = qc.find_target(qc.measure_frame(p), (ra, dec))
+    assert on and peak >= 0.97 * true, (peak, true)
+
+
+def test_check2_s11_cloud_after_a_recentre_is_said(tmp_path):
+    folder = tmp_path / "W" / "Variables" / "S" / "2Dec26"
+    t = datetime(2026, 12, 3, 0, 0, tzinfo=timezone.utc)
+    paths = [star_frame(str(folder / "Lights" / f"L_{i:04d}.fit"), t + timedelta(minutes=2 * i), seed=i,
+                        shift=(0.0, 0.0) if i < 25 else (0.0, 2.4 / 60), dim=0.0 if i < 25 else 0.6)
+             for i in range(50)]
+    r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
+    assert any("recentred" in n and "can't be told" in n for n in r["notes"]), r["notes"]
+    paths = [star_frame(str(folder / "Lights" / f"L_{i:04d}.fit"), t + timedelta(minutes=2 * i), seed=i,
+                        shift=(0.0, 0.0) if i < 25 else (0.0, 2.4 / 60), dim=0.0 if i < 25 else 1.5)
+             for i in range(50)]
+    r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
+    assert r["n_cloud"] == 25 and any("counted as cloud" in n for n in r["notes"])
+
+
+def test_check2_s12_good_own_flats_plus_a_wrong_focus_set(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    synth.library(lib)
+    night0 = datetime(2026, 12, 3, 0, 0)
+    synth.frame(os.path.join(src, "L", "hd.fit"), "light", night0, "HD 219134 b", *HD, exptime=0.75,
+                extra={"FOCUSPOS": 6363})
+    for i, fp in enumerate((6360, 6361, 9000)):
+        synth.frame(os.path.join(src, "F", f"own_{i}.fit"), "flat", night0 + timedelta(hours=9, seconds=i),
+                    exptime=0.025, extra={"FOCUSPOS": fp}, seed=20 + i)
+    for i in range(2):
+        synth.frame(os.path.join(src, "F", f"left_{i}.fit"), "flat", night0 - timedelta(hours=14, seconds=-i),
+                    exptime=0.0333, seed=40 + i)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    hd = next(g for g in plan.groups if g.kind == "target" and g.label == "HD 219134 b")
+    assert not any(os.path.basename(f.path).startswith("left") for f in hd.flats)
+
+
+@needs_display
+def test_check2_s8_s10_ask_before_deleting_and_missing_folders(app, tmp_path):
+    import shutil
+    import data_app
+    lib, folder = _library_with_nights(tmp_path)
+    app.prefs["library"] = lib
+    out = tmp_path / "tester"
+    star_frame(str(out / "Lights" / "a.fit"), datetime(2026, 12, 3, tzinfo=timezone.utc))
+    app.prefs["qc_outside"] = [str(out)]
+    settings.save(app.prefs)
+    app.refresh_gates()
+    app.show_page(data_app.QUALITY_PAGE)
+    assert app.jobs.wait(60)
+    q = app.quality_page
+    oid = next(i for i, r in q.items.items() if not r["library"])
+    q.toggle([oid])
+    q.run_button.invoke()
+    assert app.jobs.wait(60)
+    store = qc.outside_store(str(out))
+    assert os.path.exists(store) and os.listdir(str(out)) == ["Lights"]
+    # S8: asked; Cancel changes nothing, "keep" keeps the file
+    oid = next(i for i, r in q.items.items() if not r["library"])
+    q.tree.selection_set([oid])
+    app.update()
+    app.answers = ["cancel"]
+    q.remove_button.invoke()
+    assert app.prefs["qc_outside"] == [str(out)] and os.path.exists(store)
+    app.answers = ["keep"]
+    q.remove_button.invoke()
+    assert app.prefs["qc_outside"] == [] and os.path.exists(store)
+    # S10: a ticked night whose folder is gone greys Run checks with the reason
+    lid = next(iter(q.items))
+    q.toggle([lid])
+    shutil.move(os.path.join(folder, "Lights"), os.path.join(folder, "Away"))
+    app.probe.now(os.path.join(folder, "Lights"))
+    app.refresh_gates()
+    assert q.run_button.instate(["disabled"]) and "not there any more" in q.run_why()

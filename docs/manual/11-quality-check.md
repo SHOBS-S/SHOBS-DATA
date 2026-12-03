@@ -35,12 +35,15 @@ night's folder (its **Lights** folder is used when it has one). Only light frame
 in the same folder are left out, and so are hidden files (such as the `._` copies a Mac leaves on a USB drive). It
 shows in the list as *(not in the library)*. Nothing is ever written into that folder: its results file is kept in
 SHOBS-DATA's own folder (`~/.shobs/data_quality`) instead. **Take off the list** takes a selected added folder off
-again (and its results file in SHOBS-DATA's folder); the folder itself is not touched.
+again; the folder itself is not touched. When it has a saved result, you are asked first: **Take off, keep the
+result** (adding the folder again brings the verdict back) or **Take off and delete the result** (Cancel or Escape
+changes nothing).
 
 **When a night can't be checked, nothing is saved.** If its Lights folder is not there (a drive not connected, say),
 or more than half its frames can't be read, the night is *not checked*, the status line says why, and any earlier
-result stays as it was. **Check again** is greyed for a night whose Lights folder is not there (*Its Lights folder is
-not there any more (is the drive connected?).*). A results file written by a **newer SHOBS-DATA** (or one another
+result stays as it was. **Run checks** and **Check again** are greyed for a night whose Lights folder is not there
+(*Its Lights folder is not there any more (is the drive connected?).*). Whether a folder is there is asked away from
+the window, so a sleeping drive never freezes it (*Looking for that folder…* for a moment). A results file written by a **newer SHOBS-DATA** (or one another
 program put there under the same name) is never written over: the night shows *Not checked (its results file was
 written by a newer SHOBS-DATA)*, and Run checks and Check again are greyed for it with that reason. A damaged results
 file of SHOBS-DATA's own is simply replaced when the night is checked.
@@ -51,14 +54,26 @@ The right side shows the selected night:
 
 - **The verdict and one sentence**: for example, *Cloud came and went: 108 of 210 frames lost 0.5 mag or more of
   starlight (mostly 19:25–19:44, 20:17–20:29, 20:33–20:48). Worth reducing; expect larger error bars than on a clear
-  night.*
+  night.* The other sentences:
+
+  | Sentence | Verdict |
+  |---|---|
+  | *Clear all run. Worth reducing.* · *Mostly clear: N of M frames lost 0.5 mag or more of starlight.* | ✔ |
+  | *Cloud came and went: …* (above) | ⚠ |
+  | *Of M frames, the target is off the frame on N (and at or over the linear limit on N). Worth reducing with care.* | ⚠ |
+  | *Clouds judged on only N of M frames (see the notes). Look at the frames before reducing.* | ⚠ |
+  | *Clouds could not be judged (too few stars matched from frame to frame). Look at the frames before reducing.* | ⚠ |
+  | *Cloud most of the run: N of M frames lost 0.5 mag or more of starlight (mostly …). Not worth reducing.* | ✖ |
+  | *Only N of M frames are usable (the minimum is 20): N cloud-hit, N with the target off the frame, … Not worth reducing.* | ✖ |
+  | *A short run: N frames, fewer than the 20 usable frames a night needs (Settings). Not worth reducing.* | ✖ |
+  | *No stars on any frame: overcast, or the frames are not of the sky. Not worth reducing.* | ✖ |
 - **Four plots on one time axis**:
   - **Starlight lost**, in magnitudes against the night's clearest frames, with the cloud-hit line dashed.
   - **Sky level**, in ADU. On exposures under 5 s the strip says *Not judged*: such short frames show only the bias
     level, not the sky.
   - **Star size (HFR)**, the half-flux radius, in arcseconds when every frame's pixel scale is known (from its plate
     solution, or from XPIXSZ and FOCALLEN), else in pixels.
-  - **Target peak**, the target's brightest raw pixel, with the linear limit dashed.
+  - **Target peak**, the target's brightest raw pixel (a lone hot pixel left out), with the linear limit dashed.
 
   Cloud-hit frames are shaded orange in every strip; grey spans are gaps with no frames. A frame with too few stars
   to measure gets a short orange mark at the top of the Starlight lost strip. Times are your computer's local time;
@@ -74,22 +89,33 @@ The right side shows the selected night:
 **Clouds.** Stars are matched from frame to frame through each frame's own plate solution (WCS), so a meridian flip,
 a recentre or a slowly turning field do not get in the way. Each star's light, per second of exposure (so a shorter
 exposure is not taken for cloud), is compared with its own best over the night, and a frame's **starlight lost** is the
-median over its stars. Frames in another filter, gain or binning are compared only among themselves. Each frame's
-light is first put back to airmass 1 with a typical extinction of 0.2 mag per airmass, so a target sinking in the west
-is not taken for cloud. The airmass comes from the header (AIRMASS) or is worked out from the site (SITELAT, SITELONG), the frame's centre and its
+median over its stars. Frames in another filter, gain or binning are compared only among themselves, even when the
+filters take turns. Each frame's light is first put back to airmass 1 with a typical extinction for its filter (0.30
+mag per airmass in B, 0.20 in V and for TG, CV, L and any filter not in the list, 0.13 in R, 0.08 in I), so a target
+sinking in the west is not taken for cloud. The airmass comes from the header (AIRMASS) or is worked out from the site (SITELAT, SITELONG), the frame's centre and its
 time; with neither, the frame is compared as it is.
 
 After a **recentre** (the field moved more than 2′) the stars sit on another part of the chip, and uncalibrated frames
-lose light towards the edges, so each pointing is compared within itself. After a **meridian flip with no recentre**
-the stars sit where they were (turned half a turn about the centre), so the two sides are tied together again: a whole
-side more than 0.5 mag fainter than the other still shows as cloud. A smaller step at the flip is the telescope, not the
-sky (on 2Dec26 HD 219134 the light stepped down 0.37 mag at the flip, and SHOBS-P's clearest frame of the night came
-right after it), so it is left out.
+lose light towards the edges, so each pointing is compared within itself; only a step of more than 1 mag (more than
+the edges ever lose) is counted as cloud. After a **meridian flip with no recentre** the stars sit where they were
+(turned half a turn about the centre), so the two sides are tied together: a whole side more than 0.5 mag fainter than
+the other still shows as cloud. A smaller step at the flip is the telescope, not the sky (on 2Dec26 HD 219134 the
+light stepped down 0.37 mag at the flip, and SHOBS-P's clearest frame of the night came right after it), so it is left
+out. Either way a plain note says what was found, for example *The light stepped down 0.37 mag at the meridian flip
+(19:16): taken as the telescope, not cloud (steps over 0.5 mag count as cloud).* or *The field was recentred at 21:40
+and the light stepped down 0.60 mag: cloud that arrived then and stayed can't be told from the move (only steps over
+1 mag count as cloud).*
 
 A frame is **cloud-hit** when it lost the Settings amount (0.5 mag, about 37 % of the light) or more, or when it has
-too few stars to measure on a night where other frames could be measured (lost more than can be measured).
-A night with no plate solutions at all is matched by the frames' shift on the chip instead; on a night with plate
-solutions, a frame without one is left out of the cloud check (a plain note says how many).
+few stars of its own (under 3, or under a quarter of what the measured frames of its filter and exposure typically
+have) on a night where other frames could be measured: it lost more than can be measured. A frame that has stars but
+none of the night's (another field in the same folder, or a filter that shows few stars) is not cloud: it is left out,
+with a plain note. So is a frame with no exposure time on a night of mixed exposures.
+
+When at least half the frames carry a plate solution the night is matched on the sky, and a frame without one is left
+out of the cloud check (a plain note says how many). Otherwise the whole night is matched by the frames' shift on the
+chip, and a meridian flip is found by the stars matching only when turned half a turn. When fewer than 80 % of the
+frames could be judged for clouds, the night is at best ⚠ (*Clouds judged on only N of M frames*).
 
 *Checked against SHOBS-P:* on 2Dec26 (HD 219134, thin cirrus all night) the starlight lost follows SHOBS-P 2.3.6's own
 comparison star with a scatter of about 0.04 mag, and the 0.5 mag line catches all 62 frames SHOBS-P marked cloudy, plus the thinner

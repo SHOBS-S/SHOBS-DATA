@@ -630,7 +630,7 @@ class SettingsPage:
                  "Below this, with nothing else wrong: ✔ Worth reducing."),
                 ("qc_bother_pct", "Night is ✖ Don't bother when cloud-hit frames pass", "%", ""),
                 ("qc_min_usable", "… or when usable frames are fewer than", "frames",
-                 "Usable: not cloud-hit, target on the frame, under the linear limit."),
+                 "Usable: not cloud-hit, has stars, target on the frame, under the linear limit."),
                 ("qc_gap_min", "Note a gap between frames longer than", "min",
                  "A gap where the field turns is named as the meridian flip."),
                 ("qc_grow_pct", "Note frames whose stars grow by more than", "%",
@@ -688,6 +688,8 @@ class SettingsPage:
         out = {}
         for key, (_d, lo, hi, whole, name) in qc.LIMITS.items():
             t = self.qvars[key].get().strip().replace(",", "")
+            if not re.fullmatch(r"[0-9]+(\.[0-9]*)?|\.[0-9]+", t):
+                return None, "Each quality-check box needs a number."
             try:
                 v = float(t)
             except (ValueError, OverflowError):
@@ -839,6 +841,8 @@ class SettingsPage:
         qc_now = not first and self.qc_changed()
         if not first:
             self.app.prefs.update(self.qc_values()[0])
+            for k in qc.LIMITS:                             # the boxes show what is used
+                self.qvars[k].set(self._qc_text(k, self.app.prefs))
         if settings.save(self.app.prefs):
             self.app.set_status(f"Library: {self.app.prefs['library']}")
         else:
@@ -2908,7 +2912,7 @@ class QualityPage:
         self.remove_button = ttk.Button(top, text="Take off the list", command=self.remove_folder)
         self.remove_button.pack(side=tk.LEFT, padx=(px(f, 6), 0))
         app.gates.add(self.remove_button, self.remove_why, "Take an added folder off this list (the folder itself is "
-                                                           "not touched)")
+                                                           "not touched; you are asked about its saved result)")
         tf = ttk.Frame(left, style="Card.TFrame")
         tf.pack(fill=tk.BOTH, expand=True, pady=(px(f, 8), 0))
         self.tree = ttk.Treeview(tf, columns=("tick", "night", "quality"), show="headings", selectmode="extended",
@@ -2931,7 +2935,7 @@ class QualityPage:
                        "Check again."})
         self.tree.bind("<ButtonRelease-1>", self.on_click, add="+")
         self.tree.bind("<space>", self.on_space)
-        self.tree.bind("<<TreeviewSelect>>", lambda _e: self.show_detail())
+        self.tree.bind("<<TreeviewSelect>>", lambda _e: (self.show_detail(), self.app.refresh_gates()))
         btns = ttk.Frame(left, style="Card.TFrame")
         btns.pack(anchor="w", pady=(px(f, 10), 0))
         self.run_button = style.green_button(btns, "Run checks", self.run)
@@ -3010,10 +3014,8 @@ class QualityPage:
         for n in self.library_nights():
             rows.append(dict(folder=n.folder, label=f"{n.night_label} · {n.target}", lights=n.lights_dirs,
                              target=n.obj or n.target, library=True, when=n.night))
-        for p in self.outside():
-            lights = os.path.join(p, "Lights")
-            lights = lights if os.path.isdir(lights) else p
-            rows.append(dict(folder=p, label=f"{os.path.basename(p) or p} (not in the library)", lights=[lights],
+        for p in self.outside():                         # its Lights folder (when it has one) is found by the worker
+            rows.append(dict(folder=p, label=f"{os.path.basename(p) or p} (not in the library)", lights=[p],
                              target="", library=False, when=None))
         rows.sort(key=lambda r: (r["when"] is None, -(r["when"].toordinal() if r["when"] else 0), r["label"].lower()))
         show = self.show.get()
@@ -3091,8 +3093,8 @@ class QualityPage:
             self.app.set_status("That folder is in your library: it is in the list already (read the library again "
                                 "if it is new).")
             return
-        if not qc.light_files([os.path.join(p, "Lights") if os.path.isdir(os.path.join(p, "Lights")) else p]):
-            self.app.set_status(f"No FITS frames in {p} or its Lights folder.")
+        if not qc.has_lights(os.path.join(p, "Lights") if os.path.isdir(os.path.join(p, "Lights")) else p):
+            self.app.set_status(f"No light frames in {p} or its Lights folder.")
             return
         out = self.outside()
         if p not in out:
@@ -3114,9 +3116,22 @@ class QualityPage:
         if self.remove_why():
             return
         gone = {self.items[i]["folder"] for i in self.tree.selection() if i in self.items}
+        saved = [p for p in gone if os.path.exists(qc.outside_store(p))]
+        drop = False
+        if saved:
+            what = os.path.basename(next(iter(gone))) if len(gone) == 1 else ingest.nof(len(gone), "folder")
+            key = ask(self.app, "Take it off the list?",
+                      f"Take {what} off the list? The folder itself is not touched. "
+                      f"{'Its' if len(gone) == 1 else 'Their'} saved check result (kept in SHOBS-DATA's own folder) "
+                      "can be deleted too, or kept so that adding the folder again brings the verdict back.",
+                      [("keep", "Take off, keep the result"), ("delete", "Take off and delete the result"),
+                       ("cancel", "Cancel")], safe="cancel", green="keep")
+            if key == "cancel":
+                return
+            drop = key == "delete"
         self.app.prefs["qc_outside"] = [p for p in self.outside() if p not in gone]
         settings.save(self.app.prefs)
-        for p in gone:                                    # its results file in SHOBS-DATA's own folder goes too
+        for p in saved if drop else []:
             try:
                 os.remove(qc.outside_store(p))
             except OSError:
@@ -3130,13 +3145,19 @@ class QualityPage:
         """A results file a newer SHOBS-DATA (or another program) wrote: never written over."""
         return bool(r["result"]) and r["result"].get("problem") in qc.KEEP_PROBLEMS
 
-    @staticmethod
-    def there(r) -> bool:
-        return all(os.path.isdir(d) for d in r["lights"])
+    def there(self, r):
+        """True / False, or None while the drive is still being asked (the Probe asks away from the window, so a
+        sleeping drive never freezes it)."""
+        got = [self.app.probe.is_dir(d) for d in r["lights"]]
+        if any(g is False for g in got):
+            return False
+        return None if any(g is None for g in got) else True
 
-    def to_run(self) -> list:
-        return [r for r in self.items.values() if r["folder"] in self.ticked and not self.kept(r)
+    def to_run(self, missing: bool = False) -> list:
+        """The ticked nights not checked yet whose Lights folder is there (missing=True: those whose folder is not)."""
+        rows = [r for r in self.items.values() if r["folder"] in self.ticked and not self.kept(r)
                 and not (r["result"] and not r["result"].get("problem"))]
+        return [r for r in rows if (self.there(r) is False) == missing]
 
     def run_why(self) -> str:
         n = len(self.to_run())
@@ -3147,6 +3168,8 @@ class QualityPage:
             return "Tick the nights to check first."
         if not n:
             shown = [r for r in self.items.values() if r["folder"] in self.ticked]
+            if self.to_run(missing=True):
+                return "Its Lights folder is not there any more (is the drive connected?)."
             if not shown and self.hidden_ticked:
                 return "The ticked nights are hidden: set Show to All nights."
             if shown and all(self.kept(r) for r in shown):
@@ -3165,8 +3188,10 @@ class QualityPage:
             return "Not checked yet: tick them and press Run checks."
         if all(self.kept(r) for r in sel):
             return "Its results file was written by a newer SHOBS-DATA (or another program), so it is left as it is."
-        if not any(self.there(r) for r in sel if r["result"] and not self.kept(r)):
-            return "Its Lights folder is not there any more (is the drive connected?)."
+        can = [self.there(r) for r in sel if r["result"] and not self.kept(r)]
+        if not any(c is True for c in can):
+            return "Looking for that folder…" if any(c is None for c in can) else \
+                "Its Lights folder is not there any more (is the drive connected?)."
         return ""
 
     def run(self):
@@ -3178,7 +3203,7 @@ class QualityPage:
         if self.again_why():
             return
         self._start([self.items[i] for i in self.tree.selection() if i in self.items and self.items[i]["result"]
-                     and not self.kept(self.items[i]) and self.there(self.items[i])])
+                     and not self.kept(self.items[i]) and self.there(self.items[i]) is True])
 
     def stop(self):
         if self.running:
@@ -3195,7 +3220,14 @@ class QualityPage:
             for k, r in enumerate(rows):
                 if cancel.is_set():
                     break
-                paths = qc.light_files(r["lights"])
+                step(f"Checking {r['label']}: listing its frames")
+                folders = r["lights"]
+                if not r["library"] and os.path.isdir(os.path.join(r["folder"], "Lights")):
+                    folders = [os.path.join(r["folder"], "Lights")]
+                try:
+                    paths = qc.light_files(folders, by_header=not r["library"], cancel=cancel)
+                except qc.Stopped:
+                    break
                 target = r["target"]
                 if not target and paths:
                     try:
@@ -3203,7 +3235,7 @@ class QualityPage:
                     except Exception:
                         target = ""
                 head = f"Checking {r['label']}" + (f" ({k + 1} of {len(rows)})" if len(rows) > 1 else "")
-                if not self.there(r):
+                if not all(os.path.isdir(d) for d in r["lights"]):          # the worker may wait on a drive
                     done.append((r, None, "its Lights folder is not there (nothing was saved)"))
                     continue
                 try:
@@ -3229,6 +3261,7 @@ class QualityPage:
             self.fill()
             return
         got, total, stopped = got or ([], 0, False)
+        stopped = stopped and len(got) < total             # Stop pressed as the last night ended: it finished
         bad = [(r, err) for r, _res, err in got if err]
         ok = [(r, res) for r, res, err in got if not err]
         for r, res, err in got:
@@ -3240,11 +3273,12 @@ class QualityPage:
         words += "…" if len(ok) > 3 else ""
         if bad:
             r, err = bad[0]
-            self.app.set_status(f"✖ {ingest.nof(len(bad), 'night')} not checked: {r['label']}: {err}."
+            self.app.set_status((f"Stopped after {len(got)} of {ingest.nof(total, 'night')}. " if stopped else "")
+                                + f"✖ {ingest.nof(len(bad), 'night')} not checked: {r['label']}: {err}."
                                 + (f" Checked {len(ok)}: {words}" if ok else "")
                                 + f" Details are in {settings.log_path()}.")
         elif stopped:
-            self.app.set_status(f"Stopped after {len(ok)} of {ingest.nof(total, 'night')}"
+            self.app.set_status(f"Stopped after {len(got)} of {ingest.nof(total, 'night')}"
                                 + (f": {words}" if ok else ": nothing was saved") + ".")
         elif ok:
             self.app.set_status(f"Checked {ingest.nof(len(ok), 'night')}. {words}")
@@ -3318,13 +3352,23 @@ class QualityPage:
         W = max(c.winfo_width(), 300)
         if res is None or not res.get("frames"):
             return
-        fr = res["frames"]
+        fr = [f for f in res["frames"] if isinstance(f, dict)]
         times = []
         for f in fr:
             try:
-                times.append(datetime.fromisoformat(f["time"].replace("Z", "+00:00")) if f.get("time") else None)
-            except ValueError:
+                t = datetime.fromisoformat(str(f["time"]).replace("Z", "+00:00")) if f.get("time") else None
+                if t is not None:
+                    t.astimezone()                          # a date the computer's clock can't show: not plotted
+                times.append(t)
+            except (ValueError, OverflowError, OSError, TypeError):
                 times.append(None)
+
+        def num(v):
+            try:
+                v = float(v)
+                return v if math.isfinite(v) else None
+            except (TypeError, ValueError):
+                return None
         ok = [t for t in times if t is not None]
         if len(ok) < 2:
             c.create_text(10, 10, anchor="nw", text="Not enough dated frames to plot.", fill=style.HINT)
@@ -3336,12 +3380,12 @@ class QualityPage:
         X = lambda t: x0 + (t - t0).total_seconds() / span * (x1 - x0)
         lim = res.get("limits", {})
         strips = [
-            ("Starlight lost", "mag", [f.get("starlight_lost_mag") for f in fr], 0.0, None,
-             lim.get("qc_cloud_mag"), style.WARN_FG),
-            ("Sky level", "ADU", [f.get("sky_adu") for f in fr], None, None, None, None),
-            ("Star size (HFR)", "", [f.get("hfr") for f in fr], None, None, None, None),
-            ("Target peak", "ADU", [f.get("target_peak_adu") for f in fr], 0.0, None, res.get("linear_limit_adu"),
-             style.BAD),
+            ("Starlight lost", "mag", [num(f.get("starlight_lost_mag")) for f in fr], 0.0, None,
+             num(lim.get("qc_cloud_mag")), style.WARN_FG),
+            ("Sky level", "ADU", [num(f.get("sky_adu")) for f in fr], None, None, None, None),
+            ("Star size (HFR)", "", [num(f.get("hfr")) for f in fr], None, None, None, None),
+            ("Target peak", "ADU", [num(f.get("target_peak_adu")) for f in fr], 0.0, None,
+             num(res.get("linear_limit_adu")), style.BAD),
         ]
         sh = px(c, 58)
         gapy = px(c, 8)
@@ -3388,8 +3432,9 @@ class QualityPage:
             if line:
                 c.create_line(x0, Y(line), x1, Y(line), fill=line_col, dash=(4, 3))
             pts, prev = [], None
+            gap_s = (num(lim.get("qc_gap_min")) or 10) * 60
             for t, val in v:
-                if prev is not None and (t - prev).total_seconds() > lim.get("qc_gap_min", 10) * 60:
+                if prev is not None and (t - prev).total_seconds() > gap_s:
                     if len(pts) >= 4:
                         c.create_line(*pts, fill=style.OK, width=1.5)
                     elif len(pts) == 2:
@@ -3416,16 +3461,19 @@ class QualityPage:
                 h = h.replace(hour=h.hour - h.hour % stp)
             fmt = "%H:%M" if stp < 24 else "%d %b"
             ticks = 0
+            room = px(c, 40)
             while h <= loc1 and ticks < 40:
                 if h >= loc0:
                     xx = X(h.astimezone(t0.tzinfo))
                     c.create_line(xx, px(c, 2), xx, y - gapy, fill=style.LINE)
-                    c.create_text(xx, y - gapy + px(c, 2), anchor="n", text=h.strftime(fmt), fill=style.HINT,
-                                  font=style.font(8))
+                    if x0 + room < xx < x1 - room:          # not on top of the start and end labels
+                        c.create_text(xx, y - gapy + px(c, 2), anchor="n", text=h.strftime(fmt), fill=style.HINT,
+                                      font=style.font(8))
                 h += timedelta(hours=stp)
                 ticks += 1
-        c.create_text(x0, y - gapy + px(c, 2), anchor="nw", text=qc.local_hm(t0), fill=style.HINT, font=style.font(8))
-        c.create_text(x1, y - gapy + px(c, 2), anchor="ne", text=qc.local_hm(t1), fill=style.HINT, font=style.font(8))
+        ends = (lambda t: t.astimezone().strftime("%d %b %H:%M")) if span > 86400 else qc.local_hm
+        c.create_text(x0, y - gapy + px(c, 2), anchor="nw", text=ends(t0), fill=style.HINT, font=style.font(8))
+        c.create_text(x1, y - gapy + px(c, 2), anchor="ne", text=ends(t1), fill=style.HINT, font=style.font(8))
         ly = y - gapy + px(c, 18)
         items = [("#f6dfb8", "cloud-hit frames"), (style.FRAME_BG, "no frames (a gap)")]
         if any(f.get("not_measured") == "few stars" and f.get("cloud") for f in fr):

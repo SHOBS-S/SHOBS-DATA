@@ -1099,11 +1099,10 @@ def _suits(flat, light, tol: float = FLAT_FOCUS_STEPS) -> bool:
         and _focus_ok(flat, light, tol)
 
 
-def _own_flats(g, off_angle: set, off_focus: set) -> bool:
-    """The target has flats (not dark-flats) from its own night that suit it (not flagged at another camera angle or
-    focus)."""
-    return id(g) not in off_angle and id(g) not in off_focus and any(
-        x.kind == "flat" and x.night == g.night for x in g.flats)
+def _own_flats(g, tol: float) -> bool:
+    """The target has flats (not dark-flats) from its own night that suit its lights (camera angle and focus)."""
+    return any(x.kind == "flat" and x.night == g.night and any(_suits(x, light, tol) for light in g.frames)
+               for x in g.flats)
 
 
 def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: set | None = None) -> None:
@@ -1198,7 +1197,7 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
                 cands = [g for g in near if any(_suits(f, x, plan.flat_focus) for x in g.frames)]
                 if f.focus is None:                   # M5 (was 0.4.1): a flat with no FOCUSPOS can't show it suits a
                     cands = [g for g in cands         # night that has its own good flats: those are what it needs
-                             if not _own_flats(g, off_angle, off_focus)]
+                             if not _own_flats(g, plan.flat_focus)]
                 if cands:
                     for g in cands:
                         g.flats.append(f)

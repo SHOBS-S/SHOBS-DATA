@@ -72,7 +72,11 @@ TARGET_ARCSEC = 15.0                   # the target is the nearest source this c
 EXTINCTION = 0.20                      # mag per airmass: a frame's light is first put back to airmass 1 with this, so
                                        # a target sinking in the west is not taken for cloud (only frames whose
                                        # airmass is known: AIRMASS in the header, or the site and the frame's WCS)
+EXTINCTION_BY_FILTER = {"U": 0.50, "B": 0.30, "V": 0.20, "R": 0.13, "RC": 0.13, "I": 0.08, "IC": 0.08,
+                        "SG": 0.18, "SR": 0.10, "SI": 0.06}      # typical values; any other filter (TG, CV, L…): 0.20
 RECENTRE_ARCSEC = 120.0                # a pointing that moved more than this is a new pointing (a recentre)
+RECENTRE_TIE_MAG = 1.0                 # a recentred pointing this much fainter than the one before: more than any
+                                       # vignetting, so cloud
 TIE_MAG = 0.5                          # a pure flip's pointing whose stars are MORE than this fainter than the other
                                        # pointing's at the same place: the difference is cloud, put back in. Smaller
                                        # steps at a flip are the rig, not the sky: 2Dec26 HD 219134 showed 0.37 mag
@@ -366,8 +370,11 @@ def _saturation(header: dict, raw: np.ndarray) -> float:
         p = 2 ** round(math.log2(dm + 1))
         if abs(dm + 1 - p) <= 0.02 * p:
             return 0.95 * dm
-    top = float(np.nanmax(raw))
-    return 0.95 * (65535.0 if top > 4096 else top)
+    top = float(np.nanmax(raw)) if np.isfinite(raw).any() else 65535.0
+    for full in (4095.0, 16383.0, 65535.0):         # 12-, 14- and 16-bit data written as they come
+        if top <= full:
+            return 0.95 * full
+    return 0.95 * top
 
 
 def _background(img: np.ndarray, box: int):
@@ -421,6 +428,7 @@ def measure_frame(path: str, header: dict | None = None, data: np.ndarray | None
     lab, n = ndimage.label(sub > 5 * sig)
     stars = []
     sat_raw = _saturation(header, raw)
+    rbg = float(np.nanmedian(raw[::8, ::8])) if np.isfinite(raw).any() else 0.0
     if n:
         npix = np.bincount(lab.ravel(), minlength=n + 1)
         keep = np.nonzero(npix >= minarea)[0]
@@ -444,12 +452,10 @@ def measure_frame(path: str, header: dict | None = None, data: np.ndarray | None
                 tr, det = x2 + y2, x2 * y2 - xy * xy
                 disc = math.sqrt(max(tr * tr / 4 - det, 0.0))
                 a2, b2 = tr / 2 + disc, max(tr / 2 - disc, 1e-6)
-                # the peak from the star's OWN raw pixels, second highest, so a hot pixel can't make it
+                # the peak from the star's OWN raw pixels, leaving out lone spikes (hot pixels)
                 rsl = (slice(sl[0].start * k, sl[0].stop * k), slice(sl[1].start * k, sl[1].stop * k))
                 rm = np.kron(m, np.ones((k, k), dtype=bool)) if k > 1 else m
-                vals = raw[rsl][rm[:raw[rsl].shape[0], :raw[rsl].shape[1]]]
-                vals = vals[np.isfinite(vals)]
-                rpeak = float(np.partition(vals, -2)[-2]) if vals.size >= 2 else float(vals.max(initial=0.0))
+                rpeak = _peak(raw, rsl, rm, rbg)
                 stars.append({"x": cx, "y": cy, "elong": math.sqrt(a2 / b2), "rpeak": rpeak,
                               "sat": rpeak >= sat_raw, "npix": int(m.sum())})
     good = [s for s in stars if not s["sat"]][:60]
@@ -492,6 +498,29 @@ def measure_frame(path: str, header: dict | None = None, data: np.ndarray | None
     }
 
 
+def _peak(raw, rsl, rm, bg: float) -> float:
+    """The highest raw pixel of a star's own pixels, leaving out lone spikes: a pixel that stands more than 6 times as
+    far above the background as the median of the 8 pixels around it (a hot pixel; a star's neighbours share its
+    light). Up to three spikes are passed over (two hot pixels side by side)."""
+    box = raw[rsl]
+    mask = rm[:box.shape[0], :box.shape[1]] & np.isfinite(box)
+    if not mask.any():
+        return 0.0
+    ys, xs = np.nonzero(mask)
+    vals = box[ys, xs]
+    order = np.argsort(vals)[::-1]
+    y0, x0 = rsl[0].start, rsl[1].start
+    ny, nx = raw.shape
+    for j in order[:4]:
+        y, x = ys[j] + y0, xs[j] + x0
+        nb = raw[max(y - 1, 0):min(y + 2, ny), max(x - 1, 0):min(x + 2, nx)].astype(np.float64).ravel()
+        nb = np.delete(nb, np.argmax(nb == raw[y, x])) if nb.size > 1 else nb
+        med = float(np.median(nb)) if nb.size else bg
+        if (float(raw[y, x]) - bg) <= 6.0 * max(med - bg, 1.0):
+            return float(raw[y, x])
+    return float(vals[order[min(3, len(order) - 1)]])
+
+
 def _cutout(sub, x, y, r):
     ny, nx = sub.shape
     x0, x1 = max(int(x - r - 1), 0), min(int(x + r + 2), nx)
@@ -532,9 +561,15 @@ def _hollow(sub, x, y, hfr) -> bool:
 
 
 # ---- the night ------------------------------------------------------------------------------------------------------
-def light_files(folders: list) -> list:
-    """The light frames in these folders: FITS files whose header says light (or says nothing), never dot files
-    (macOS ._ copies) and never flats, darks or bias (an outside folder can hold them all together)."""
+def has_lights(folder: str) -> bool:
+    """Whether the folder holds a light frame (stops at the first one: quick even on a big folder)."""
+    return bool(light_files([folder], first=True))
+
+
+def light_files(folders: list, by_header: bool = True, cancel=None, first: bool = False) -> list:
+    """The light frames in these folders: FITS files, never dot files (macOS ._ copies). by_header (an outside folder,
+    which can hold flats, darks and bias beside the lights): only frames whose header says light (or says nothing).
+    A library night's Lights folder holds lights by where it is, so its files are all taken."""
     out = []
     for f in folders:
         try:
@@ -545,60 +580,94 @@ def light_files(folders: list) -> list:
             p = os.path.join(f, n)
             if n.startswith(".") or not n.lower().endswith((".fit", ".fits", ".fts")) or not os.path.isfile(p):
                 continue
+            if cancel is not None and cancel.is_set():
+                raise Stopped()
+            if not by_header:
+                out.append(p)
+                continue
             try:
-                kind = fitsinfo.frame_kind(fitsinfo.read_header(p), n)
+                h = fitsinfo.read_header(p)
+                kind = fitsinfo.frame_kind(h, "") if any(h.get(x) for x in ("IMAGETYP", "FRAMETYP", "FRAME")) \
+                    else None
             except Exception:
                 kind = None                       # unreadable: kept, so the check says it could not be read
             if kind in (None, "light"):
                 out.append(p)
+                if first:
+                    return out
     return out
 
 
 def segments(frames: list) -> list:
-    """(pointing number, place number) per frame. A new pointing starts where the field turns (a meridian flip) or
-    moves more than 2′ (a recentre), and where the filter, gain or binning changes; frames with no WCS stay in the
-    pointing they are in. The place number is the same for pointings at the same place (a flip with no recentre), so
-    those can be tied together."""
+    """(pointing number, place number) per frame, by position only. A new pointing starts where the field turns (a
+    meridian flip: the WCS turns ~180°, or, with no WCS, the stars match only turned half a turn) or moves more than
+    2′ (a recentre); frames with no WCS stay in the pointing they are in. The place number is the same for pointings
+    at the same place (a flip with no recentre), so those can be tied together. Filters, gains and binnings are told
+    apart in starlight_loss, inside each pointing, so interleaved filters share their pointing."""
     out, g, prev = [], 0, None
-    places: list = []                              # (centre, setup) per place number
+    places: list = []                              # centre per place number (None until one is known)
     place_of: dict = {}
     for f in frames:
-        cur = (f.get("centre"), f.get("rotation"), f.get("setup"))
+        cur = (f.get("centre"), f.get("rotation"), f.get("pix_flip"))
         if prev is not None:
-            new = cur[2] != prev[2]
+            new = False
             if cur[0] is not None and prev[0] is not None:
                 moved = _sep_deg(*cur[0], *prev[0]) * 3600 > RECENTRE_ARCSEC
                 turned = (cur[1] is not None and prev[1] is not None
                           and abs(((cur[1] - prev[1] + 180) % 360) - 180) > 90)
-                new = new or moved or turned
+                new = moved or turned
+            elif cur[0] is None and prev[0] is None:
+                new = bool(cur[2]) != bool(prev[2])          # no WCS: the half turn the matching found
             if new:
                 g += 1
         if g not in place_of:
-            pl = next((i for i, (c, s) in enumerate(places) if s == cur[2] and c is not None and cur[0] is not None
+            place_of[g] = None
+        if place_of[g] is None and cur[0] is not None:      # a pointing gets its place from its first WCS frame
+            pl = next((i for i, c in enumerate(places) if c is not None
                        and _sep_deg(*c, *cur[0]) * 3600 <= RECENTRE_ARCSEC), None)
             if pl is None:
-                places.append((cur[0], cur[2]))
+                places.append(cur[0])
                 pl = len(places) - 1
             place_of[g] = pl
-        out.append((g, place_of[g]))
-        if cur[0] is not None or prev is None:
+        out.append(g)
+        if cur[0] is not None or prev is None or prev[0] is None:
             prev = cur
-        else:
-            prev = (prev[0], prev[1], cur[2])
-    return out
+    return [(gg, place_of[gg] if place_of[gg] is not None else -1 - gg) for gg in out]
 
 
-def starlight_loss(frames: list) -> tuple[list, list]:
+def _extinction(setup) -> float:
+    band = (setup or ("",))[0]
+    return EXTINCTION_BY_FILTER.get(band, EXTINCTION)
+
+
+def _match(R, a, cd, scale, binw, span):
+    """The shift (in R's units) that lines a up with R, and how many pairs agree; (None, 0) when none does."""
+    dx = ((R[None, :, 0] - a[:, None, 0]) * cd * scale).ravel()
+    dy = ((R[None, :, 1] - a[:, None, 1]) * scale).ravel()
+    ok = (np.abs(dx) < span) & (np.abs(dy) < span)
+    if not ok.any():
+        return None, 0
+    H, xe, ye = np.histogram2d(dx[ok], dy[ok], bins=[np.arange(-span, span + binw, binw)] * 2)
+    j, k = np.unravel_index(H.argmax(), H.shape)
+    return (xe[j] + binw / 2, ye[k] + binw / 2), int(H[j, k])
+
+
+def starlight_loss(frames: list) -> tuple[list, list, dict]:
     """Per frame: magnitudes lost against the night's clearest (None when it can't be told), and why not
     ('few stars': too few stars to measure, which the check counts as cloud; 'no wcs': a frame without a plate solution
-    on a night that has them; '' when measured)."""
+    on a night matched by WCS; 'other field': stars, but none of the night's; 'no exposure': EXPTIME missing on a night
+    of mixed exposures; '' when measured). Also what was found at flips and recentres (for the notes)."""
     n = len(frames)
+    info: dict = {"steps": [], "mode": "sky"}
     has_wcs = [f["wcs"] is not None for f in frames]
-    on_sky = any(has_wcs)
+    on_sky = sum(has_wcs) >= 0.5 * n                # most frames solved: match on the sky; else by pixel shift
+    info["mode"] = "sky" if on_sky else "pixels"
     why = [""] * n
+    exps = {f.get("exptime") for f in frames if f.get("exptime")}
     pts = []
     for i, f in enumerate(frames):
         s = f["stars"][:80]
+        f["pix_flip"] = False
         if on_sky and not has_wcs[i]:
             pts.append(None)
             why[i] = "no wcs"
@@ -606,6 +675,10 @@ def starlight_loss(frames: list) -> tuple[list, list]:
         if len(s) < 3:
             pts.append(None)
             why[i] = "few stars"
+            continue
+        if not f.get("exptime") and len(exps) > 1:
+            pts.append(None)
+            why[i] = "no exposure"
             continue
         xy = np.array([[t["x"], t["y"]] for t in s])
         if on_sky:
@@ -619,7 +692,7 @@ def starlight_loss(frames: list) -> tuple[list, list]:
         pts.append(xy)
     usable = [i for i in range(n) if pts[i] is not None]
     if not usable:
-        return [None] * n, why
+        return [None] * n, why, info
     best = max(usable, key=lambda i: len(pts[i]))
     R = pts[best][:60].copy()
     if on_sky:
@@ -627,33 +700,36 @@ def starlight_loss(frames: list) -> tuple[list, list]:
         cd = math.cos(math.radians(float(np.mean(R[:, 1]))))
         scale = 3600.0
         R[:, 0] = (R[:, 0] - ref_ra + 180) % 360 - 180          # RA as an offset: no trouble across 0h
+        span = 900.0
     else:
         ref_ra, cd, scale = 0.0, 1.0, 1.0
+        span = 4000.0
     arcsec_px = next((f["scale"] for f in frames if f.get("scale")), 1.0)
     tol = MATCH_ARCSEC if on_sky else max(3.0, MATCH_ARCSEC / arcsec_px)
     binw = tol * 0.75
     table = np.full((n, len(R)), np.nan)
+    ny, nx = frames[best]["shape"]
     for i in usable:
         f = frames[i]
         a = pts[i][:40].copy()
         if on_sky:
             a[:, 0] = (a[:, 0] - ref_ra + 180) % 360 - 180
+        need = max(3, min(len(a), len(R)) // 4)
+        off, votes = _match(R, a, cd, scale, binw, span)
+        if not on_sky and votes < need:             # no WCS: maybe the field turned half a turn (a meridian flip)
+            b = np.c_[(nx - 1) - a[:, 0], (ny - 1) - a[:, 1]]
+            off2, votes2 = _match(R, b, cd, scale, binw, span)
+            if votes2 > votes:
+                a, off, votes, f["pix_flip"] = b, off2, votes2, True
+        if off is None or votes < 3:
+            why[i] = "other field"
+            continue
         am = f.get("airmass")
-        back = 10 ** (0.4 * EXTINCTION * (am - 1.0)) if am else 1.0      # the light back at airmass 1
+        back = 10 ** (0.4 * _extinction(f.get("setup")) * (am - 1.0)) if am else 1.0   # the light back at airmass 1
         per_s = 1.0 / f["exptime"] if f.get("exptime") and f["exptime"] > 0 else 1.0
         fl = [t["flux"] * back * per_s for t in f["stars"][:40]]
         sat = [t["sat"] for t in f["stars"][:40]]
-        dx = ((R[None, :, 0] - a[:, None, 0]) * cd * scale).ravel()
-        dy = ((R[None, :, 1] - a[:, None, 1]) * scale).ravel()
-        span = 900.0 if on_sky else 4000.0
-        ok = (np.abs(dx) < span) & (np.abs(dy) < span)
-        if not ok.any():
-            continue
-        H, xe, ye = np.histogram2d(dx[ok], dy[ok], bins=[np.arange(-span, span + binw, binw)] * 2)
-        j, k = np.unravel_index(H.argmax(), H.shape)
-        if H[j, k] < 3:
-            continue
-        ox, oy = xe[j] + binw / 2, ye[k] + binw / 2
+        ox, oy = off
         for pt, fx, st in zip(a, fl, sat):
             d = np.hypot((R[:, 0] - pt[0]) * cd * scale - ox, (R[:, 1] - pt[1]) * scale - oy)
             m = int(d.argmin())
@@ -661,49 +737,72 @@ def starlight_loss(frames: list) -> tuple[list, list]:
                 table[i, m] = fx
     keep = np.sum(~np.isnan(table), axis=0) >= 3
     table = table[:, keep]
-    if not table.shape[1]:
-        return [None] * n, [w or "few stars" for w in why]
-    seg = segments(frames)
     out: list = [None] * n
+    if not table.shape[1]:
+        return out, [w or "few stars" for w in why], info
+    seg = segments(frames)
+    # comparison groups: (pointing, filter/gain/binning) — interleaved filters share their pointing
+    group = [(seg[i][0], frames[i].get("setup")) for i in range(n)]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         tops, rows_of = {}, {}
-        for g in sorted({s[0] for s in seg}):
-            rows = [i for i in range(n) if seg[i][0] == g]
-            rows_of[g] = rows
+        for gk in dict.fromkeys(group):
+            rows = [i for i in range(n) if group[i] == gk]
+            rows_of[gk] = rows
             part = table[rows]
             seen = np.sum(~np.isnan(part), axis=0)
             top = np.nanpercentile(part, 90, axis=0)
-            tops[g] = np.where(seen >= min(3, len(rows)), top, np.nan)
-        # pointings at the same place (a flip with no recentre) are tied: a pointing fainter than the best one there
-        # by more than a flip's own step (TIE_MAG) lost that light to cloud
-        offset = {g: 0.0 for g in tops}
-        by_place: dict = {}
-        for g in tops:
-            by_place.setdefault(seg[rows_of[g][0]][1], []).append(g)
-        for gs in by_place.values():
-            if len(gs) < 2:
+            tops[gk] = np.where(seen >= min(3, len(rows)), top, np.nan)
+        # tie the pointings of one filter together: at the same place (a flip with no recentre) a pointing fainter
+        # than the best by more than a flip's own step (TIE_MAG) lost that light to cloud; after a recentre, only
+        # past RECENTRE_TIE_MAG (vignetting moves stars by less)
+        offset = {gk: 0.0 for gk in tops}
+        by_setup: dict = {}
+        for gk in tops:
+            by_setup.setdefault(gk[1], []).append(gk)
+        for gks in by_setup.values():
+            if len(gks) < 2:
                 continue
-            best_top = np.nanmax(np.vstack([tops[g] for g in gs]), axis=0)
-            for g in gs:
-                ok = ~np.isnan(tops[g]) & ~np.isnan(best_top)
-                if ok.sum() >= 3:
-                    off = float(np.median(-2.5 * np.log10(tops[g][ok] / best_top[ok])))
-                    offset[g] = off if off > TIE_MAG else 0.0
-        for g, rows in rows_of.items():
-            top = tops[g]
+            first = {gk: min(rows_of[gk]) for gk in gks}
+            for gk in gks:
+                here = seg[rows_of[gk][0]][1]
+                diffs = []
+                for other in gks:
+                    if other == gk:
+                        continue
+                    ok = ~np.isnan(tops[gk]) & ~np.isnan(tops[other])
+                    if ok.sum() >= 3:
+                        same = seg[rows_of[other][0]][1] == here
+                        diffs.append((float(np.median(-2.5 * np.log10(tops[gk][ok] / tops[other][ok]))), same))
+                if not diffs:
+                    continue
+                step_same = max([d for d, same in diffs if same], default=None)
+                step_moved = max([d for d, same in diffs if not same], default=None)
+                t0 = frames[first[gk]]["time"]
+                if step_same is not None and step_same > 0.05:
+                    counted = step_same > TIE_MAG
+                    info["steps"].append({"time": t0, "mag": step_same, "kind": "flip", "counted": counted})
+                    if counted:
+                        offset[gk] = max(offset[gk], step_same)
+                if step_moved is not None and step_moved > 0.05:
+                    counted = step_moved > RECENTRE_TIE_MAG
+                    info["steps"].append({"time": t0, "mag": step_moved, "kind": "recentre", "counted": counted})
+                    if counted:
+                        offset[gk] = max(offset[gk], step_moved)
+        for gk, rows in rows_of.items():
+            top = tops[gk]
             for i in rows:
                 row = table[i]
                 ok = ~np.isnan(row) & ~np.isnan(top)
                 if ok.sum() >= 3:
-                    out[i] = float(np.median(-2.5 * np.log10(row[ok] / top[ok]))) + offset[g]
+                    out[i] = float(np.median(-2.5 * np.log10(row[ok] / top[ok]))) + offset[gk]
                 elif not why[i]:
                     why[i] = "few stars"                          # stars there, but too few of the night's to measure
     vals = [v for v in out if v is not None]
     if vals:                                       # 0 = the clearest frames of the night
         zero = float(np.percentile(vals, 5))
         out = [None if v is None else max(v - zero, 0.0) for v in out]
-    return out, why
+    return out, why, info
 
 
 def find_target(fr: dict, place) -> tuple[bool | None, float | None]:
@@ -790,11 +889,25 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
            "limits": lim, "n_files": len(paths), "skipped": skipped, "frames": [], "checks": [], "notes": []}
     if step:
         step("matching the stars across the night")
-    loss, why = starlight_loss(frames)
+    loss, why, info = starlight_loss(frames)
     times = [f["time"] for f in frames]
     measured = sum(v is not None for v in loss)
-    few = [w == "few stars" for w in why]
     starless = all(f["n_stars"] < 3 for f in frames)
+    # a frame with too few stars to measure is cloud only when it has few stars of its own: under 3, or under a
+    # quarter of what the measured frames of its filter/gain/binning and exposure typically have (a frame of another
+    # field, a sparse filter or a short test exposure is not cloud: it is not judged)
+    typical: dict = {}
+    for i, f in enumerate(frames):
+        if loss[i] is not None:
+            typical.setdefault((f.get("setup"), f.get("exptime")), []).append(f["n_stars"])
+    few = []
+    for i, f in enumerate(frames):
+        t = typical.get((f.get("setup"), f.get("exptime")))
+        low = f["n_stars"] < 3 or (t is not None and f["n_stars"] < 0.25 * float(np.median(t)))
+        if loss[i] is None and why[i] in ("few stars", "other field") and not low:
+            why[i] = "other field"
+        few.append(loss[i] is None and low and why[i] in ("few stars", "other field") and (t is not None or
+                                                                                          f["n_stars"] < 3))
     # the target
     centres = [f["centre"] for f in frames if f.get("centre")]
     near = centres[len(centres) // 2] if centres else None
@@ -838,7 +951,10 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
     runs = _runs(cloud)
     nfew = sum(1 for i in range(n) if loss[i] is None and few[i] and measured > 0)
     nwcs = sum(w == "no wcs" for w in why)
+    nother = sum(1 for i in range(n) if loss[i] is None and why[i] == "other field")
+    nexp = sum(w == "no exposure" for w in why)
     clouds_judged = measured > 0
+    judged_share = (measured + nfew) / n
     if not clouds_judged:
         chk.append(["Clouds", "Not judged: no stars found on any frame" if starless else
                     "Not judged: too few stars matched from frame to frame"])
@@ -857,6 +973,27 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
         chk.append(["Clouds", f"None: the most starlight lost on any frame is {mx:.2f} mag"])
     if nwcs and clouds_judged:
         notes.append(f"{_nof(nwcs, 'frame')} with no plate solution (WCS): not judged for clouds.")
+    if nother and clouds_judged:
+        notes.append(f"{_nof(nother, 'frame')} with stars but none of the night's (another field, or few stars in "
+                     "its filter): not judged for clouds.")
+    if nexp and clouds_judged:
+        notes.append(f"{_nof(nexp, 'frame')} with no exposure time on a night of mixed exposures: not judged for "
+                     "clouds.")
+    for st in info["steps"]:
+        at = local_hm(st["time"])
+        if st["kind"] == "flip":
+            notes.append(f"The light stepped down {st['mag']:.2f} mag at the meridian flip ({at}): " +
+                         ("more than a flip's own step (0.5 mag), so counted as cloud." if st["counted"] else
+                          "taken as the telescope, not cloud (steps over 0.5 mag count as cloud)."))
+        else:
+            notes.append(f"The field was recentred at {at} and the light stepped down {st['mag']:.2f} mag: " +
+                         ("more than the edges of the frame lose, so counted as cloud." if st["counted"] else
+                          "cloud that arrived then and stayed can't be told from the move (only steps over "
+                          "1 mag count as cloud)."))
+    res["steps"] = [{"time": st["time"].strftime("%Y-%m-%dT%H:%M:%SZ") if st["time"] else None,
+                     "mag": round(st["mag"], 3), "at": st["kind"], "counted_as_cloud": st["counted"]}
+                    for st in info["steps"]]
+    res["matched_by"] = info["mode"]
     # sky
     sky = [f["sky"] for f in frames if f["sky"] is not None]
     if not sky:
@@ -877,7 +1014,8 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
         chk.append(["Target on the frame", "Not judged: the frames carry no sky position (WCS)"])
     else:
         noff = sum(off)
-        words = f"All {nj} judged frames" if nj < n else f"All {n} frames"
+        words = (f"All {nj} judged frames" if nj > 1 else "The 1 judged frame") if nj < n else \
+            (f"All {n} frames" if n > 1 else "The 1 frame")
         chk.append(["Target on the frame", words if not noff else
                     f"Off the frame on {noff} of {nj} (from {local_hm(times[off.index(True)])})"])
         if noff:
@@ -956,13 +1094,14 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
         verdict = BAD
     elif pct > lim["qc_bother_pct"] or nu < lim["qc_min_usable"]:
         verdict = BAD
-    elif (not clouds_judged or pct > lim["qc_marginal_pct"] or 100.0 * noff / n > lim["qc_marginal_pct"]
-          or 100.0 * nover / n > lim["qc_marginal_pct"]):
+    elif (not clouds_judged or judged_share < 0.8 or pct > lim["qc_marginal_pct"]
+          or 100.0 * noff / n > lim["qc_marginal_pct"] or 100.0 * nover / n > lim["qc_marginal_pct"]):
         verdict = MARGINAL
     else:
         verdict = OK
     res.update(verdict=verdict, n_frames=n, n_cloud=nc, n_usable=nu, cloud_pct=round(pct, 1),
                n_off=noff, n_over=nover, clouds_judged=clouds_judged, starless=starless,
+               n_cloud_judged=measured + nfew,
                linear_limit_adu=lin_adu, linear_limit_from=lin_words, donut=donut)
     res["summary"] = summary(res, runs, times)
     return res
@@ -976,10 +1115,13 @@ def summary(res: dict, runs, times) -> str:
     if res["starless"]:
         return "No stars on any frame: overcast, or the frames are not of the sky. Not worth reducing."
     if res["verdict"] == BAD:
-        if res["cloud_pct"] > lim["qc_bother_pct"] or nc >= n - nu:
+        if res["cloud_pct"] > lim["qc_bother_pct"]:
             return (f"Cloud most of the run: {nc} of {n} frames lost {lost}" + (f" (mostly {span})" if span else "")
                     + (f"; only {nu} usable (the minimum is {lim['qc_min_usable']})" if nu < lim["qc_min_usable"]
                        else "") + ". Not worth reducing.")
+        if n < lim["qc_min_usable"] and nu == n:
+            return (f"A short run: {_nof(n, 'frame')}, fewer than the {lim['qc_min_usable']} usable frames a night "
+                    "needs (Settings). Not worth reducing.")
         why = []
         if nc:
             why.append(f"{nc} cloud-hit")
@@ -993,6 +1135,9 @@ def summary(res: dict, runs, times) -> str:
         if not res["clouds_judged"]:
             return "Clouds could not be judged (too few stars matched from frame to frame). Look at the frames before " \
                    "reducing."
+        if res.get("n_cloud_judged", n) < 0.8 * n and not (nc and res["cloud_pct"] > lim["qc_marginal_pct"]):
+            return (f"Clouds judged on only {res['n_cloud_judged']} of {n} frames (see the notes). Look at the "
+                    "frames before reducing.")
         if nc and res["cloud_pct"] > lim["qc_marginal_pct"]:
             return (f"Cloud came and went: {nc} of {n} frames lost {lost}" + (f" (mostly {span})" if span else "") +
                     ". Worth reducing; expect larger error bars than on a clear night.")
