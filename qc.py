@@ -1166,9 +1166,14 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
                 short, diag = half
                 if d > diag:
                     extra += f", farther than the frame reaches ({diag:.0f}′ from its centre to a corner)"
+                    notes.append(f"The target may be off the frames: the headers' pointing is {d:.1f}′ from {target}, "
+                                 f"farther than the frame reaches ({diag:.0f}′). Look at a frame before reducing.")
                 elif d > short * 0.8:
                     extra += (f", near or past an edge (the frame reaches {short:.0f}′ from its centre to its nearer "
                               "edges): look at a frame before reducing")
+                    notes.append(f"The target may sit near or past the frames' edge: the headers' pointing is {d:.1f}′ "
+                                 f"from {target}, and the frame reaches {short:.0f}′ from its centre to its nearer "
+                                 "edges. Look at a frame before reducing.")
         chk.append(["Target on the frame", "Not judged: the frames carry no sky position (WCS)" + extra])
     else:
         noff = sum(off)
