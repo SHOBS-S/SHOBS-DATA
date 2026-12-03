@@ -92,7 +92,7 @@ A night with no plate solutions at all is matched by the frames' shift on the ch
 solutions, a frame without one is left out of the cloud check (a plain note says how many).
 
 *Checked against SHOBS-P:* on 2Dec26 (HD 219134, thin cirrus all night) the starlight lost follows SHOBS-P 2.3.6's own
-comparison star to within 0.04 mag, and the 0.5 mag line catches all 62 frames SHOBS-P marked cloudy, plus the thinner
+comparison star with a scatter of about 0.04 mag, and the 0.5 mag line catches all 62 frames SHOBS-P marked cloudy, plus the thinner
 ones around them.
 
 **Sky level.** The background, in ADU. Judged only for exposures of 5 s or more.
