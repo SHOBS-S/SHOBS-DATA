@@ -60,6 +60,9 @@ SKY_MIN_EXPTIME = 5.0                  # s: shorter frames show the bias level, 
 MATCH_ARCSEC = 8.0                     # a star in a frame matches a reference star within this, after the frame's shift
 TARGET_ARCSEC = 15.0                   # the target is the nearest source this close to its predicted place…
 TARGET_WIDE_ARCSEC = 60.0              # …or, failing that, the brightest within this
+EXTINCTION = 0.20                      # mag per airmass: a frame's light is first put back to airmass 1 with this, so
+                                       # a target sinking in the west is not taken for cloud (only frames whose
+                                       # airmass is known: AIRMASS in the header, or the site and the frame's WCS)
 
 
 class Stopped(Exception):
@@ -216,6 +219,29 @@ def at_epoch(pos, when: datetime | None):
 
 
 # ---- one frame ------------------------------------------------------------------------------------------------------
+def airmass_of(header: dict, w, shape, when) -> float | None:
+    """AIRMASS from the header, else worked out from the site (SITELAT/SITELONG), the frame centre and the time."""
+    x = fitsinfo.num(header, "AIRMASS")
+    if x and 1.0 <= x < 40:
+        return float(x)
+    lat, lon = fitsinfo.num(header, "SITELAT"), fitsinfo.longitude(header)
+    if lat is None or lon is None or w is None or when is None:
+        return None
+    try:
+        ra, dec = w.all_pix2world([shape[1] / 2], [shape[0] / 2], 0)
+        ra, dec = float(ra[0]), float(dec[0])
+    except Exception:
+        return None
+    d = when.timestamp() / 86400 + 2440587.5 - 2451545.0
+    lst = (280.46061837 + 360.98564736629 * d + lon) % 360
+    ha, dr, la = math.radians((lst - ra) % 360), math.radians(dec), math.radians(lat)
+    s = math.sin(la) * math.sin(dr) + math.cos(la) * math.cos(dr) * math.cos(ha)
+    alt = math.degrees(math.asin(max(-1.0, min(1.0, s))))
+    if alt <= 3:
+        return None
+    return 1.0 / (math.sin(math.radians(alt)) + 0.50572 * (alt + 6.07995) ** -1.6364)     # Kasten & Young 1989
+
+
 def _wcs(header: dict):
     """An astropy WCS from the header when it has a usable celestial one, else None."""
     if not header.get("CTYPE1") or not header.get("CTYPE2"):
@@ -363,6 +389,7 @@ def measure_frame(path: str, header: dict | None = None, data: np.ndarray | None
     scale = _scale_arcsec(w, header)
     when = fitsinfo.date_obs(header)
     exp = fitsinfo.num(header, "EXPTIME", "EXPOSURE")
+    am = airmass_of(header, w, raw.shape, when)
     return {
         "file": os.path.basename(path), "time": when, "exptime": exp,
         "sky": float(np.median(bkg)) / (k * k), "noise": sig / k,
@@ -372,7 +399,7 @@ def measure_frame(path: str, header: dict | None = None, data: np.ndarray | None
         "donut": donut, "n_stars": len(stars),
         "stars": [{"x": (s["x"] + 0.5) * k - 0.5, "y": (s["y"] + 0.5) * k - 0.5, "flux": s["flux"],
                    "rpeak": s["rpeak"], "sat": s["sat"]} for s in stars],
-        "wcs": w, "rotation": _rotation(w) if w is not None else None, "shape": raw.shape,
+        "wcs": w, "rotation": _rotation(w) if w is not None else None, "shape": raw.shape, "airmass": am,
         "header": header,
     }
 
@@ -469,7 +496,9 @@ def starlight_loss(frames: list) -> list:
         if p is None:
             continue
         a = p[0][:40]
-        fl = [t["flux"] for t in f["stars"][:40]]
+        am = f.get("airmass")
+        back = 10 ** (0.4 * EXTINCTION * (am - 1.0)) if am else 1.0      # the light back at airmass 1
+        fl = [t["flux"] * back for t in f["stars"][:40]]
         sat = [t["sat"] for t in f["stars"][:40]]
         dx = ((R[None, :, 0] - a[:, None, 0]) * cd * scale).ravel()
         dy = ((R[None, :, 1] - a[:, None, 1]) * scale).ravel()
@@ -650,7 +679,7 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=ask
         res["frames"].append({
             "file": f["file"], "time": f["time"].strftime("%Y-%m-%dT%H:%M:%SZ") if f["time"] else None,
             "exptime": f["exptime"], "starlight_lost_mag": None if loss[i] is None else round(loss[i], 3),
-            "sky_adu": round(f["sky"], 1), "hfr": None if hfr[i] is None else round(hfr[i], 2),
+            "sky_adu": round(f["sky"], 1), "airmass": None if f.get("airmass") is None else round(f["airmass"], 3), "hfr": None if hfr[i] is None else round(hfr[i], 2),
             "elongation": None if f["elong"] is None else round(f["elong"], 2), "stars": f["n_stars"],
             "target_on_frame": tgt[i][0], "target_peak_adu": None if tgt[i][1] is None else round(tgt[i][1]),
             "cloud": cloud[i], "usable": usable[i]})

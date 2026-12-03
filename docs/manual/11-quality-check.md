@@ -60,7 +60,10 @@ The right side shows the selected night:
 
 **Clouds.** Stars are matched from frame to frame through each frame's own plate solution (WCS), so a meridian flip,
 a recentre or a slowly turning field do not get in the way. Each star's light is compared with its own best over the
-night, and a frame's **starlight lost** is the median over its stars. After a flip or recentre the stars sit on
+night, and a frame's **starlight lost** is the median over its stars. Each frame's light is first put back to airmass
+1 with a typical extinction of 0.2 mag per airmass, so a target sinking in the west is not taken for cloud. The
+airmass comes from the header (AIRMASS) or is worked out from the site (SITELAT, SITELONG), the frame's centre and its
+time; with neither, the frame is compared as it is. After a flip or recentre the stars sit on
 another part of the chip, and uncalibrated frames lose light towards the edges, so each pointing is compared within
 itself. A frame is **cloud-hit** when it lost the Settings amount (0.5 mag, about 37 % of the light) or more.
 Frames with no plate solution are matched by their shift on the chip instead.

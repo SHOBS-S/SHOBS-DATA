@@ -382,3 +382,34 @@ def test_settings_qc_limits(app, tmp_path):
     assert not sp.qc_defaults_button.instate(["disabled"])
     sp.qc_defaults()
     assert sp.qvars["qc_cloud_mag"].get() == "0.5" and sp.qc_linear.get() == "flux"
+
+
+def test_a_sinking_target_is_not_taken_for_cloud(tmp_path):
+    """Extinction (0.2 mag per airmass) is put back before the cloud test: frames that dim only as the airmass rises
+    from 1.0 to 2.6 are not cloud-hit (without the correction the last frames would lose ~0.32 mag)."""
+    folder = tmp_path / "W" / "Variables" / "S" / "2Dec26"
+    paths = []
+    t = datetime(2026, 12, 3, 0, 0, tzinfo=timezone.utc)
+    for i in range(30):
+        x = 1.0 + 1.6 * i / 29
+        p = star_frame(str(folder / "Lights" / f"L_{i:04d}.fit"), t + timedelta(minutes=4 * i),
+                       dim=qc.EXTINCTION * (x - 1.0), seed=i)
+        with fits.open(p, mode="update") as hd:
+            hd[0].header["AIRMASS"] = x
+        paths.append(p)
+    r = qc.check(paths, "Star", {}, ask=no_simbad)
+    assert max(f["starlight_lost_mag"] for f in r["frames"]) < 0.08, [f["starlight_lost_mag"] for f in r["frames"]]
+    assert r["frames"][-1]["airmass"] == 2.6
+
+
+def test_airmass_from_site_and_wcs():
+    from astropy.wcs import WCS
+    h = {"SITELAT": 35.3, "SITELONG": -81.94}
+    w = WCS(naxis=2)
+    w.wcs.ctype = ["RA---TAN", "DEC--TAN"]
+    w.wcs.crval = [42.05, 50.88]
+    w.wcs.crpix = [50, 50]
+    w.wcs.cdelt = [-0.001, 0.001]
+    x = qc.airmass_of(h, w, (100, 100), datetime(2026, 12, 3, 9, 30, tzinfo=timezone.utc))
+    assert 2.1 < x < 2.4                                    # altitude ~26°
+    assert qc.airmass_of({}, w, (100, 100), datetime(2026, 12, 3, 9, 30, tzinfo=timezone.utc)) is None
