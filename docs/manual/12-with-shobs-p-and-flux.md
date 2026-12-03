@@ -23,8 +23,8 @@ the night folder (for a folder outside your library, in the SHOBS data folder's 
 programs find it from the night's **Lights** folder.
 
 **SHOBS-P** shows the verdict under the Frames box on its Input page as soon as its Lights row points at that night,
-for example *SHOBS-DATA quality check (3 Dec 16:20): ⚠ Marginal. Cloud came and went…*. When the check marks frames
-cloud-hit, a button offers **Leave out the 108 cloud-hit frames**:
+for example *SHOBS-DATA quality check (3 Dec 16:20): marginal. Cloud came and went…* (a plain note,
+no ⚠ or ✖, as in FLUX). When the check marks frames cloud-hit, a button offers **Leave out the 108 cloud-hit frames**:
 
 - nothing is left out until you press it, so a reduction gives the same answer as without SHOBS-DATA;
 - the frames it leaves out become rejected frames, exactly as if rejected in SHOBS-P's Blink, so Blink can bring any of
