@@ -40,3 +40,6 @@ reshot again at release (screenshots wait for the release build, after M6), plus
     table, the flip-step note) and a few nights ticked
 18. 11-running.png: Run checks running, the busy bar reading "Checking …: frame n of N"
 19. 07-settings-qc.png: the Settings page with the Quality check section (defaults, linear limit from the FLUX profile)
+
+1.0.0 (M6, 3 Dec 2026): no page of SHOBS-DATA changed in M6 (chapter 12 has no screenshots). The release screenshot
+session shoots every shot above once, on 1.0.0, so nothing is shot twice.

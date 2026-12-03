@@ -9,7 +9,7 @@ It exists because most of October's problems at Shiloh Hill were data handling, 
 wrong target, two flat sets in each other's folders, a dark cut short in copying that later stopped a calibration, and
 a lot of copying by hand.
 
-## What 0.5.0 does (milestones M1 to M5)
+## What 1.0.0 does (milestones M1 to M6)
 
 - **Reads every FITS frame's header** in the source: what it is (light, flat, dark, bias), when it was taken, what it
   points at, its exposure, gain and camera angle. It goes by the headers, not by the file or folder names.
@@ -65,7 +65,15 @@ New in 0.5.0 (M5, the quality check; chapter 11):
 - **Flats:** a night that has its own flats that suit it is no longer offered another night's flats that carry no
   focus position (FOCUSPOS) (chapter 4).
 
-## What comes later
+New in 1.0.0 (M6, the other programs read your library; chapter 12):
+
+- **SHOBS-P 2.4.0 and SHOBS-FLUX 1.2.0** open their folder pickers in your library when they have nowhere better to
+  start.
+- **SHOBS-P** shows a night's quality-check verdict on its Input page and offers to leave out the frames the check
+  marks cloud-hit (it keeps them unless you press the button). **SHOBS-FLUX** shows the verdict as a plain note.
+- Nothing is written into SHOBS-DATA's files by the other programs, and each still works fully without SHOBS-DATA.
+
+## How it was built
 
 | Milestone | What it adds |
 |---|---|
@@ -73,7 +81,7 @@ New in 0.5.0 (M5, the quality check; chapter 11):
 | M3 (0.3.0, done) | A catalogue: every night in the library, searchable |
 | M4 (0.4.0, done) | A ledger: where each night's results were reported (AAVSO, ExoClock, ExoFOP…) and what is still pending |
 | M5 (0.5.0, done) | The **Quality check** page: checking a night's frames (yours and others') **before** anyone spends time reducing it |
-| M6 | SHOBS-P and SHOBS-FLUX open their folder pickers in your library |
+| M6 (1.0.0, done) | SHOBS-P and SHOBS-FLUX open their folder pickers in your library and read each night's quality check |
 
 ## With the other SHOBS programs
 

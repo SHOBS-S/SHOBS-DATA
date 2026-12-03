@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use SHOBS-DATA in your work, please cite it as below."
+title: "SHOBS-DATA: Shiloh Hill Observatory Data Ingest and Library"
+type: software
+version: 1.0.0
+date-released: 2026-12-03
+authors:
+  - family-names: Armbrust
+    given-names: John William
+  - name: Shiloh Hill Observatory
+license: GPL-3.0-or-later
+repository-code: "https://github.com/SHOBS-S/SHOBS-DATA"
+keywords:
+  - astronomy
+  - data management
+  - FITS
+  - data quality
+  - observatory
+  - photometry

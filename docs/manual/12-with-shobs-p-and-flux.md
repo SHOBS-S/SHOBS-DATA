@@ -1,0 +1,43 @@
+# 12. With SHOBS-P and SHOBS-FLUX
+
+SHOBS-DATA works on its own, and so do SHOBS-P, SHOBS-SCHED and SHOBS-FLUX: none of them needs the others. When you use
+SHOBS-DATA beside SHOBS-P (2.4.0 or later) or SHOBS-FLUX (1.2.0 or later), they read two things from it. They only
+read: nothing they do changes SHOBS-DATA's files, your library or a frame.
+
+## Your library folder
+
+The library you chose on the Welcome page (chapter 3; **Settings** to change it) is kept in `data_settings.json` in the
+SHOBS data folder (`.shobs` in your user folder), the same folder the other programs already share.
+
+- **SHOBS-P**: the **Browse** buttons on the Input page, **Master file…**, **Load series…**, **Add series…** and the
+  report pickers open in your library when their box is empty or names no folder that is there.
+- **SHOBS-FLUX**: the Check image, bench, darks and Sky folder pickers open in your library when FLUX has no folder of
+  its own to start from.
+
+If the library is on a drive that is not plugged in, the pickers simply open where they always did.
+
+## A night's quality check
+
+When you run **Run checks** on the Quality check page (chapter 11), the result is written as `night_quality.json` in
+the night folder (for a folder outside your library, in the SHOBS data folder's `data_quality` folder). The other
+programs find it from the night's **Lights** folder.
+
+**SHOBS-P** shows the verdict under the Frames box on its Input page as soon as its Lights row points at that night,
+for example *SHOBS-DATA quality check (3 Dec 16:20): ⚠ Marginal. Cloud came and went…*. When the check marks frames
+cloud-hit, a button offers **Leave out the 108 cloud-hit frames**:
+
+- nothing is left out until you press it, so a reduction gives the same answer as without SHOBS-DATA;
+- the frames it leaves out become rejected frames, exactly as if rejected in SHOBS-P's Blink, so Blink can bring any of
+  them back, and **Put the … cloud-hit frames back** returns them;
+- SHOBS-P's run settings record which check it saw and how many frames were left out.
+
+**SHOBS-FLUX** adds the verdict to the line under a **Folder of lights** on its Sky page, as a plain note. FLUX still
+judges the night itself, in its clear (photometric) stretches; no frame is left out because of SHOBS-DATA.
+
+A results file that can't be used (damaged, or written by a newer SHOBS-DATA than the program reading it) is named as
+such and never acted on. Frames added to a night after its check are not judged; SHOBS-P says how many.
+
+## For the curious: the link file
+
+The reading is done by one small file, `shobs_data_link.py`, which SHOBS-DATA keeps and SHOBS-P and SHOBS-FLUX carry
+an identical copy of (link format 1.0.0). Each program's tests check that its copy matches what SHOBS-DATA writes.
