@@ -9,7 +9,7 @@ It exists because most of October's problems at Shiloh Hill were data handling, 
 wrong target, two flat sets in each other's folders, a dark cut short in copying that later stopped a calibration, and
 a lot of copying by hand.
 
-## What 0.3.0 does (milestones M1, M2 and M3)
+## What 0.4.0 does (milestones M1 to M4)
 
 - **Reads every FITS frame's header** in the source: what it is (light, flat, dark, bias), when it was taken, what it
   points at, its exposure, gain and camera angle. It goes by the headers, not by the file or folder names.

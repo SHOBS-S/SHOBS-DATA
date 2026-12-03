@@ -18,7 +18,7 @@ from tests.test_m3 import _show, lights, write
 from tests.test_m3 import lib as m3_lib          # noqa: F401  (the M3 library fixture)
 
 
-# ---- ledger.py on its own ----------------------------------------------------------------------------------------------
+# ---- ledger.py on its own --------------------------------------------------------------------------------------------
 def _night(tmp_path, work="Exoplanet"):
     folder = str(tmp_path / "night")
     out = os.path.join(folder, "Output")
@@ -115,9 +115,129 @@ def test_a_damaged_or_newer_ledger_is_never_read_as_empty(tmp_path):
     write(p, json.dumps({"format": 99, "rows": []}))
     with pytest.raises(ledger.Unreadable):
         ledger.read(folder)
-    write(p, json.dumps({"format": 1, "rows": [{"status": "lost"}, {"status": "sent"}, "x",
-                                               {"status": "sent", "file": "Output/a.txt", "date": "2 Dec"}]}))
-    assert ledger.read(folder) == [{"status": "sent", "file": "Output/a.txt"}]        # odd rows and dates dropped
+    # a newer format with rows: never written over by change, add or remove
+    newer = json.dumps({"format": 2, "rows": [{"status": "sent", "file": "Output/ExoClock_TOI-4427b.txt"}]})
+    write(p, newer)
+    for fn in (lambda: ledger.change(folder, kinds, "Exoplanet", ["output/exoclock_toi-4427b.txt"], ledger.PENDING),
+               lambda: ledger.add(folder, kinds, "Exoplanet", "x"),
+               lambda: ledger.remove(folder, kinds, "Exoplanet", ["output/exoclock_toi-4427b.txt"])):
+        with pytest.raises(ledger.Unreadable):
+            fn()
+        assert open(p).read() == newer
+    for fmt in (2.0, "2", "1", True):
+        write(p, json.dumps({"format": fmt, "rows": []}))
+        with pytest.raises(ledger.Unreadable):
+            ledger.read(folder)
+    write(p, "[" * 100000)                                           # nested deep enough to blow the parser's stack
+    with pytest.raises(ledger.Unreadable):
+        ledger.read(folder)
+
+
+@pytest.mark.parametrize("row, why", [
+    ({"status": "Sent", "file": "Output/a.txt"}, "status 'Sent'"),          # a hand edit with a capital S
+    ({"status": "sent", "file": "Output/a.txt", "date": "12/1/2026"}, "date '12/1/2026'"),
+    ({"status": "sent"}, "neither a file nor a row id"),
+    ("x", "is not a row"),
+    ({"status": "sent", "file": 7}, "file 7, not text"),
+])
+def test_a_row_that_cannot_be_understood_leaves_the_whole_file_alone(tmp_path, row, why):
+    """Review M2: such a row used to be dropped silently and lost at the next write."""
+    folder, kinds = _night(tmp_path)
+    p = os.path.join(folder, ledger.LEDGER_FILE)
+    text = json.dumps({"format": 1, "rows": [{"status": "sent", "file": "Output/ExoClock_TOI-4427b.txt",
+                                              "ref": "important"}, row]})
+    write(p, text)
+    with pytest.raises(ledger.Unreadable, match="row 2") as e:
+        ledger.read(folder)
+    assert why in str(e.value)
+    with pytest.raises(ledger.Unreadable):
+        ledger.change(folder, kinds, "Exoplanet", ["output/aavso_toi-4427b_01-dec-2026_shobs-p.txt"], ledger.SENT)
+    assert open(p).read() == text
+
+
+def test_keys_it_does_not_know_are_kept_and_repeated_rows_refused(tmp_path):
+    folder, kinds = _night(tmp_path)
+    p = os.path.join(folder, ledger.LEDGER_FILE)
+    write(p, json.dumps({"format": 1, "rows": [
+        {"status": "pending", "file": "Output/ExoClock_TOI-4427b.txt", "note": "kept by a later version"},
+        {"status": "sent", "id": "h1", "result": "Times", "colour": "blue"}]}))
+    rs = ledger.rows(folder, kinds, ledger.read(folder), "Exoplanet")
+    ledger.change(folder, kinds, "Exoplanet", [rs[0].key], ledger.SENT)       # an unrelated change
+    rows = json.load(open(p))["rows"]
+    assert {"note": "kept by a later version"}.items() <= next(r for r in rows if r.get("file", "").startswith(
+        "Output/ExoClock")).items()
+    assert next(r for r in rows if r.get("id") == "h1")["colour"] == "blue"
+    write(p, json.dumps({"format": 1, "rows": [{"status": "sent", "file": "Output/a.txt"},
+                                               {"status": "pending", "file": "output\\A.TXT"}]}))
+    with pytest.raises(ledger.Unreadable, match="repeats"):
+        ledger.read(folder)
+
+
+def test_stored_keys_match_by_case_and_slash(tmp_path):
+    folder, kinds = _night(tmp_path)
+    write(os.path.join(folder, ledger.LEDGER_FILE), json.dumps({"format": 1, "rows": [
+        {"status": "sent", "file": "OUTPUT\\aavso_toi-4427B_01-DEC-2026_SHOBS-P.TXT", "date": "2026-12-02"}]}))
+    rs = ledger.rows(folder, kinds, ledger.read(folder), "Exoplanet")
+    assert rs[0].status == ledger.SENT and rs[0].there and len(rs) == 3       # no '(gone)' copy
+
+
+def test_an_exofop_package_keeps_its_row_when_zipped_or_unzipped(tmp_path):
+    """Review M3: X marked sent, then X.zip appears beside it (or the zip is deleted after the upload)."""
+    folder, kinds = _night(tmp_path)
+    pkg = kinds["ExoFOP package"][0]
+    rs = ledger.rows(folder, kinds, [], "Exoplanet")
+    ledger.change(folder, kinds, "Exoplanet", [rs[1].key], ledger.SENT, ref="TAG 1")
+    zipped = dict(kinds, **{"ExoFOP package": [pkg + ".zip"]})               # the zip is what catalogue now finds
+    rs = ledger.rows(folder, zipped, ledger.read(folder), "Exoplanet")
+    assert [(r.name, r.status, r.there) for r in rs if r.result == "ExoFOP package"] == [
+        ("ExoFOP_TOI-4427b_JABA.zip", ledger.SENT, True)]
+    ledger.change(folder, zipped, "Exoplanet", [rs[0].key], ledger.SENT, day=date(2026, 12, 1))   # stored as the zip
+    assert any(e["file"].endswith(".zip") for e in ledger.read(folder))
+    rs = ledger.rows(folder, kinds, ledger.read(folder), "Exoplanet")         # zip deleted after upload
+    assert [(r.name, r.status, r.ref) for r in rs if r.result == "ExoFOP package"] == [
+        ("ExoFOP_TOI-4427b_JABA", ledger.SENT, "TAG 1")]
+
+
+def test_a_dropped_drive_is_never_no_ledger_yet(tmp_path):
+    """Review S9: the night folder can't be reached → Unreadable, so nothing is written in its place."""
+    with pytest.raises(ledger.Unreadable, match="can't be reached"):
+        ledger.read(str(tmp_path / "gone"))
+
+
+def test_a_failed_write_keeps_the_old_file_and_leaves_no_temp(tmp_path, monkeypatch):
+    folder, kinds = _night(tmp_path)
+    rs = ledger.rows(folder, kinds, [], "Exoplanet")
+    ledger.change(folder, kinds, "Exoplanet", [rs[0].key], ledger.SENT, ref="first")
+    before = open(os.path.join(folder, ledger.LEDGER_FILE)).read()
+
+    def boom(*_a):
+        raise OSError("disk full")
+    monkeypatch.setattr(ledger.os, "replace", boom)
+    with pytest.raises(OSError):
+        ledger.change(folder, kinds, "Exoplanet", [rs[1].key], ledger.SENT)
+    assert open(os.path.join(folder, ledger.LEDGER_FILE)).read() == before
+    assert [x for x in os.listdir(folder) if x.endswith(".tmp")] == []
+
+
+def test_a_hand_renamed_ledger_file_is_still_the_ledger(tmp_path):
+    folder, kinds = _night(tmp_path)
+    write(os.path.join(folder, "Night_Ledger.json"), json.dumps({"format": 1, "rows": [
+        {"status": "sent", "file": "Output/ExoClock_TOI-4427b.txt"}]}))
+    assert ledger.read(folder)[0]["status"] == "sent"
+    rs = ledger.rows(folder, kinds, ledger.read(folder), "Exoplanet")
+    ledger.change(folder, kinds, "Exoplanet", [rs[0].key], ledger.SENT)
+    assert sorted(x for x in os.listdir(folder) if x.lower() == ledger.LEDGER_FILE) == ["Night_Ledger.json"]
+
+
+def test_not_planned_drops_the_date_keeps_the_note_and_rename_follows(tmp_path):
+    folder, kinds = _night(tmp_path)
+    rs = ledger.rows(folder, kinds, [], "Exoplanet")
+    ledger.change(folder, kinds, "Exoplanet", [rs[0].key], ledger.SENT, day=date(2026, 12, 2), ref="WebObs 1")
+    rs = ledger.change(folder, kinds, "Exoplanet", [rs[0].key], ledger.NOT_PLANNED)
+    assert (rs[0].status, rs[0].date, rs[0].ref) == (ledger.NOT_PLANNED, "", "WebObs 1")
+    # the results folder renamed (Ouput → Output by the app): its rows follow it
+    assert ledger.rename_folder(folder, "output", "Results") == 1
+    assert ledger.read(folder)[0]["file"].startswith("Results/")
 
 
 def test_ledger_dialog_problems():
@@ -333,5 +453,267 @@ def test_an_exofop_zip_and_its_unzipped_folder_are_one_package(lib):
     assert [os.path.relpath(p, out).replace("\\", "/") for p in pk] == [
         "Rerun with 90s no flats/TOI-4427b_2026_JABA_SHOBS-P_2.zip", "TOI-4427b_2026_JABA_SHOBS-P.zip"]
     assert catalogue.results_words(n).startswith("AAVSO report, 2 ExoFOP packages")
-    shown = [r.shown for r in catalogue.ledger_rows(n) if r.result == "ExoFOP package"]
+    shown = [r.shown() for r in catalogue.ledger_rows(n) if r.result == "ExoFOP package"]
     assert shown == ["Rerun with 90s no flats/TOI-4427b_2026_JABA_SHOBS-P_2.zip", "TOI-4427b_2026_JABA_SHOBS-P.zip"]
+    assert catalogue.ledger_rows(n)[1].shown(True) == "Output/Rerun with 90s no flats/TOI-4427b_2026_JABA_SHOBS-P_2.zip"
+
+
+def test_exofop_files_in_a_rerun_folder_are_one_package_and_a_nested_package_counts(lib):
+    """Review S8: loose ExoFOP_ files in a re-run sub-folder are that folder's one package; a package folder inside
+    a re-run folder counts too."""
+    out = os.path.join(lib, "Exoplanet", "TOI-4427 b", "1Dec26", "Output")
+    for x in ("ExoFOP_measurements.tbl", "ExoFOP_lightcurve.png", "ExoFOP_notes.txt"):
+        write(os.path.join(out, "Rerun", x), "x")
+    write(os.path.join(out, "Rerun2", "TOI-4427b_2026_JABA_SHOBS-P", "plot.png"), "x")
+    n = _find(catalogue.read(lib), "TOI-4427 b")
+    pk = [os.path.relpath(p, out).replace("\\", "/") for p in catalogue.result_kinds(n)["ExoFOP package"]]
+    assert pk == ["Rerun", "Rerun2/TOI-4427b_2026_JABA_SHOBS-P", "TOI-4427b_2026_JABA_SHOBS-P"]
+
+
+# ---- review fixes on the page (Fable, 3 Dec 2026) --------------------------------------------------------------------
+def _ledger_buttons(cp):
+    return {b.cget("text"): b for b in cp.ledger_box.winfo_children()[-1].winfo_children()}
+
+
+def test_rename_ouput_keeps_the_ledger(app):
+    """Review M1: the app's own Rename Ouput → Output used to leave every ledger row behind as '(gone)'."""
+    cp = _show(app)
+    n = _open(app, cp, "HD219134", "1Dec26")
+    lt = cp.ledger_tree
+    lt.selection_set(lt.get_children()[0])
+    app.update()
+    app.answers = [{"day": "2Dec26", "ref": "WebObs 99"}]
+    cp.mark_sent()
+    assert ledger.read(n.folder)[0]["file"].startswith("Ouput/")
+    app.answers = ["yes"]
+    cp.rename()
+    assert app.jobs.wait(60)
+    app.update()
+    assert ledger.read(n.folder)[0]["file"].startswith("Output/")
+    n = cp.night
+    assert [(r.status, r.there) for r in catalogue.ledger_rows(n)] == [(ledger.SENT, True)]
+    assert not catalogue.is_pending(n)
+
+
+def test_status_line_after_a_mark_is_not_overwritten(app):
+    """Review S2: the refilled list re-selects the heading; its line must not replace 'Marked N results sent'."""
+    cp = _show(app)
+    cp.group.set("target")
+    head = next(i for i in cp.tree.get_children() if cp.tree.item(i, "values")[0] == "TOI-4427 b")
+    cp.tree.selection_set(head)
+    app.update()
+    app.answers = [{}]
+    cp.mark_list_sent()
+    for _ in range(5):
+        app.update()
+    assert app.status_var.get().startswith("Marked 3 results sent (")
+    assert cp.tree.item(cp.tree.selection()[0], "values")[0] == "TOI-4427 b"     # the heading stays selected
+    # a real click on another row still puts its line on the status bar
+    other = next(i for i, n in cp.rows.items() if n.target == "BL Cam")
+    cp.tree.selection_set(other)
+    app.update()
+    assert app.status_var.get().startswith("BL Cam,")
+
+
+def test_unreadable_ledgers_are_not_pending_and_say_why(app):
+    """Review S1."""
+    lib = app.prefs["library"]
+    toi = _find(catalogue.read(lib), "TOI-4427 b")
+    write(os.path.join(toi.folder, ledger.LEDGER_FILE), "{")
+    cp = _show(app)
+    toi = next(n for n in cp.cat.nights if n.target == "TOI-4427 b")
+    assert not catalogue.is_pending(toi)
+    assert "⚠ 1 night with a ledger file that can't be read" in catalogue.summary(cp.cat, cp.cat.nights)
+    cp.results.set("Pending (not sent yet)")
+    assert "TOI-4427 b" not in {n.target for n in cp.rows.values()}
+    cp.results.set("Any")
+    cp.group.set("target")
+    head = next(i for i in cp.tree.get_children() if cp.tree.item(i, "values")[0] == "TOI-4427 b")
+    cp.tree.selection_set(head)
+    app.update()
+    assert "can't be read" in cp.mark_list_why()
+
+
+def test_a_read_finishing_after_a_click_shows_the_file(app):
+    """Review S3: the open night's ledger is read from its file when a library read lands."""
+    cp = _show(app)
+    n = _open(app, cp, "TOI-4427 b")
+    stale = catalogue.read(app.prefs["library"])                    # read before the click
+    lt = cp.ledger_tree
+    lt.selection_set(lt.get_children()[0])
+    app.update()
+    app.answers = [{"day": ""}]
+    cp.mark_sent()
+    cp.read_done(stale, None)
+    assert cp.night.ledger and catalogue.ledger_rows(cp.night)[0].status == ledger.SENT
+    assert ledger.read(n.folder)[0]["status"] == "sent"
+
+
+def test_a_ledger_damaged_after_the_read_greys_the_buttons(app):
+    """Review S4."""
+    cp = _show(app)
+    n = _open(app, cp, "TOI-4427 b")
+    write(os.path.join(n.folder, ledger.LEDGER_FILE), "{x")
+    lt = cp.ledger_tree
+    lt.selection_set(lt.get_children()[2])
+    app.update()
+    cp.set_status_of(ledger.NOT_PLANNED)
+    assert app.status_var.get().startswith("⚠ The night's ledger file can't be read, so nothing was written")
+    assert n.ledger_problem and cp.ledger_hint.get().startswith("⚠")
+    app.refresh_gates()
+    assert all(b.instate(["disabled"]) for b in _ledger_buttons(cp).values())
+    assert open(os.path.join(n.folder, ledger.LEDGER_FILE)).read() == "{x"
+
+
+def test_mark_sent_one_row_and_several(app):
+    """Review S5 and N4: one row shows what it says and what you leave is what it says; several rows keep each own
+    date and reference when the box is empty."""
+    cp = _show(app)
+    n = _open(app, cp, "TOI-4427 b")
+    lt = cp.ledger_tree
+    kids = lt.get_children()
+    lt.selection_set(kids[0])
+    app.update()
+    app.answers = [{"day": "", "ref": "WebObs 1"}]                  # sent, date not known
+    cp.mark_sent()
+    lt.selection_set(lt.get_children()[0])
+    app.update()
+    app.answers = [{"ref": "WebObs 1b"}]                             # again: the date box shows '' (not today)
+    cp.mark_sent()
+    r0 = catalogue.ledger_rows(n)[0]
+    assert (r0.date, r0.ref) == ("", "WebObs 1b")
+    lt.selection_set(lt.get_children()[1])
+    app.update()
+    app.answers = [{"day": "1Dec26", "ref": "TAG 7"}]
+    cp.mark_sent()
+    lt.selection_set(lt.get_children()[:2])                          # both: empty boxes keep each row's own
+    app.update()
+    app.answers = [{}]
+    cp.mark_sent()
+    rs = catalogue.ledger_rows(n)
+    assert [(r.date, r.ref) for r in rs[:2]] == [("", "WebObs 1b"), ("2026-12-01", "TAG 7")]
+    lt.selection_set(lt.get_children()[1])
+    app.update()
+    app.answers = [{"to": ""}]                       # one row: an emptied place is the result's usual one
+    cp.mark_sent()
+    assert catalogue.ledger_rows(n)[1].to == "ExoFOP"
+    app.answers = [{"name": "Times", "to": "AAVSO campaign team"}]
+    cp.add_row()
+    lt.selection_set(lt.get_children()[-1])
+    app.update()
+    app.answers = [{"to": ""}]                       # a hand row has no usual place: emptied is empty
+    cp.mark_sent()
+    assert catalogue.ledger_rows(n)[-1].to == ""
+
+
+def test_status_line_of_a_night_not_reduced(app):
+    """Review S7."""
+    cp = _show(app)
+    _open(app, cp, "WASP-50 b")
+    assert app.status_var.get().endswith("not reduced yet.")
+    app.answers = [{"name": "Data asked of Joanna", "status": ledger.PENDING}]
+    cp.add_row()
+    cp.show_night(cp.night)
+    assert app.status_var.get().endswith("not reduced yet. 1 result pending (Data asked of Joanna).")
+
+
+def _drive_dialog(app, steps):
+    """Run the real ledger dialog (app.answers None) and act on it once it is up."""
+    app.answers = None
+    done = {}
+
+    def act():
+        tops = [w for w in app.winfo_children() if isinstance(w, tk.Toplevel)]
+        if not tops:
+            app.after(50, act)
+            return
+        steps(tops[-1], done)
+    app.after(100, act)
+    return done
+
+
+def _widgets(w, kind):
+    out, todo = [], [w]
+    while todo:
+        x = todo.pop()
+        todo.extend(x.winfo_children())
+        if isinstance(x, kind):
+            out.append(x)
+    return out
+
+
+def test_the_real_dialog(app):
+    """Review S6, N1, N2: Enter on Cancel cancels; no name warning at the start; the date only counts for Sent."""
+    cp = _show(app)
+    n = _open(app, cp, "TOI-4427 b")
+    from tkinter import ttk
+
+    def enter_on_cancel(w, done):
+        warn = [lb for lb in _widgets(w, ttk.Label) if str(lb.cget("style")) == "Warn.TLabel"]
+        done["warn"] = warn[0].cget("text") if warn else None
+        entries = _widgets(w, ttk.Entry)
+        name = next(e for e in entries if not isinstance(e, ttk.Combobox) and e.winfo_manager() == "grid"
+                    and int(e.grid_info()["row"]) == 0)
+        name.insert(0, "Times of maximum")
+        green = next(b for b in _widgets(w, ttk.Button) if b.cget("text") == "Add the row")
+        done["green_live"] = not green.instate(["disabled"])
+        pending = next(r for r in _widgets(w, ttk.Radiobutton) if r.cget("text") == "Pending")
+        pending.invoke()
+        day = next(e for e in entries if str(e.cget("width")) == "12")
+        done["day_off"] = day.instate(["disabled"])
+        cancel = next(b for b in _widgets(w, ttk.Button) if b.cget("text") == "Cancel")
+        cancel.focus_set()
+        cancel.event_generate("<Return>")
+    done = _drive_dialog(app, enter_on_cancel)
+    cp.add_row()
+    assert done == {"warn": "", "green_live": True, "day_off": True}
+    assert not any(r.by_hand for r in catalogue.ledger_rows(n))          # cancelled: nothing added
+
+    def bad_date_then_escape(w, done):
+        day = next(e for e in _widgets(w, ttk.Entry) if str(e.cget("width")) == "12")
+        day.delete(0, tk.END)
+        day.insert(0, "tomorrow-ish")
+        w.update()
+        green = next(b for b in _widgets(w, ttk.Button) if b.cget("text") == "Mark sent")
+        done["greyed"] = green.instate(["disabled"])
+        w.event_generate("<Escape>")
+    lt = cp.ledger_tree
+    lt.selection_set(lt.get_children()[0])
+    app.update()
+    done = _drive_dialog(app, bad_date_then_escape)
+    cp.mark_sent()
+    assert done == {"greyed": True} and catalogue.ledger_rows(n)[0].status == ledger.PENDING
+
+
+def test_double_click_on_a_heading_does_nothing(app):
+    """Review N9: resizing a column (double-click on its heading) never opens a dialog or a night."""
+    cp = _show(app)
+    _open(app, cp, "TOI-4427 b")
+    lt = cp.ledger_tree
+    lt.selection_set(lt.get_children()[0])
+    app.update()
+    from types import SimpleNamespace as At
+    app.answers = []
+    cp.on_ledger_double(At(x=5, y=5))                                  # the heading row
+    assert app.asked == []
+    x, y, _w, h = lt.bbox(lt.get_children()[0], "result")
+    app.answers = [None]
+    cp.on_ledger_double(At(x=x + 3, y=y + h // 2))
+    assert app.asked and app.asked[-1][0] == "Mark sent"
+    cp.back()
+    app.update()
+    shown = cp.night
+    cp.on_list_double(At(x=5, y=5))                                    # the list's heading row: nothing opens
+    assert cp.night is shown is None
+
+
+def test_two_results_folders_show_which(app):
+    """Review N14."""
+    lib = app.prefs["library"]
+    toi = _find(catalogue.read(lib), "TOI-4427 b")
+    write(os.path.join(toi.folder, "Results", "AAVSO_TOI-4427b_01-DEC-2026_SHOBS-P.txt"), "#\n")
+    cp = _show(app)
+    _open(app, cp, "TOI-4427 b")
+    files = [cp.ledger_tree.item(i, "values")[1] for i in cp.ledger_tree.get_children()]
+    assert "Output/AAVSO_TOI-4427b_01-DEC-2026_SHOBS-P.txt" in files
+    assert "Results/AAVSO_TOI-4427b_01-DEC-2026_SHOBS-P.txt" in files

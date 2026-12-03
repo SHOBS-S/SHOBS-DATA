@@ -10,7 +10,7 @@ nights), so 3, 5, 9 and the replace question (6, now 'Replace with a smaller set
 5. 04-copying.png: copying, busy bar at the lower left with "file i of n"
 6. 05-replace-question.png: the Replace with a smaller set? question (a new set smaller than the library's)
 7. 06-delete-question.png: the Delete the originals question
-8. 07-log.png: the Ingest log page with an ingest selected
+8. 07-log.png: the Ingest history window (Ingest history… on the Ingest page) with an ingest selected
 9. 04-checks.png: the Ingest page with the notes under the table showing a name fix and a dark check (a real night
    with an Autorun mix-up, or the self-test's)
 10. 04-name-fixes.png: the Name fixes window

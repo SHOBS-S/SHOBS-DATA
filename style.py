@@ -298,6 +298,8 @@ class HeadingTips:
     after a short pause while the pointer is on a heading, gone when it leaves. With cells=True a cell whose text is
     cut off by its column shows the whole text the same way."""
 
+    BOLD_TAGS = {"group", "pending"}                 # rows drawn in bold (Catalogue headings, pending ledger rows)
+
     def __init__(self, tree: ttk.Treeview, tips: dict, cells: bool = False):
         self.tree, self.tips, self.cells = tree, dict(tips), cells
         self._measure = None
@@ -332,8 +334,11 @@ class HeadingTips:
             text = str(self.tree.set(row, cols[i]))
             if self._measure is None:
                 import tkinter.font as tkfont
-                self._measure = tkfont.Font(root=self.tree, font=font(10, "bold"))
-            if text and self._measure.measure(text) + px(self.tree, 12) > int(self.tree.column(cols[i], "width")):
+                self._measure = {False: tkfont.Font(root=self.tree, font=font(10)),
+                                 True: tkfont.Font(root=self.tree, font=font(10, "bold"))}
+            bold = bool(set(self.tree.item(row, "tags") or ()) & self.BOLD_TAGS)    # the row's own font
+            if text and self._measure[bold].measure(text) + px(self.tree, 12) > int(self.tree.column(cols[i],
+                                                                                                        "width")):
                 return row, cols[i], text
         except (tk.TclError, ValueError):
             return None
@@ -358,7 +363,8 @@ class HeadingTips:
             tip = tk.Toplevel(self.tree)
             tip.wm_overrideredirect(True)
             tip.wm_geometry(f"+{x + px(self.tree, 12)}+{y + px(self.tree, 16)}")
-            ttk.Label(tip, text=self.tips[c] if c else text, style="Hint.TLabel", justify=tk.LEFT, padding=px(self.tree, 6),
+            ttk.Label(tip, text=self.tips[c] if c else text, style="Hint.TLabel", justify=tk.LEFT,
+                      padding=px(self.tree, 6),
                       relief="solid", borderwidth=1, wraplength=px(self.tree, 320)).pack()
             self.tip = tip
         except tk.TclError:

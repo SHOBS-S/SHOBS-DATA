@@ -114,6 +114,7 @@ class Night:
     problem: str = ""                                 # something on the night that could not be read
     ledger: list = field(default_factory=list)        # M4: what the user said about where results went (stored rows)
     ledger_problem: str = ""                          # the night's ledger file is there but cannot be read
+    kinds_cache: tuple | None = field(default=None, repr=False, compare=False)
 
     @property
     def lights_dirs(self) -> list:
@@ -645,7 +646,7 @@ def _outputs_and_more(n: Night, others: set, sizes: dict | None = None, fresh_si
             pass
     n.note = read_note(n.folder)
     n.ledger, n.ledger_problem = [], ""
-    if ledger.LEDGER_FILE in names:
+    if any(x.lower() == ledger.LEDGER_FILE for x in names):
         try:
             n.ledger = ledger.read(n.folder)
         except ledger.Unreadable as exc:
@@ -896,7 +897,17 @@ KIND_ORDER = ("AAVSO report", "ExoFOP package", "ExoClock file", "transit fit", 
 
 
 def result_kinds(n: Night) -> dict:
-    """{kind: [paths]} for the night's own results (whole-series reports left out: they go with the series)."""
+    """{kind: [paths]} for the night's own results (whole-series reports left out: they go with the series). Worked
+    out once per night per read (the list asks for it several times per fill)."""
+    key = (id(n.outputs), sum(len(o.files) for o in n.outputs), len(n.series))
+    if n.kinds_cache is not None and n.kinds_cache[0] == key:
+        return n.kinds_cache[1]
+    got = _result_kinds(n)
+    n.kinds_cache = (key, got)
+    return got
+
+
+def _result_kinds(n: Night) -> dict:
     out: dict = {}
     for o in n.outputs:
         if _EXOTIC_RX.search(o.name):
@@ -914,10 +925,17 @@ def result_kinds(n: Night) -> dict:
                     seen_exotic.add(ex)
                     out.setdefault("EXOTIC run", []).append(os.path.join(o.folder, *parts[:parts.index(ex) + 1]))
                 continue
-            in_pkg = len(parts) > 1 and (parts[0].lower().startswith("exofop_") or "_jaba_" in parts[0].lower())
-            if in_pkg or bl.startswith("exofop_") or _PKG_ZIP_RX.search(bl):
-                # a package folder counts once; a zip counts as itself, even inside another folder (a re-run's)
-                key = os.path.join(*parts[:1]) if in_pkg else os.path.join(*parts)
+            pkg_at = next((i for i, x in enumerate(parts[:-1]) if x.lower().startswith("exofop_")
+                           or "_jaba_" in x.lower()), None)
+            if pkg_at is not None or bl.startswith("exofop_") or _PKG_ZIP_RX.search(bl):
+                # a package folder counts once, even inside a re-run's folder; a zip counts as itself; loose
+                # ExoFOP_ files in a sub-folder count as that folder's one package
+                if pkg_at is not None:
+                    key = os.path.join(*parts[:pkg_at + 1])
+                elif _PKG_ZIP_RX.search(bl):
+                    key = os.path.join(*parts)
+                else:
+                    key = parts[0]
                 lst = out.setdefault("ExoFOP package", [])
                 q = os.path.join(o.folder, key)
                 if q not in lst:
@@ -1084,7 +1102,8 @@ def ledger_rows(n: Night) -> list:
 
 
 def is_pending(n: Night) -> bool:
-    return any(r.status == ledger.PENDING for r in ledger_rows(n))
+    """Something made and not sent yet. A night whose ledger file can't be read is not counted (its page says so)."""
+    return not n.ledger_problem and any(r.status == ledger.PENDING for r in ledger_rows(n))
 
 
 def sent_words(n: Night) -> str:
@@ -1327,7 +1346,8 @@ def _write_csv(tmp: str, nights: list) -> None:
             w.writerow([(n.night.isoformat() + (f" to {n.last_night.isoformat()}" if n.last_night else ""))
                         if n.night else "", n.target, n.work, n.all_lights,
                         "" if n.exptime is None else f"{n.exptime:g}", n.filter, n.n_flats, n.source_words(),
-                        results_words(n).replace("⚠ ", ""), sent_words(n).replace("⚠ ", ""), n.made_by, "; ".join(s.name for s in n.series),
+                        results_words(n).replace("⚠ ", ""), sent_words(n).replace("⚠ ", ""), n.made_by,
+                        "; ".join(s.name for s in n.series),
                         f"{n.size / 1048576:.0f}", n.note.replace("\n", " "), n.folder])
 
 
@@ -1341,4 +1361,7 @@ def summary(cat: Catalogue, shown: list) -> str:
         lead = (f"showing {ingest.nof(nights, 'night')}, {len(shown)} of "
                 f"{ingest.nof(len(cat.nights), 'target-night')} ({red} reduced")
     lead += f", {pend} with results not sent yet)" if pend else ")"
+    bad = sum(1 for n in shown if n.ledger_problem)
+    if bad:
+        lead += f"; ⚠ {ingest.nof(bad, 'night')} with a ledger file that can't be read"
     return f"Catalogue: {lead}."

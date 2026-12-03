@@ -38,8 +38,11 @@ only to tell you off afterwards.
 | Save note (a night's page) | *The note is saved (type to change it).* |
 | Rename … to … (a night's page) | *Nothing to rename: no results folder of this night is spelled Ouput.* · *There is already a folder named Output beside it.* · *Ouput is not there any more (read the library again).* · *Wait for the running job to finish.* |
 | Reduce in SHOBS-P (a night's page) | *Comes in a later version (M6): SHOBS-P opening this night.* |
-| Mark pending as sent… (Catalogue) | *Select a night (or a heading, for all its nights).* · *Nothing pending here: every result is marked sent or not planned (or there are none).* · *Wait for the running job to finish.* |
-| Mark sent…, Not planned, Pending again, Add a row…, Remove row (a night's ledger) | *Select one or more rows in the ledger.* · *It is not planned already.* (and the like) · *A result still in Output can't be removed (it would only come back): mark it Not planned instead.* · *Select a row you added (or one whose file is gone).* · *The night's ledger file can't be read, so it is left as it is: … Fix or rename it, then read the library again.* |
+| Mark pending as sent… (Catalogue) | *Select a night (or a heading, for all its nights).* · *Nothing pending here: every result is marked sent or not planned (or there are none).* · *Nothing pending that can be marked: the ledger file of … can't be read (see its page).* · *Wait for the running job to finish.* |
+| Mark sent… (a night's ledger) | *Select one or more rows in the ledger.* · *The night's ledger file can't be read, so it is left as it is: … Fix or rename it, then read the library again.* |
+| Not planned, Pending again (a night's ledger) | *Select one or more rows in the ledger.* · *It is not planned already.* / *They are pending already.* (and the like) · the ledger-file reason above |
+| Add a row… (a night's ledger) | the ledger-file reason above |
+| Remove row (a night's ledger) | *Select a row you added (or one whose file is gone).* · *A result still in Output can't be removed (it would only come back): mark it Not planned instead.* · the ledger-file reason above |
 | Mark sent / Add the row (the ledger's window) | *Give the row a name (what was sent, e.g. Times of maximum).* · *'…' is not a date: type it like 2Dec26 or 2026-12-02, or leave it empty.* · *That date is still to come: type the day it was sent.* |
 | Any of them | *Wait for the running job to finish.* · *Looking for that folder…* (for a second or two after you type a path: SHOBS-DATA looks at drives away from the window so a sleeping drive never freezes it) |
 
@@ -110,7 +113,11 @@ only to tell you off afterwards.
 | ✖ *Something went wrong: … Details are in …data.log.* | A fault in SHOBS-DATA: please send `data.log` (chapter 9). |
 | ✖ *Could not write the ledger in …: …* | Marking a ledger row (or adding or removing one) failed: the drive is read-only, unplugged, or the folder is not yours to write. Nothing was changed; fix that and try again. |
 | ✖ *Marked N results sent; could not write the ledger of …* | Mark pending as sent… wrote every night it could; the nights named (and the rest, in `data.log`) were not changed. |
-| ⚠ *ledger file unreadable* (Sent column) · ⚠ *night_ledger.json could not be read …* (a night's page) | The night's ledger file is damaged or from a newer SHOBS-DATA. It is never written over: open it in Notepad to fix it, or rename it to start the night's ledger afresh, then **Read the library again**. |
+| ⚠ *ledger file unreadable* (Sent column) · ⚠ *night_ledger.json could not be read …* · ⚠ *night_ledger.json is not a ledger this version of SHOBS-DATA understands …* · ⚠ *night_ledger.json: row 2 has the status 'Sent' …* (and the like, naming the row) · ⚠ *the night folder … can't be reached* (a night's page) | The night's ledger file is damaged, from a newer SHOBS-DATA, holds a row it can't understand, or its drive went away. It is never written over: open it in Notepad to fix the row named, or rename it to start the night's ledger afresh, then **Read the library again**. |
+| ⚠ *The night's ledger file can't be read, so nothing was written: …* | The file was damaged after the library was read. Nothing was changed; the ledger buttons are now greyed. Fix it as above. |
+| ⚠ *… with a ledger file that can't be read* (Catalogue status bar) | How many nights shown have such a file; they are not counted as pending. |
+| ⚠ *Its ledger could not follow the new name (…): its rows still name Ouput.* | After **Rename Ouput to Output** the ledger could not be updated (it can't be read, or the drive refused). Its sent rows show as *gone*; fix the ledger file, or mark the rows again. |
+| *Marked N results sent (…). N nights left alone: its ledger file can't be read.* | Mark pending as sent… skipped the nights whose ledger can't be read. |
 
 ---
 

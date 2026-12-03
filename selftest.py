@@ -237,6 +237,24 @@ def s3m4_ledger():
     check("Mark sent is kept in the night folder (night_ledger.json) and read back",
           os.path.isfile(os.path.join(n.folder, ledger.LEDGER_FILE)) and not catalogue.is_pending(n)
           and catalogue.sent_words(n) == "AAVSO ✔")
+    kinds = catalogue.result_kinds(n)
+    rs = ledger.add(n.folder, kinds, n.work, "Times of maximum", to="AAVSO campaign team", status=ledger.SENT)
+    ledger.change(n.folder, kinds, n.work, [rs[0].key], ledger.NOT_PLANNED)
+    rs = ledger.rows(n.folder, kinds, ledger.read(n.folder), n.work)
+    check("a row added by hand is kept; Not planned keeps a result out of Pending",
+          [(r.result, r.status) for r in rs] == [("AAVSO report", ledger.NOT_PLANNED),
+                                                 ("Times of maximum", ledger.SENT)]
+          and catalogue.sent_words(next(x for x in catalogue.read(lib).nights if x.night_label == "30Nov26"))
+          == "campaign ✔")
+    newer = '{"format": 2, "rows": []}'
+    with open(os.path.join(n.folder, ledger.LEDGER_FILE), "w", encoding="utf-8") as fh:
+        fh.write(newer)
+    try:
+        ledger.add(n.folder, kinds, n.work, "x")
+        kept = False
+    except ledger.Unreadable:
+        kept = open(os.path.join(n.folder, ledger.LEDGER_FILE)).read() == newer
+    check("a ledger written by a newer SHOBS-DATA is left alone", kept)
     with open(os.path.join(n.folder, ledger.LEDGER_FILE), "w", encoding="utf-8") as fh:
         fh.write("{damaged")
     n = next(x for x in catalogue.read(lib).nights if x.night_label == "30Nov26")
@@ -246,7 +264,8 @@ def s3m4_ledger():
     except ledger.Unreadable:
         wrote = False
     check("a damaged ledger file is said so and never written over",
-          bool(n.ledger_problem) and not wrote and open(os.path.join(n.folder, ledger.LEDGER_FILE)).read() == "{damaged")
+          bool(n.ledger_problem) and not wrote
+          and open(os.path.join(n.folder, ledger.LEDGER_FILE)).read() == "{damaged")
 
 
 def s4_window():

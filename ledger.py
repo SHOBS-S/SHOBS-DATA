@@ -18,7 +18,7 @@ import json
 import os
 import re
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 
 LEDGER_FILE = "night_ledger.json"
@@ -51,54 +51,108 @@ def rel_key(rel: str) -> str:
     return rel.replace("\\", "/").strip("/").lower()
 
 
-def _clean(e) -> dict | None:
-    """One stored row as SHOBS-DATA writes it (odd values dropped, never guessed into something else)."""
+KNOWN = ("status", "result", "file", "to", "date", "ref", "id")
+
+
+def _check(e, i: int = 0) -> dict:
+    """One stored row, its text tidied; anything SHOBS-DATA does not know (another key a later version or a hand edit
+    added) is kept as it is under '_extra' and written back. A row that cannot be understood raises Unreadable, so
+    the whole file is left alone rather than the row being lost at the next write."""
+    where = f"row {i + 1}"
     if not isinstance(e, dict):
-        return None
+        raise Unreadable(f"{LEDGER_FILE}: {where} is not a row")
     st = e.get("status")
     if st not in STATUSES:
-        return None
+        raise Unreadable(f"{LEDGER_FILE}: {where} has the status {st!r} (it should be one of "
+                         f"{', '.join(repr(x) for x in STATUSES)})")
     out = {"status": st}
-    for k in ("result", "file", "to", "date", "ref", "id"):
+    for k in KNOWN[1:]:
         v = e.get(k)
-        if isinstance(v, str) and v.strip():
+        if v is None or v == "":
+            continue
+        if not isinstance(v, str):
+            raise Unreadable(f"{LEDGER_FILE}: {where} has {k} {v!r}, not text")
+        if v.strip():
             out[k] = v.strip()
-    if "file" not in out and "id" not in out:        # neither a result file nor a hand-added row
-        return None
+    if "file" not in out and "id" not in out:
+        raise Unreadable(f"{LEDGER_FILE}: {where} names neither a file nor a row id")
     if "date" in out and parse_iso(out["date"]) is None:
-        out.pop("date")
+        raise Unreadable(f"{LEDGER_FILE}: {where} has the date {out['date']!r} (it should be like 2026-12-02)")
+    extra = {k: v for k, v in e.items() if k not in KNOWN and k != "_extra"}
+    extra.update(e.get("_extra") or {})
+    if extra:
+        out["_extra"] = extra
     return out
 
 
-def read(folder: str) -> list:
-    """The stored rows of the night in folder ([] when it has no ledger yet). Raises Unreadable for a damaged file."""
+def entry_key(e: dict) -> str:
+    return rel_key(e["file"]) if e.get("file") else "id:" + e.get("id", "")
+
+
+def _path(folder: str) -> str:
+    """The night's ledger file: its own name, or the same name in other capitals (renamed by hand)."""
     p = os.path.join(folder, LEDGER_FILE)
+    if os.path.exists(p):
+        return p
+    try:
+        for name in os.listdir(folder):
+            if name.lower() == LEDGER_FILE:
+                return os.path.join(folder, name)
+    except OSError:
+        pass
+    return p
+
+
+def read(folder: str) -> list:
+    """The stored rows of the night in folder ([] when it has no ledger yet). Raises Unreadable for a file that is
+    damaged, from a newer SHOBS-DATA, or holds a row it cannot understand, and when the night folder itself can't be
+    reached (a dropped drive must never look like 'no ledger yet', or the next write would replace the real one)."""
+    p = _path(folder)
     try:
         with open(p, encoding="utf-8-sig") as fh:
             data = json.load(fh)
     except FileNotFoundError:
-        return []
-    except (OSError, ValueError) as exc:
+        if os.path.isdir(folder):
+            return []
+        raise Unreadable(f"the night folder {folder} can't be reached") from None
+    except (OSError, ValueError, RecursionError) as exc:
         raise Unreadable(f"{LEDGER_FILE} could not be read ({exc.__class__.__name__}: {exc})") from exc
-    rows = data.get("rows") if isinstance(data, dict) else None
-    if not isinstance(rows, list) or (isinstance(data.get("format"), int) and data["format"] > FORMAT):
+    if not isinstance(data, dict) or not isinstance(data.get("rows"), list):
         raise Unreadable(f"{LEDGER_FILE} is not a ledger this version of SHOBS-DATA understands")
-    return [r for r in (_clean(e) for e in rows) if r]
+    fmt = data.get("format", FORMAT)
+    if isinstance(fmt, bool) or fmt != FORMAT:
+        raise Unreadable(f"{LEDGER_FILE} is not a ledger this version of SHOBS-DATA understands (format {fmt!r})")
+    out, keys = [], set()
+    for i, e in enumerate(data["rows"]):
+        r = _check(e, i)
+        k = entry_key(r)
+        if k in keys:
+            raise Unreadable(f"{LEDGER_FILE}: row {i + 1} repeats {r.get('file') or 'the row id ' + r['id']}")
+        keys.add(k)
+        out.append(r)
+    return out
 
 
 def write(folder: str, stored: list, written_by: str = "") -> None:
-    """Write the night's ledger whole or not at all; no rows left → the file is removed (like an empty note)."""
-    p = os.path.join(folder, LEDGER_FILE)
-    rows = [r for r in (_clean(e) for e in stored) if r]
+    """Write the night's ledger whole or not at all (a temp file flushed to disk, then put in place); no rows left →
+    the file is removed (like an empty note)."""
+    p = _path(folder)
+    rows = []
+    for i, e in enumerate(stored):
+        r = dict(_check(e, i))
+        r.update(r.pop("_extra", {}))
+        rows.append(r)
     if not rows:
         if os.path.exists(p):
             os.remove(p)
         return
-    tmp = p + ".tmp"
+    tmp = f"{p}.{os.getpid()}.tmp"
     try:
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump({"format": FORMAT, "written_by": written_by, "rows": rows}, fh, indent=1, ensure_ascii=False)
             fh.write("\n")
+            fh.flush()
+            os.fsync(fh.fileno())
         os.replace(tmp, p)
     finally:
         if os.path.exists(tmp):
@@ -123,6 +177,7 @@ class Row:
     id: str = ""                     # a hand-added row's own id
     there: bool = True               # the file is still in the night's results
     usual: str = ""                  # where this kind of result usually goes (a row left there is not stored)
+    extra: dict = field(default_factory=dict)   # keys SHOBS-DATA does not know, kept and written back
 
     @property
     def key(self) -> str:
@@ -132,11 +187,13 @@ class Row:
     def name(self) -> str:
         return os.path.basename(self.file.replace("\\", "/")) if self.file else ""
 
-    @property
-    def shown(self) -> str:
+    def shown(self, whole: bool = False) -> str:
         """The file as the page shows it: its name, with the sub-folder inside Output when it is in one
-        ('Rerun with 90s no flats/K2-113b_…zip'), so two results of the same name are told apart."""
+        ('Rerun with 90s no flats/K2-113b_…zip'), so two results of the same name are told apart; whole: with the
+        results folder too (a night with more than one)."""
         parts = [x for x in self.file.replace("\\", "/").split("/") if x]
+        if whole:
+            return "/".join(parts)
         return "/".join(parts[1:]) if len(parts) > 2 else (parts[-1] if parts else "")
 
     @property
@@ -144,34 +201,48 @@ class Row:
         return not self.file
 
 
+def _alias(k: str) -> str:
+    """A package's other form: X.zip ↔ the X folder it unzips to (catalogue counts the two as one package)."""
+    return k[:-4] if k.endswith(".zip") else k + ".zip"
+
+
 def rows(folder: str, kinds: dict, stored: list, work: str = "") -> list:
     """The night's ledger as shown: a row per sendable result in kinds ({kind: [absolute paths]}), each with what the
-    user stored for it, then rows stored for files no longer there (kept: a sent report stays sent), then hand rows."""
-    by_key = {}
-    for e in stored:
-        k = rel_key(e["file"]) if e.get("file") else "id:" + e.get("id", "")
-        by_key[k] = e
-    out, seen = [], set()
+    user stored for it, then rows stored for files no longer there (kept: a sent report stays sent), then hand rows.
+    A package stored as X (its folder) still matches when only X.zip is found, and the other way round."""
+    by_key = {entry_key(e): e for e in stored}
+    current = []
     for kind in SENDABLE:
         for p in kinds.get(kind, []):
             rel = os.path.relpath(p, folder).replace("\\", "/")
             k = rel_key(rel)
-            if k in seen:
-                continue
-            seen.add(k)
-            e = by_key.get(k, {})
-            out.append(Row(result=e.get("result") or kind, file=rel, to=e.get("to") or usual_place(kind, work),
-                           status=e.get("status", PENDING), date=e.get("date", ""), ref=e.get("ref", ""),
-                           usual=usual_place(kind, work)))
+            if all(k != c[2] for c in current):
+                current.append((kind, rel, k))
+    cur_keys = {c[2] for c in current}
+    used: set = set()
+    out = []
+    for kind, rel, k in current:
+        e = by_key.get(k)
+        if e is None and kind == "ExoFOP package":
+            alt = _alias(k)
+            if alt in by_key and alt not in cur_keys and alt not in used:
+                e = by_key[alt]
+                used.add(alt)
+        e = e or {}
+        out.append(Row(result=e.get("result") or kind, file=rel, to=e.get("to") or usual_place(kind, work),
+                       status=e.get("status", PENDING), date=e.get("date", ""), ref=e.get("ref", ""),
+                       usual=usual_place(kind, work), extra=dict(e.get("_extra") or {})))
     for e in stored:
-        if e.get("file") and rel_key(e["file"]) not in seen:
-            seen.add(rel_key(e["file"]))
+        k = entry_key(e)
+        if e.get("file") and k not in cur_keys and k not in used:
             out.append(Row(result=e.get("result") or "result", file=e["file"], to=e.get("to", ""),
-                           status=e["status"], date=e.get("date", ""), ref=e.get("ref", ""), there=False))
+                           status=e["status"], date=e.get("date", ""), ref=e.get("ref", ""), there=False,
+                           extra=dict(e.get("_extra") or {})))
     for e in stored:
         if not e.get("file"):
             out.append(Row(result=e.get("result") or "(no name)", to=e.get("to", ""), status=e["status"],
-                           date=e.get("date", ""), ref=e.get("ref", ""), id=e.get("id", "")))
+                           date=e.get("date", ""), ref=e.get("ref", ""), id=e.get("id", ""),
+                           extra=dict(e.get("_extra") or {})))
     return out
 
 
@@ -219,7 +290,7 @@ def stored_from(rs: list) -> list:
     for r in rs:
         if r.by_hand:
             e = {"id": r.id, "result": r.result, "status": r.status}
-        elif r.status == PENDING and not r.ref and not r.date and r.there and r.to == r.usual:
+        elif r.status == PENDING and not r.ref and not r.date and r.there and r.to == r.usual and not r.extra:
             continue
         else:
             e = {"file": r.file, "result": r.result, "status": r.status}
@@ -227,6 +298,8 @@ def stored_from(rs: list) -> list:
             v = getattr(r, k)
             if v:
                 e[k] = v
+        if r.extra:
+            e["_extra"] = dict(r.extra)
         out.append(e)
     return out
 
@@ -251,6 +324,8 @@ def change(folder: str, kinds: dict, work: str, keys: list, status: str, to: str
             r.ref = ref.strip()
         if status == PENDING and day == "keep":    # back to pending: when and where it was sent no longer hold
             r.date, r.ref = "", ""
+        if status != SENT:                         # a date is when it was sent; a not-planned row keeps its note
+            r.date = ""
     write(folder, stored_from(rs), written_by)
     return rs
 
@@ -264,9 +339,13 @@ def add(folder: str, kinds: dict, work: str, result: str, to: str = "", status: 
     if status not in STATUSES:
         raise ValueError(status)
     stored = read(folder)
-    stored.append({"id": uuid.uuid4().hex[:10], "result": result, "to": to.strip(), "status": status,
-                   "date": day.isoformat() if day else "", "ref": ref.strip()})
-    rs = rows(folder, kinds, [r for r in (_clean(e) for e in stored) if r], work)
+    ids = {e.get("id") for e in stored}
+    new_id = uuid.uuid4().hex[:10]
+    while new_id in ids:
+        new_id = uuid.uuid4().hex[:10]
+    stored.append(_check({"id": new_id, "result": result, "to": to.strip(), "status": status,
+                          "date": day.isoformat() if day and status == SENT else "", "ref": ref.strip()}))
+    rs = rows(folder, kinds, stored, work)
     write(folder, stored_from(rs), written_by)
     return rs
 
@@ -279,6 +358,21 @@ def remove(folder: str, kinds: dict, work: str, keys: list, written_by: str = ""
     keep = [r for r in rs if not (r.key in want and (r.by_hand or not r.there))]
     write(folder, stored_from(keep), written_by)
     return keep
+
+
+def rename_folder(folder: str, old: str, new: str, written_by: str = "") -> int:
+    """A results folder of the night was renamed (Ouput → Output): its rows follow it. Returns how many moved."""
+    stored = read(folder)
+    moved = 0
+    for e in stored:
+        if e.get("file"):
+            parts = e["file"].replace("\\", "/").split("/")
+            if parts[0].lower() == old.lower():
+                e["file"] = "/".join([new] + parts[1:])
+                moved += 1
+    if moved:
+        write(folder, stored, written_by)
+    return moved
 
 
 _REF_RX = re.compile(r"\s+")

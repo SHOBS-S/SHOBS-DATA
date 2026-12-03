@@ -3,7 +3,7 @@
 Everything lives in the SHOBS data folder (~/.shobs, shared with SHOBS-P, SHOBS-SCHED and SHOBS-FLUX):
   data_settings.json     the library folder, the night-folder name style, the last source folder
   data.log               what DATA did, and any error with its traceback
-  data_ingest_log.jsonl  one line per ingest (the Ingest log page)
+  data_ingest_log.jsonl  one line per ingest (Ingest history… on the Ingest page)
   data_work_cache.json   the Work guess per target name (Exoplanet / Variables / Discovery), from the lookups
 Tests point the whole folder elsewhere with the SHOBS_DATA_HOME environment variable.
 
@@ -18,7 +18,8 @@ import time
 
 APP_NAME = "SHOBS-DATA"
 APP_TITLE = "Shiloh Hill Observatory – Data Ingest and Library (SHOBS-DATA)"
-APP_VERSION = "0.4.0"          # M4: ledger; M3: catalogue; M2: fix (pointing, flats by focus, dark check); M1: verified ingest
+APP_VERSION = "0.4.0"          # M4: ledger; M3: catalogue; M2: fix (pointing, flats by focus, dark check);
+                               # M1: verified ingest
 WRITTEN_BY = f"{APP_NAME} {APP_VERSION}"
 REPO = "SHOBS-S/SHOBS-DATA"
 
