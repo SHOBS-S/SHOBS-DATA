@@ -36,6 +36,7 @@ APP_USER_MODEL_ID = "ShilohHill.SHOBS-DATA"
 PAGES = ("Ingest", "Quality check", "Catalogue", "Settings")
 QUALITY_PAGE = PAGES.index("Quality check")
 SETTINGS_PAGE = PAGES.index("Settings")
+WELCOME_SUBTITLE = "Where your library is and how night folders are named."
 SUBTITLES = {
     "Ingest": "Copy a night's frames from the ASIAIR, the camera's own storage or any folder into your library, each "
               "copy proven against its original. The originals are never changed.",
@@ -970,15 +971,13 @@ def ra_dec_words(ra: float, dec: float) -> str:
     return f"RA {hh:02d}h {mm:02d}m, Dec {sign}{dd}° {dm:02d}′"
 
 
-def local_hm(when, lon) -> str:
-    """hh:mm local mean solar time at the site (as the night names use), else the computer's local time."""
+def local_hm(when, lon=None) -> str:
+    """hh:mm on the computer's clock, as the ASIAIR's file names and the Quality check page show times (John, 3 Dec
+    2026: clock time everywhere). The night a frame belongs to still splits at local noon by the site's longitude;
+    lon is kept for the callers and not used for the time shown."""
     try:
-        if lon is not None:
-            from datetime import timedelta
-            t = when + timedelta(hours=(((lon + 180.0) % 360.0) - 180.0) / 15.0)
-            return t.strftime("%H:%M")
         return when.astimezone().strftime("%H:%M")
-    except (ValueError, OverflowError, OSError):
+    except (ValueError, OverflowError, OSError, AttributeError):
         return ""
 
 
@@ -2655,7 +2654,7 @@ class CataloguePage:
         if n.first:
             bits.append("first " + local_hm(n.first, n.longitude))
         if n.last and n.last != n.first:
-            bits.append("last " + local_hm(n.last, n.longitude) + " local")
+            bits.append("last " + local_hm(n.last, n.longitude))
         self._kv("Lights", ", ".join(bits) + "   ")
         self._link(n.lights_dir, os.path.basename(n.lights_dir))
         tx.insert(tk.END, "\n")
@@ -3807,8 +3806,10 @@ class App(tk.Tk):
         self.page_index = i
         page = self.pages[i]
         page.frame.tkraise()
-        self.title_var.set("Welcome" if i == SETTINGS_PAGE and not self.prefs.get("library") else PAGES[i])
-        self.subtitle_var.set(SUBTITLES[PAGES[i]])
+        welcome = i == SETTINGS_PAGE and not self.prefs.get("library")
+        self.title_var.set("Welcome" if welcome else PAGES[i])
+        # the Welcome page shows no Flats box, so its line leaves the flats out
+        self.subtitle_var.set(WELCOME_SUBTITLE if welcome else SUBTITLES[PAGES[i]])
         for k, b in enumerate(self.step_buttons):
             b.configure(style="StepOn.TButton" if k == i else "Step.TButton")
         self.credits_button.configure(style="Step.TButton")

@@ -899,6 +899,21 @@ def _name_fixes(plan: Plan, rows: dict, keep: set) -> None:
                 again = any(norm_name(x[0].obj) == a for x in segs[1:])
                 if not others_here and kt and kt[0] <= (FIRST_CENTRED_DEG if again else FIX_MATCH_DEG):
                     carried[0] = (sep_deg(cen[0][0], cen[0][1], lib.ra, lib.dec), "first")
+        # the night's first segment far from every place its name has (tonight's own runs of it, else the library),
+        # with no known target there: nothing can move it, but it must not pass silently (John's manual shots,
+        # 3 Dec 2026: a light named for the last session's target, 31° from that target, went by with no word)
+        first_far = None
+        if segs and 0 not in carried:
+            a = norm_name(segs[0][0].obj)
+            refs = [cen[j] for j, x in enumerate(segs) if j and j not in carried and norm_name(x[0].obj) == a
+                    and len(x) >= ANCHOR_MIN]
+            if not refs:
+                lib = _lib_for(segs[0][0].obj, plan.targets)
+                refs = [(lib.ra, lib.dec)] if lib else []
+            if refs and _known_target_at(plan, cen[0][0], cen[0][1], a, segs, cen, set(carried), label_of) is None:
+                off = min(sep_deg(cen[0][0], cen[0][1], r, d) for r, d in refs)
+                if off > SPLIT_DEG and not any(f.path in keep for f in segs[0]):
+                    first_far = (a, segs[0][0].obj, len(segs[0]), off)
         prev_hit: dict = {}
         stay: dict = {}                               # name → [name as shot, lights, farthest] left with a ⚠
         for i in sorted(carried):
@@ -916,6 +931,17 @@ def _name_fixes(plan: Plan, rows: dict, keep: set) -> None:
                 continue
             prev_hit[a] = (i, hit, cen[i][0], cen[i][1])
             moves_out.append((sg, sg[0].obj, hit[1], hit[2], cen[i][0], cen[i][1], off, hit[0], kind))
+        if first_far is not None:
+            a, name, n, far = first_far
+            g = rows.get((night, row_key(name)))
+            if g is not None:
+                one = n == 1
+                g.checks.append(("⚠ lights at another place",
+                                 f"⚠ {nof(n, 'light')} named {name} at the start of the night {'was' if one else 'were'} "
+                                 f"shot {far:.1f}° from where {name} is shot later that night (or your library has "
+                                 "it), with no known target there: the ASIAIR may have kept the last session's target "
+                                 f"name (or it is a second field or a mosaic of {name}). "
+                                 f"{'It stays' if one else 'They stay'} under {name}: check {'it' if one else 'them'}."))
         for a, (name, n, far) in stay.items():
             g = rows.get((night, row_key(name)))
             if g is not None:

@@ -1097,3 +1097,26 @@ def test_flat_focus_setting_is_checked_on_load():
     assert settings.flat_focus_steps(0) == 250 and settings.flat_focus_steps("x") == 250
     assert settings.flat_focus_steps(-5) == 250 and settings.load()["flat_focus_steps"] >= 1
     assert settings.flat_focus_steps("Infinity") == 250 and settings.flat_focus_steps(1e999) == 250
+
+
+def test_first_run_far_from_its_name_with_nothing_known_there_is_warned(tmp_path):
+    """The night's first lights, named for a target whose library folder is far away, at a place with no known
+    target: nothing can move them, but a ⚠ names them (3 Dec 2026: such a light went by with no word)."""
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    synth.library(lib)
+    late = autorun(src, n=2, obj="HD 219134 b", where=(83.63, 22.01))
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert plan.fixes == []
+    hd = group(plan, "HD 219134 b")
+    assert set(late) <= {f.path for f in hd.frames}
+    msg = [c[1] for c in hd.checks if c[0] == "⚠ lights at another place"]
+    assert msg and "start of the night" in msg[0]
+
+
+def test_first_run_on_its_own_library_place_is_not_warned(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    synth.library(lib)
+    autorun(src, n=2, obj="HD 219134 b", where=HD)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    hd = group(plan, "HD 219134 b")
+    assert not any(c[0] == "⚠ lights at another place" for c in hd.checks)
