@@ -90,10 +90,12 @@ The right side shows the selected night:
 a recentre or a slowly turning field do not get in the way. Each star's light, per second of exposure (so a shorter
 exposure is not taken for cloud), is compared with its own best over the night, and a frame's **starlight lost** is the
 median over its stars. Frames in another filter, gain or binning are compared only among themselves, even when the
-filters take turns. Each frame's light is first put back to airmass 1 with a typical extinction for its filter (0.30
-mag per airmass in B, 0.20 in V and for TG, CV, L and any filter not in the list, 0.13 in R, 0.08 in I), so a target
-sinking in the west is not taken for cloud. The airmass comes from the header (AIRMASS) or is worked out from the site (SITELAT, SITELONG), the frame's centre and its
-time; with neither, the frame is compared as it is.
+filters take turns; a filter with only one to three frames at a pointing is not judged (a plain note says so). Each
+frame's light is first put back to airmass 1 with a typical extinction for its filter, in magnitudes per airmass: U
+0.50, B 0.30, V 0.20, R and Rc 0.13, I and Ic 0.08, Sloan g′ 0.18, r′ 0.10, i′ 0.06, and 0.20 for TG, CV, L and any
+other filter (names such as *Rc*, *Red*, *r'* or *Sloan r* are understood). So a target sinking in the west is not
+taken for cloud. The airmass comes from the header (AIRMASS) or is worked out from the site (SITELAT, SITELONG), the
+frame's centre and its time; with neither, the frame is compared as it is.
 
 After a **recentre** (the field moved more than 2′) the stars sit on another part of the chip, and uncalibrated frames
 lose light towards the edges, so each pointing is compared within itself; only a step of more than 1 mag (more than
@@ -103,18 +105,21 @@ than the other still shows as cloud. A smaller step at the flip is the telescope
 light stepped down 0.48 mag at the flip, and SHOBS-P's clearest frame of the night came right after it), so it is left
 out. Either way a plain note says what was found, for example *The light stepped down 0.48 mag at the meridian flip
 (19:16): taken as the telescope, not cloud (steps over 0.75 mag count as cloud).* or *The field was recentred at 21:40
-and the light stepped down 0.60 mag: cloud that arrived then and stayed can't be told from the move (only steps over
-1 mag count as cloud).*
+and the light stepped down 0.60 mag: cloud that came or went then can't be told from the move (only steps over 1 mag
+count as cloud).* When the side **before** is the fainter one the note says so (*Before the meridian flip (19:16) the
+light was 0.30 mag fainter than after it: …*). Each pointing is compared with the one just before it, and with
+filters taking turns there is one note per flip, naming each filter's step.
 
 A frame is **cloud-hit** when it lost the Settings amount (0.5 mag, about 37 % of the light) or more, or when it has
 few stars of its own (under 3, or under a quarter of what the measured frames of its filter and exposure typically
 have) on a night where other frames could be measured: it lost more than can be measured. A frame that has stars but
 none of the night's (another field in the same folder, or a filter that shows few stars) is not cloud: it is left out,
-with a plain note. So is a frame with no exposure time on a night of mixed exposures.
+with a plain note. So is a frame with no exposure time (EXPTIME) when the others have one.
 
 When at least half the frames carry a plate solution the night is matched on the sky, and a frame without one is left
 out of the cloud check (a plain note says how many). Otherwise the whole night is matched by the frames' shift on the
-chip, and a meridian flip is found by the stars matching only when turned half a turn. When fewer than 80 % of the
+chip, and a meridian flip is found by the stars matching only when turned half a turn. The night's reference is the
+frame with the most stars of the main field (not a few mis-pointed frames that happen to hold more stars). When fewer than 80 % of the
 frames could be judged for clouds, the night is at best ⚠ (*Clouds judged on only N of M frames*).
 
 *Checked against SHOBS-P:* on 2Dec26 (HD 219134, thin cirrus all night) the starlight lost follows SHOBS-P 2.3.6's own
@@ -129,8 +134,11 @@ with its proper motion, and remembered (`~/.shobs/data_target_cache.json`). A pl
 (*HD 219134 b* → *HD 219134*, *TOI-3462.01* → *TOI-3462*). A place more than 3° from where the frames point is not
 believed (a name SIMBAD knows as something else) and not remembered. The target is the source nearest the place the
 frame's plate solution puts it, within 15″; with none that close, the target is on the frame but not found as a star
-(too faint, or clouded), and its brightness is not judged. Its **peak** is the second-highest raw pixel of the star's
-own pixels, so one hot pixel can't make it, and it is compared with the **linear limit**: by default the one in
+(too faint, or clouded), and its brightness is not judged. Its **peak** is the brightest raw pixel of the star's own
+pixels, leaving out hot pixels: on a star at least about 2.4 pixels wide its brightest pixels are close in value, so a
+pixel more than twice as far above the background as the star's third-brightest can't be the star and is passed over
+(two hot pixels side by side too). On sharper stars a single colour pixel can stand out like that, so the brightest
+pixel is used as it is. The peak is compared with the **linear limit**: by default the one in
 SHOBS-FLUX's camera profile for the frames' camera, gain, offset and binning, else the number you typed in Settings.
 When the target can't be placed (no J-coordinates and no answer from SIMBAD, or frames with no plate solution), these
 checks say *Not judged* and why. That is never a fault of the night.
@@ -149,8 +157,8 @@ named **the meridian flip**.
   or no frame has stars at all. A usable frame is not cloud-hit, has stars, has the target on it, and is under the
   linear limit.
 - ⚠ when the cloud-hit share is over the *Marginal* share (20 %), the target is off the frame or over the linear
-  limit on more than that share, or the clouds could not be judged at all (too few stars matched from frame to
-  frame).
+  limit on more than that share, fewer than 80 % of the frames could be judged for clouds, or the clouds could not be
+  judged at all (too few stars matched from frame to frame).
 - ✔ otherwise.
 
 All the limits are on the **Settings** page (chapter 7).

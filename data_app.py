@@ -2891,7 +2891,9 @@ class QualityPage:
         self.hidden_ticked = 0                # ticked nights the Show choice hides
         self.running = False
         self.stopped = False
-        self._read_cache: dict = {}           # results file path → ((mtime, size), what qc.read gave)
+        self._read_cache: dict = {}           # results file path → ((mtime, size), what qc.read gave): worker only
+        self._results: dict = {}              # results file path → what qc.read gave, as last read (window side)
+        self._loading = False
         f = self.frame = ttk.Frame(parent, style="Card.TFrame")
         body = ttk.Frame(f, style="Card.TFrame")
         body.pack(fill=tk.BOTH, expand=True)
@@ -3006,7 +3008,7 @@ class QualityPage:
         got = self.app.prefs.get("qc_outside")
         return [p for p in got if isinstance(p, str)] if isinstance(got, list) else []
 
-    def fill(self):
+    def fill(self, load: bool = True):
         sel = [self.items[i]["folder"] for i in self.tree.selection() if i in self.items]
         self.tree.delete(*self.tree.get_children())
         self.items = {}
@@ -3018,6 +3020,8 @@ class QualityPage:
             rows.append(dict(folder=p, label=f"{os.path.basename(p) or p} (not in the library)", lights=[p],
                              target="", library=False, when=None))
         rows.sort(key=lambda r: (r["when"] is None, -(r["when"].toordinal() if r["when"] else 0), r["label"].lower()))
+        if load:
+            self.load_results(rows)               # fresh answers from disk, away from the window
         show = self.show.get()
         self.ticked &= {r["folder"] for r in rows}        # ticks of nights that left the list go
         self.hidden_ticked = 0
@@ -3027,7 +3031,9 @@ class QualityPage:
             if (show == "Not checked" and checked) or (show == "Checked" and not checked):
                 self.hidden_ticked += r["folder"] in self.ticked
                 continue
-            if checked:
+            if r["result"] is self.PENDING:
+                words, tag = "Reading…", "none"
+            elif checked:
                 v = r["result"]["verdict"]
                 words, tag = qc.VERDICT_WORDS[v], v
             elif r["result"]:
@@ -3046,8 +3052,38 @@ class QualityPage:
         self.show_detail()
         self.app.refresh_gates()
 
+    PENDING = {"problem": "…"}
+
     def read_result(self, folder: str, library: bool):
-        """qc.read, remembered by the file's time and size: the list is filled often, the files change seldom."""
+        """What the last background read found (no disk access here: a sleeping drive must not freeze the window)."""
+        return self._results.get(qc.result_path(folder, library), self.PENDING)
+
+    def load_results(self, rows: list):
+        """Read the nights' results files in a job (busy bar), then fill the list again."""
+        if self._loading or self.app.jobs.busy:
+            return
+        self._loading = True
+        want = [(r["folder"], r["library"]) for r in rows]
+
+        def work(step, cancel):
+            got = {}
+            for k, (folder, lib) in enumerate(want):
+                if cancel.is_set():
+                    break
+                if k % 25 == 0:
+                    step(f"Reading the quality results: {k + 1} of {len(want)}")
+                got[qc.result_path(folder, lib)] = self._read_file(folder, lib)
+            return got
+
+        def done(got, exc):
+            self._loading = False
+            if exc is None and got:
+                self._results.update(got)
+            self.fill(load=False)
+        self.app.jobs.run(work, done, "Reading the quality results")
+
+    def _read_file(self, folder: str, library: bool):
+        """qc.read, remembered by the file's time and size (worker side)."""
         p = qc.result_path(folder, library)
         try:
             st = os.stat(p)
@@ -3093,9 +3129,19 @@ class QualityPage:
             self.app.set_status("That folder is in your library: it is in the list already (read the library again "
                                 "if it is new).")
             return
-        if not qc.has_lights(os.path.join(p, "Lights") if os.path.isdir(os.path.join(p, "Lights")) else p):
-            self.app.set_status(f"No light frames in {p} or its Lights folder.")
-            return
+        def work(step, cancel):
+            step(f"Looking for light frames in {p}")
+            sub = os.path.join(p, "Lights")
+            return qc.has_lights(sub if os.path.isdir(sub) else p)
+
+        def done(found, exc):
+            if exc is not None or not found:
+                self.app.set_status(f"No light frames in {p} or its Lights folder.")
+                return
+            self._added(p)
+        self.app.jobs.run(work, done, "Looking for light frames")
+
+    def _added(self, p: str):
         out = self.outside()
         if p not in out:
             self.app.prefs["qc_outside"] = out + [p]
@@ -3119,11 +3165,14 @@ class QualityPage:
         saved = [p for p in gone if os.path.exists(qc.outside_store(p))]
         drop = False
         if saved:
-            what = os.path.basename(next(iter(gone))) if len(gone) == 1 else ingest.nof(len(gone), "folder")
-            key = ask(self.app, "Take it off the list?",
-                      f"Take {what} off the list? The folder itself is not touched. "
-                      f"{'Its' if len(gone) == 1 else 'Their'} saved check result (kept in SHOBS-DATA's own folder) "
-                      "can be deleted too, or kept so that adding the folder again brings the verdict back.",
+            one = len(gone) == 1
+            what = os.path.basename(next(iter(gone))) if one else ingest.nof(len(gone), "folder")
+            has = ("Its saved check result" if one else
+                   f"The saved check result{'s' if len(saved) > 1 else ''} ({len(saved)} of the {len(gone)})")
+            key = ask(self.app, "Take it off the list?" if one else "Take them off the list?",
+                      f"Take {what} off the list? {'The folder itself is' if one else 'The folders themselves are'} "
+                      f"not touched. {has} (kept in SHOBS-DATA's own folder) can be deleted too, or kept so that "
+                      "adding the folder again brings the verdict back.",
                       [("keep", "Take off, keep the result"), ("delete", "Take off and delete the result"),
                        ("cancel", "Cancel")], safe="cancel", green="keep")
             if key == "cancel":
@@ -3156,7 +3205,7 @@ class QualityPage:
     def to_run(self, missing: bool = False) -> list:
         """The ticked nights not checked yet whose Lights folder is there (missing=True: those whose folder is not)."""
         rows = [r for r in self.items.values() if r["folder"] in self.ticked and not self.kept(r)
-                and not (r["result"] and not r["result"].get("problem"))]
+                and r["result"] is not self.PENDING and not (r["result"] and not r["result"].get("problem"))]
         return [r for r in rows if (self.there(r) is False) == missing]
 
     def run_why(self) -> str:
@@ -3197,6 +3246,7 @@ class QualityPage:
     def run(self):
         if self.run_why():
             return
+        self._missing_left = [r["label"] for r in self.to_run(missing=True)]
         self._start(self.to_run())
 
     def again(self):
@@ -3267,8 +3317,9 @@ class QualityPage:
         for r, res, err in got:
             settings.log(f"quality check {r['folder']}: " + (f"{res.get('verdict')} — {res.get('summary')}" if res
                                                                else "not checked") + (f" ({err})" if err else ""))
-        for r, _res in ok:
+        for r, res in ok:
             self.ticked.discard(r["folder"])
+            self._results[qc.result_path(r["folder"], r["library"])] = res
         words = ", ".join(f"{r['label']}: {qc.VERDICT_WORDS[res['verdict']]}" for r, res in ok[:3])
         words += "…" if len(ok) > 3 else ""
         if bad:
@@ -3281,7 +3332,11 @@ class QualityPage:
             self.app.set_status(f"Stopped after {len(got)} of {ingest.nof(total, 'night')}"
                                 + (f": {words}" if ok else ": nothing was saved") + ".")
         elif ok:
-            self.app.set_status(f"Checked {ingest.nof(len(ok), 'night')}. {words}")
+            left = getattr(self, "_missing_left", [])
+            self.app.set_status(f"Checked {ingest.nof(len(ok), 'night')}. {words}"
+                                + (f" Left out (its Lights folder is not there): {', '.join(left[:3])}"
+                                   f"{'…' if len(left) > 3 else ''}." if left else ""))
+        self._missing_left = []
         self.fill()
         if ok:
             want = ok[-1][0]["folder"]
@@ -3306,6 +3361,12 @@ class QualityPage:
             self.head.set("")
             self.summary.set("Pick a night on the left." if self.items else
                              "No nights with lights in the library yet (or the library is still being read).")
+            self.notes.set("")
+            self.draw()
+            return
+        if r["result"] is self.PENDING:
+            self.head.set(r["label"])
+            self.summary.set("Reading its results…")
             self.notes.set("")
             self.draw()
             return

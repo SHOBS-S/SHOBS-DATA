@@ -365,6 +365,7 @@ def test_quality_page_runs_checks_and_shows_the_night(app, tmp_path):
     # Show: Not checked hides it
     q.show.set("Not checked")
     q.fill()
+    assert app.jobs.wait(30)
     assert not q.items
 
 
@@ -557,6 +558,7 @@ def test_review_window_cases(app, tmp_path):
     with open(os.path.join(folder, qc.RESULT_NAME), "w") as fh:
         json.dump({"format": qc.FORMAT, "format_version": 9, "verdict": "ok"}, fh)
     q.fill()
+    assert app.jobs.wait(30)
     iid = next(iter(q.items))
     q.toggle([iid])
     assert q.run_button.instate(["disabled"]) and "newer SHOBS-DATA" in q.run_why()
@@ -564,12 +566,15 @@ def test_review_window_cases(app, tmp_path):
     assert "newer SHOBS-DATA" in q.again_why()
     os.remove(os.path.join(folder, qc.RESULT_NAME))
     q.fill()
+    assert app.jobs.wait(30)
     # S8: a tick hidden by Show says so
     q.show.set("Checked")
     q.fill()
+    assert app.jobs.wait(30)
     assert "hidden" in q.run_why()
     q.show.set("All nights")
     q.fill()
+    assert app.jobs.wait(30)
     # check it, then S10: the heading colour of an unchecked row is the plain one
     q.run_button.invoke()
     assert app.jobs.wait(120)
@@ -583,6 +588,7 @@ def test_review_window_cases(app, tmp_path):
     # S1: the Lights folder gone: Check again greyed with the reason, the old result kept
     shutil.move(os.path.join(folder, "Lights"), os.path.join(folder, "Lights_away"))
     q.fill()
+    assert app.jobs.wait(30)
     iid = next(iter(q.items))
     q.tree.selection_set([iid])
     assert "not there" in q.again_why()
@@ -593,12 +599,14 @@ def test_review_window_cases(app, tmp_path):
     star_frame(str(out / "a.fit"), datetime(2026, 12, 3, tzinfo=timezone.utc))
     app.prefs["qc_outside"] = [str(tmp_path / "tester")]
     q.fill()
+    assert app.jobs.wait(30)
     oid = next(i for i, r in q.items.items() if not r["library"])
     q.tree.selection_set([oid])
     assert q.remove_why() == ""
     app.update()
     assert not q.remove_button.instate(["disabled"])             # the buttons follow the selection by themselves
     q.remove_button.invoke()
+    assert app.jobs.wait(30)
     assert not any(not r["library"] for r in q.items.values()) and app.prefs["qc_outside"] == []
     q.tree.selection_set([next(iter(q.items))])
     assert "Select a folder you added" in q.remove_why()
@@ -662,6 +670,10 @@ def test_check2_s4_another_field_is_not_cloud(tmp_path):
         f2, p2 = night(tmp_path / "other", n=20)
     finally:
         RA0 = keep
+    for p in p2:                                            # shot two hours later
+        with fits.open(p, mode="update") as hd:
+            t = datetime.fromisoformat(hd[0].header["DATE-OBS"]) + timedelta(hours=2)
+            hd[0].header["DATE-OBS"] = t.strftime("%Y-%m-%dT%H:%M:%S")
     r = qc.check(paths + p2, "2MASS J02481220+5052548", {}, ask=no_simbad)
     assert r["n_cloud"] == 0, [f["starlight_lost_mag"] for f in r["frames"]]
     assert any("another field" in n for n in r["notes"])
@@ -755,14 +767,120 @@ def test_check2_s8_s10_ask_before_deleting_and_missing_folders(app, tmp_path):
     app.update()
     app.answers = ["cancel"]
     q.remove_button.invoke()
+    assert app.jobs.wait(30)
     assert app.prefs["qc_outside"] == [str(out)] and os.path.exists(store)
     app.answers = ["keep"]
     q.remove_button.invoke()
+    assert app.jobs.wait(30)
     assert app.prefs["qc_outside"] == [] and os.path.exists(store)
     # S10: a ticked night whose folder is gone greys Run checks with the reason
     lid = next(iter(q.items))
     q.toggle([lid])
     shutil.move(os.path.join(folder, "Lights"), os.path.join(folder, "Away"))
     app.probe.now(os.path.join(folder, "Lights"))
+    assert app.jobs.wait(30)
     app.refresh_gates()
     assert q.run_button.instate(["disabled"]) and "not there any more" in q.run_why()
+
+
+# ---- check 3's cases (Fable, 3 Dec 2026) ----------------------------------------------------------------------------
+def test_check3_s1_a_hot_pixel_on_a_broad_star_is_not_its_peak(tmp_path):
+    ra, dec = qc.coords_from_name("2MASS J02481220+5052548")
+    for fwhm in (3.0, 7.0):                                     # seeing-wide and defocused-wide
+        p = star_frame(str(tmp_path / f"hp{fwhm}.fit"), datetime(2026, 12, 3, tzinfo=timezone.utc), fwhm=fwhm,
+                       target=(ra, dec, 3e5))
+        true = float(fits.getdata(p).max())
+        with fits.open(p, mode="update") as hd:
+            from astropy.wcs import WCS
+            x, y = WCS(hd[0].header).all_world2pix(ra, dec, 0)
+            x, y = int(round(float(x))), int(round(float(y)))
+            hd[0].data[y, x + 1] = 65535
+            hd[0].data[y, x + 2] = 65535                        # two side by side
+        on, peak = qc.find_target(qc.measure_frame(p), (ra, dec))
+        assert on and abs(peak - true) < 0.25 * true, (fwhm, peak, true)
+
+
+def test_check3_s2_the_main_field_is_the_reference(tmp_path):
+    folder, paths = night(tmp_path, n=34, dims=lambda i: 1.0 if 20 <= i < 28 else 0.0)
+    global RA0
+    keep = RA0
+    try:
+        RA0 = keep + 2.0
+        f2, p2 = night(tmp_path / "miss", n=6)                  # six mis-pointed frames, richer in stars
+    finally:
+        RA0 = keep
+    for p in p2:
+        with fits.open(p, mode="update") as hd:
+            t = datetime.fromisoformat(hd[0].header["DATE-OBS"]) - timedelta(hours=1)
+            hd[0].header["DATE-OBS"] = t.strftime("%Y-%m-%dT%H:%M:%S")
+    r = qc.check(p2 + paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
+    assert r["n_cloud"] == 8, [(f["starlight_lost_mag"], f["not_measured"]) for f in r["frames"]]
+
+
+def _no_wcs(paths):
+    for p in paths:
+        with fits.open(p, mode="update") as hd:
+            for k in ("CTYPE1", "CTYPE2"):
+                del hd[0].header[k]
+
+
+def test_check3_s3_a_no_wcs_flip_is_a_flip(tmp_path):
+    folder, paths = night(tmp_path, n=40, flip_at=20, gap_at=20, dims=lambda i: 0.9 if i >= 20 else 0.0)
+    _no_wcs(paths)
+    r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
+    assert r["n_cloud"] == 20 and any("meridian flip" in n and "counted as cloud" in n for n in r["notes"]), \
+        r["notes"]
+
+
+def test_check3_s4_pixel_night_with_a_few_solved_frames_keeps_the_flip(tmp_path):
+    folder, paths = night(tmp_path, n=40, flip_at=20, gap_at=20, dims=lambda i: 0.55 if i >= 20 else 0.0)
+    _no_wcs(paths[2:18] + paths[22:38])                        # 8 of 40 solved
+    r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
+    assert r["matched_by"] == "pixels" and r["n_cloud"] == 0, [f["starlight_lost_mag"] for f in r["frames"]]
+
+
+def test_check3_s5_each_step_against_the_pointing_before(tmp_path):
+    folder = tmp_path / "W" / "Variables" / "S" / "2Dec26"
+    t = datetime(2026, 12, 3, 0, 0, tzinfo=timezone.utc)
+    paths = []
+    for i in range(60):
+        flip = i >= 20
+        shift = (0.0, 2.4 / 60) if i >= 40 else (0.0, 0.0)
+        dim = 0.0 if i < 20 else 0.48 if i < 40 else 0.48 + 0.6
+        gap = timedelta(minutes=25) if i >= 20 else timedelta(0)
+        paths.append(star_frame(str(folder / "Lights" / f"L_{i:04d}.fit"), t + timedelta(minutes=2 * i) + gap,
+                                flip=flip, shift=shift, dim=dim, seed=i))
+    r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
+    assert r["n_cloud"] == 0, (r["notes"], r["steps"])
+    assert len(r["steps"]) == 2 and not any(s["counted_as_cloud"] for s in r["steps"])
+
+
+def test_check3_n1_missing_exptime_on_some_frames(tmp_path):
+    folder, paths = night(tmp_path, n=24)
+    for p in paths[::3]:
+        with fits.open(p, mode="update") as hd:
+            del hd[0].header["EXPTIME"]
+    r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
+    assert r["n_cloud"] == 0 and any("no exposure time" in n for n in r["notes"])
+
+
+def test_check3_n2_n3_flip_notes(tmp_path):
+    folder, paths = night(tmp_path, n=40, flip_at=20, gap_at=20, dims=lambda i: 0.3 if i < 20 else 0.0)
+    r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
+    assert any(n.startswith("Before the meridian flip") for n in r["notes"]), r["notes"]
+    folder, paths = night(tmp_path / "f", n=40, flip_at=20, gap_at=20,
+                          dims=lambda i: (1.2 if i % 2 else 0.0) + (0.4 if i >= 20 else 0.0))
+    for i, p in enumerate(paths):
+        with fits.open(p, mode="update") as hd:
+            hd[0].header["FILTER"] = "B" if i % 2 else "V"
+    r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
+    flips = [n for n in r["notes"] if "meridian flip" in n]
+    assert len(flips) == 1 and " in B" in flips[0] and " in V" in flips[0], flips
+
+
+def test_check3_n8_a_misshapen_results_file(tmp_path):
+    f = tmp_path / "n"
+    f.mkdir()
+    (f / qc.RESULT_NAME).write_text(json.dumps({"format": qc.FORMAT, "format_version": 1, "verdict": "ok",
+                                                "checks": "oops", "frames": []}))
+    assert qc.read(str(f))["problem"] == "its results file can't be read"
