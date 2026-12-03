@@ -139,6 +139,10 @@ def test_a_damaged_or_newer_ledger_is_never_read_as_empty(tmp_path):
     ({"status": "sent"}, "neither a file nor a row id"),
     ("x", "is not a row"),
     ({"status": "sent", "file": 7}, "file 7, not text"),
+    ({"status": "sent", "file": "Output/a.txt", "_extra": "my note"}, "'_extra'"),       # check 2, S1
+    ({"status": "sent", "file": "Output/a.txt", "_extra": 5}, "'_extra'"),
+    ({"status": "sent", "file": "Output/a.txt", "_extra": {"status": "Sent!"}}, "'_extra'"),
+    ({"status": "sent", "file": "Output/a.txt", "id": "h1"}, "both a file and a row id"),  # check 2, N8
 ])
 def test_a_row_that_cannot_be_understood_leaves_the_whole_file_alone(tmp_path, row, why):
     """Review M2: such a row used to be dropped silently and lost at the next write."""
@@ -421,7 +425,9 @@ def test_a_damaged_ledger_greys_the_buttons_and_is_left_alone(app):
     assert all(b.instate(["disabled"]) for b in buttons.values())
     assert open(p).read() == "{oops"
     cp.back()
-    assert "⚠ Its ledger file can't be read." not in app.status_var.get()    # the list's own summary shows instead
+    app.update()
+    assert app.status_var.get().startswith("Catalogue:")                 # the list's own summary, which counts it
+    assert "⚠ 1 night with a ledger file that can't be read" in app.status_var.get()
 
 
 def test_a_cut_off_cell_shows_its_whole_text_on_hover(app):
@@ -717,3 +723,147 @@ def test_two_results_folders_show_which(app):
     files = [cp.ledger_tree.item(i, "values")[1] for i in cp.ledger_tree.get_children()]
     assert "Output/AAVSO_TOI-4427b_01-DEC-2026_SHOBS-P.txt" in files
     assert "Results/AAVSO_TOI-4427b_01-DEC-2026_SHOBS-P.txt" in files
+
+
+
+# ---- Fable check 2 (3 Dec 2026) ----------------------------------------------------------------------------------------
+def test_rename_onto_a_row_already_there_keeps_one(tmp_path):
+    """Check 2, S2: Ouput/x and a left-over Output/x both stored: the moved row wins and the file reads back."""
+    folder, kinds = _night(tmp_path)
+    write(os.path.join(folder, ledger.LEDGER_FILE), json.dumps({"format": 1, "rows": [
+        {"status": "sent", "file": "Output/AAVSO_x.txt", "ref": "old"},
+        {"status": "sent", "file": "Ouput/AAVSO_x.txt", "ref": "WebObs 1"}]}))
+    assert ledger.rename_folder(folder, "Ouput", "Output") == 1
+    assert ledger.read(folder) == [{"status": "sent", "file": "Output/AAVSO_x.txt", "ref": "WebObs 1"}]
+    with pytest.raises(ValueError):                                   # no path can write two rows for one file
+        ledger.write(folder, [{"status": "sent", "file": "Output/a.txt"}, {"status": "sent", "file": "output/A.txt"}])
+    assert ledger.read(folder)[0]["ref"] == "WebObs 1"
+
+
+def test_keys_beside_the_rows_are_kept(tmp_path):
+    """Check 2, N3."""
+    folder, kinds = _night(tmp_path)
+    p = os.path.join(folder, ledger.LEDGER_FILE)
+    write(p, json.dumps({"format": 1, "comment": "kept", "rows": [{"status": "sent", "file": "Output/z.txt"}]}))
+    rs = ledger.rows(folder, kinds, ledger.read(folder), "Exoplanet")
+    ledger.change(folder, kinds, "Exoplanet", [rs[0].key], ledger.SENT)
+    assert json.load(open(p))["comment"] == "kept"
+
+
+def test_a_click_during_the_read_after_rename_acts_on_the_new_rows(app):
+    """Check 2, S3: after Rename the open night names Output/ at once."""
+    cp = _show(app)
+    n = _open(app, cp, "HD219134", "1Dec26")
+    app.answers = ["yes"]
+    cp.rename()                                                       # the read starts; the page already follows
+    assert cp.night.outputs[0].name == "Output" and catalogue.ledger_rows(cp.night)[0].file.startswith("Output/")
+    lt = cp.ledger_tree
+    lt.selection_set(lt.get_children()[0])
+    app.update()
+    cp.set_status_of(ledger.NOT_PLANNED)
+    assert app.jobs.wait(60)
+    app.update()
+    rs = catalogue.ledger_rows(cp.night)
+    assert [(r.status, r.there) for r in rs] == [(ledger.NOT_PLANNED, True)]
+    assert all(e["file"].startswith("Output/") for e in ledger.read(n.folder))
+
+
+def test_a_click_then_back_before_the_read_lands(app):
+    """Check 2, S4: the list's Sent column shows the file once the read lands."""
+    cp = _show(app)
+    _open(app, cp, "TOI-4427 b")
+    stale = catalogue.read(app.prefs["library"])
+    real = type(app.jobs).busy
+    try:
+        type(app.jobs).busy = property(lambda self: True)            # a read is running
+        lt = cp.ledger_tree
+        lt.selection_set(lt.get_children()[0])
+        app.update()
+        app.answers = [{"day": ""}]
+        cp.mark_sent()
+    finally:
+        type(app.jobs).busy = real
+    cp.back()
+    cp.read_done(stale, None)
+    toi = next(n for n in cp.cat.nights if n.target == "TOI-4427 b")
+    assert catalogue.sent_words(toi).startswith("AAVSO ✔")
+
+
+def test_mark_pending_as_sent_marks_only_what_was_shown_and_says_what_failed(app):
+    """Check 2, S5 and N4, N6; S12: the failure branch."""
+    cp = _show(app)
+    cp.group.set("target")
+    toi = next(n for n in cp.cat.nights if n.target == "TOI-4427 b")
+    ledger.add(toi.folder, catalogue.result_kinds(toi), toi.work, "Times of minimum (not sent yet!)")   # unseen
+    head = next(i for i in cp.tree.get_children() if cp.tree.item(i, "values")[0] == "TOI-4427 b")
+    cp.tree.selection_set(head)
+    app.update()
+    app.answers = [{}]
+    cp.mark_list_sent()
+    assert app.status_var.get().startswith("Marked 3 results sent (")
+    hand = [r for r in catalogue.ledger_rows(toi) if r.by_hand]
+    assert hand[0].status == ledger.PENDING                           # never seen, never marked
+    # a ledger damaged after the read: said so, nothing written
+    hd = [n for n in cp.cat.nights if n.target == "HD219134" and catalogue.is_pending(n)]
+    write(os.path.join(hd[0].folder, ledger.LEDGER_FILE), "{")
+    head = next(i for i in cp.tree.get_children() if cp.tree.item(i, "values")[0] == "HD219134")
+    cp.tree.selection_set(head)
+    app.update()
+    app.answers = [{}]
+    cp.mark_list_sent()
+    st = app.status_var.get()
+    assert st.startswith("✖ Marked") and "can't be read, so nothing was written" in st
+    assert open(os.path.join(hd[0].folder, ledger.LEDGER_FILE)).read() == "{"
+    assert hd[0].ledger_problem
+
+
+def test_reselecting_after_a_refill_shows_the_night_again(app):
+    """Check 2, N1: a click once the refill is over is never swallowed."""
+    cp = _show(app)
+    iid = next(i for i, n in cp.rows.items() if n.target == "BL Cam")
+    cp.tree.selection_set(iid)
+    app.update()
+    cp.fill()                                                         # e.g. a Find pause
+    app.update()
+    assert app.status_var.get().startswith("Catalogue:")
+    cp.tree.selection_remove(cp.tree.selection())
+    app.update()
+    iid = next(i for i, n in cp.rows.items() if n.target == "BL Cam")
+    cp.tree.selection_set(iid)
+    app.update()
+    assert app.status_var.get().startswith("BL Cam,")
+
+
+def test_an_emptied_place_is_stored_by_name(app):
+    """Check 2, N2."""
+    cp = _show(app)
+    n = _open(app, cp, "TOI-4427 b")
+    lt = cp.ledger_tree
+    lt.selection_set(lt.get_children()[0])
+    app.update()
+    app.answers = [{"to": ""}]
+    cp.mark_sent()
+    assert ledger.read(n.folder)[0]["to"] == "AAVSO Exoplanet Database"
+
+
+def test_enter_presses_the_green_button_in_the_real_dialog(app):
+    """S12: Return in a box presses Mark sent; the warning line is shown only with something to say."""
+    cp = _show(app)
+    n = _open(app, cp, "TOI-4427 b")
+    from tkinter import ttk
+    lt = cp.ledger_tree
+    lt.selection_set(lt.get_children()[0])
+    app.update()
+
+    def press_enter(w, done):
+        warn = [lb for lb in _widgets(w, ttk.Label) if str(lb.cget("style")) == "Warn.TLabel"]
+        done["warn_shown"] = any(lb.winfo_manager() for lb in warn)
+        ref = next(e for e in _widgets(w, ttk.Entry) if not isinstance(e, ttk.Combobox)
+                   and str(e.cget("width")) == "40")
+        ref.insert(0, "WebObs 5")
+        ref.focus_set()
+        ref.event_generate("<Return>")
+    done = _drive_dialog(app, press_enter)
+    cp.mark_sent()
+    assert done == {"warn_shown": False}
+    assert ledger.read(n.folder)[0]["ref"] == "WebObs 5"

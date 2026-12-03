@@ -76,10 +76,16 @@ def _check(e, i: int = 0) -> dict:
             out[k] = v.strip()
     if "file" not in out and "id" not in out:
         raise Unreadable(f"{LEDGER_FILE}: {where} names neither a file nor a row id")
+    if "file" in out and "id" in out:
+        raise Unreadable(f"{LEDGER_FILE}: {where} names both a file and a row id")
     if "date" in out and parse_iso(out["date"]) is None:
         raise Unreadable(f"{LEDGER_FILE}: {where} has the date {out['date']!r} (it should be like 2026-12-02)")
     extra = {k: v for k, v in e.items() if k not in KNOWN and k != "_extra"}
-    extra.update(e.get("_extra") or {})
+    if "_extra" in e:                            # SHOBS-DATA's own carrier: never in a file; never over a known key
+        x = e["_extra"]
+        if not isinstance(x, dict) or any(k in KNOWN or k == "_extra" for k in x):
+            raise Unreadable(f"{LEDGER_FILE}: {where} has a key '_extra' SHOBS-DATA can't use")
+        extra.update(x)
     if extra:
         out["_extra"] = extra
     return out
@@ -137,11 +143,23 @@ def write(folder: str, stored: list, written_by: str = "") -> None:
     """Write the night's ledger whole or not at all (a temp file flushed to disk, then put in place); no rows left →
     the file is removed (like an empty note)."""
     p = _path(folder)
-    rows = []
+    rows, keys = [], set()
     for i, e in enumerate(stored):
         r = dict(_check(e, i))
+        k = entry_key(r)
+        if k in keys:                            # never write a file the next read would refuse
+            raise ValueError(f"two ledger rows for {r.get('file') or r.get('id')}")
+        keys.add(k)
         r.update(r.pop("_extra", {}))
         rows.append(r)
+    top = {}                                     # other keys beside 'rows' (a later version's, a hand edit's): kept
+    try:
+        with open(p, encoding="utf-8-sig") as fh:
+            old = json.load(fh)
+        if isinstance(old, dict):
+            top = {k: v for k, v in old.items() if k not in ("format", "written_by", "rows")}
+    except (OSError, ValueError, RecursionError):
+        pass
     if not rows:
         if os.path.exists(p):
             os.remove(p)
@@ -149,7 +167,8 @@ def write(folder: str, stored: list, written_by: str = "") -> None:
     tmp = f"{p}.{os.getpid()}.tmp"
     try:
         with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump({"format": FORMAT, "written_by": written_by, "rows": rows}, fh, indent=1, ensure_ascii=False)
+            json.dump({**top, "format": FORMAT, "written_by": written_by, "rows": rows}, fh, indent=1,
+                      ensure_ascii=False)
             fh.write("\n")
             fh.flush()
             os.fsync(fh.fileno())
@@ -363,15 +382,24 @@ def remove(folder: str, kinds: dict, work: str, keys: list, written_by: str = ""
 def rename_folder(folder: str, old: str, new: str, written_by: str = "") -> int:
     """A results folder of the night was renamed (Ouput → Output): its rows follow it. Returns how many moved."""
     stored = read(folder)
-    moved = 0
+    moved, out, at = 0, [], {}
     for e in stored:
         if e.get("file"):
             parts = e["file"].replace("\\", "/").split("/")
             if parts[0].lower() == old.lower():
-                e["file"] = "/".join([new] + parts[1:])
+                e = dict(e, file="/".join([new] + parts[1:]))
                 moved += 1
+                k = entry_key(e)
+                if k in at:                      # a row left from an earlier folder of the new name: the moved
+                    out[at[k]] = e               # row wins (its file is the one there now)
+                    continue
+        k = entry_key(e)
+        if k in at:                              # the moved row is already in: the old one goes
+            continue
+        at[k] = len(out)
+        out.append(e)
     if moved:
-        write(folder, stored, written_by)
+        write(folder, out, written_by)
     return moved
 
 

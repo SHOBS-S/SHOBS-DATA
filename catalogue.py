@@ -1292,10 +1292,12 @@ def write_note(folder: str, text: str) -> None:
         if os.path.exists(p):
             os.remove(p)
         return
-    tmp = p + ".tmp"
+    tmp = f"{p}.{os.getpid()}.tmp"
     try:
         with open(tmp, "w", encoding="utf-8") as fh:
             fh.write(text + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
         os.replace(tmp, p)
     finally:
         if os.path.exists(tmp):

@@ -409,7 +409,7 @@ def ledger_dialog(app, title: str, intro: str, to: str = "", day: str = "", ref:
     first = first or cb
     r += 1
     if many or usual:
-        hint(r, "Empty: each result keeps its own place." if many else f"Empty: its usual place, {usual}.")
+        hint(r, "Empty: each row keeps its own place." if many else f"Empty: its usual place, {usual}.")
         r += 1
     if need_name:
         ttk.Label(grid, text="Status", style="Bold.TLabel").grid(row=r, column=0, sticky="w", pady=px(w, 3))
@@ -424,16 +424,15 @@ def ledger_dialog(app, title: str, intro: str, to: str = "", day: str = "", ref:
     dr.grid(row=r, column=1, sticky="w", padx=pad)
     day_entry = ttk.Entry(dr, textvariable=vars_["day"], width=12)
     day_entry.pack(side=tk.LEFT)
-    ttk.Label(dr, text="  e.g. 2Dec26; " + ("empty keeps each row's own date" if many else "empty when not known")
+    ttk.Label(dr, text="  e.g. 2Dec26; " + ("empty: each row keeps its own date" if many else "empty when not known")
               + (" (only for Sent)" if need_name else ""), style="Hint.TLabel").pack(side=tk.LEFT)
     r += 1
     ttk.Label(grid, text="Reference / note", style="Bold.TLabel").grid(row=r, column=0, sticky="w", pady=px(w, 3))
     ttk.Entry(grid, textvariable=vars_["ref"], width=40).grid(row=r, column=1, sticky="w", padx=pad)
-    hint(r + 1, "Empty: each result keeps its own reference." if many else
+    hint(r + 1, "Empty: each row keeps its own reference." if many else
          "e.g. a WebObs submission, an ExoFOP tag, a DOI or who it was emailed to")
     why = tk.StringVar()
-    ttk.Label(body, textvariable=why, style="Warn.TLabel", wraplength=px(w, 520)).pack(anchor="w",
-                                                                                         pady=(px(w, 8), 0))
+    why_label = ttk.Label(body, textvariable=why, style="Warn.TLabel", wraplength=px(w, 520))
     answer = {"vals": None}
 
     def st() -> str:
@@ -464,6 +463,13 @@ def ledger_dialog(app, title: str, intro: str, to: str = "", day: str = "", ref:
     def watch(*_):
         dp = date_problem(vars_["day"].get()) if st() == ledger.SENT else ""
         why.set(f"⚠ {dp}" if dp else "")             # a missing name shows on the greyed button's hover only
+        try:                                          # shown only when it has something to say (no empty sliver)
+            if dp:
+                why_label.pack(anchor="w", pady=(px(w, 8), 0), before=btns)
+            else:
+                why_label.pack_forget()
+        except tk.TclError:
+            pass
         try:
             okb.state(["disabled"] if problem() else ["!disabled"])
             day_entry.state(["!disabled"] if st() == ledger.SENT else ["disabled"])
@@ -1622,6 +1628,7 @@ class CataloguePage:
         self.shown: list = []
         self.rows: dict = {}                       # iid → Night
         self.night: catalogue.Night | None = None  # the night on the one-night page
+        self.written_in_read: set = set()          # night folders whose ledger was written while a read ran
         f = self.frame = ttk.Frame(parent, style="Card.TFrame")
         st = ttk.Style(f)
         st.configure("Link.TLabel", background=style.CARD, foreground=style.OK, font=style.font(10, "underline"))
@@ -1746,12 +1753,14 @@ class CataloguePage:
         self.stale = True
         self.list_frame.tkraise()
 
+    def _refilled(self):
+        self._refilling = False
+
     def on_select(self):
         sel = self.tree.selection()
-        if sel and sel[0] == getattr(self, "_refilled", None):      # fill() putting the selection back (its events
-            self.app.refresh_gates()                                 # come late): the status bar keeps what was
-            return                                                   # just done
-        self._refilled = None
+        if getattr(self, "_refilling", False):     # fill() putting the selection back: its events come before the
+            self.app.refresh_gates()               # idle call that ends this, so the status bar keeps what was done
+            return
         if sel and sel[0] not in self.rows:            # a heading row: its whole line on the status bar
             v = self.tree.item(sel[0], "values")
             line = self.group_lines.get(v[0] if v else "", "")
@@ -1830,36 +1839,39 @@ class CataloguePage:
                 f"{ingest.nof(len(ns), 'night')} under this heading")
         skip_words = (f" {ingest.nof(skipped, 'night')} with a ledger file that can't be read "
                       f"{'is' if skipped == 1 else 'are'} left alone.") if skipped else ""
+        shown = {n.folder: {r.key for r in catalogue.ledger_rows(n) if r.status == ledger.PENDING} for n in ns}
         got = ledger_dialog(self.app, "Mark pending as sent", f"Marks the {ingest.nof(k, 'pending result')} of {what} "
-                            "as sent. Leave Sent to empty to keep each result's own place (AAVSO, ExoFOP, ExoClock…), "
-                            "and the date empty when you don't know it." + skip_words, many=True)
+                            "as sent. Leave a box empty to keep what each row says: its own place (AAVSO, ExoFOP, "
+                            "ExoClock…), and no date when you don't know it." + skip_words, many=True)
         if got is None:
             return
         done, bad = 0, []
         for n in ns:
             try:
                 fresh = ledger.rows(n.folder, catalogue.result_kinds(n), ledger.read(n.folder), n.work)
-                keys = [r.key for r in fresh if r.status == ledger.PENDING]
+                keys = [r.key for r in fresh if r.status == ledger.PENDING and r.key in shown[n.folder]]
                 ledger.change(n.folder, catalogue.result_kinds(n), n.work, keys, ledger.SENT,
                               to=got["to"] or None, day=got["day"] if got["day"] else "keep",
                               ref=got["ref"] or None, written_by=settings.WRITTEN_BY)
                 n.ledger = ledger.read(n.folder)
                 done += len(keys)
+                self.note_written(n.folder)
             except ledger.Unreadable as exc:
                 n.ledger_problem = str(exc)
-                bad.append(f"{n.target} {n.night_label}: {exc}")
+                bad.append(f"{n.target} {n.night_label}: its ledger file can't be read, so nothing was written ({exc})")
             except (OSError, ValueError) as exc:
                 bad.append(f"{n.target} {n.night_label}: {exc}")
         settings.log(f"ledger: marked {done} sent on {len(ns) - len(bad)} night(s)" +
                      ("; not written: " + "; ".join(bad) if bad else ""))
         self.fill()
         if bad:
-            self.app.set_status(f"✖ Marked {ingest.nof(done, 'result')} sent; could not write the ledger of "
+            self.app.set_status(f"✖ Marked {ingest.nof(done, 'result')} sent; not written for "
                                 f"{bad[0]}" + (f" (and {len(bad) - 1} more, see {settings.log_path()})"
                                                if len(bad) > 1 else "") + ".")
         else:
             self.app.set_status(f"Marked {ingest.nof(done, 'result')} sent ({what})."
-                                + (f" {ingest.nof(skipped, 'night')} left alone: its ledger file can't be read."
+                                + (f" {ingest.nof(skipped, 'night')} left alone: "
+                                   f"{'its ledger file' if skipped == 1 else 'their ledger files'} can't be read."
                                    if skipped else ""))
 
     def refresh(self):
@@ -1902,6 +1914,13 @@ class CataloguePage:
                 self.read()
             return
         self.cat = cat
+        written, self.written_in_read = self.written_in_read, set()
+        for x in cat.nights:                       # ledgers written while it read: the file, not the read, wins
+            if catalogue.norm_path(x.folder) in written:
+                try:
+                    x.ledger, x.ledger_problem = ledger.read(x.folder), ""
+                except ledger.Unreadable as exc:
+                    x.ledger, x.ledger_problem = [], str(exc)
         if self.night is not None:                 # the open night, as just read
             again = next((n for n in cat.nights if catalogue.norm_path(n.folder) ==
                           catalogue.norm_path(self.night.folder)), None)
@@ -2008,9 +2027,12 @@ class CataloguePage:
                 self.rows[iid] = n
                 if keep is not None and n.folder == keep.folder:
                     sel_iid = iid
-        self._refilled = None
+        self._refilling = True                     # select events from the delete and the re-select below
+        try:
+            self.app.after_idle(self._refilled)
+        except tk.TclError:
+            self._refilling = False
         if sel_iid:
-            self._refilled = sel_iid
             t.selection_set(sel_iid)
             t.see(sel_iid)
         nun = len(self.cat.unread)
@@ -2237,10 +2259,17 @@ class CataloguePage:
                     "instead.")
         return ""
 
+    def note_written(self, folder: str) -> None:
+        """A night's ledger written while the library is being read: that read may have passed the night already, so
+        when it lands the night's ledger is read again from its file."""
+        if self.app.jobs.busy:
+            self.written_in_read.add(catalogue.norm_path(folder))
+
     def _ledger_write(self, fn, done_words: str) -> None:
         n = self.night
         try:
             fn(n)
+            self.note_written(n.folder)
             n.ledger = ledger.read(n.folder)
         except ledger.Unreadable as exc:           # damaged since the library was read: say so, grey the buttons
             n.ledger, n.ledger_problem = [], str(exc)
@@ -2277,8 +2306,8 @@ class CataloguePage:
         if got is None:
             return
         keys = [r.key for r in sel]
-        if one is not None:
-            to, day, ref = got["to"], got["day"], got["ref"]
+        if one is not None:                           # an emptied place is its usual one, named (it never drifts)
+            to, day, ref = got["to"] or one.usual, got["day"], got["ref"]
         else:
             to, day, ref = got["to"] or None, got["day"] or "keep", got["ref"] or None
         self._ledger_write(lambda nn: ledger.change(nn.folder, catalogue.result_kinds(nn), nn.work, keys, ledger.SENT,
@@ -2458,6 +2487,15 @@ class CataloguePage:
             except (OSError, ValueError) as exc:           # Unreadable included: the file is left as it is
                 follow = f" ⚠ Its ledger could not follow the new name ({exc}): its rows still name {o.name}."
                 settings.log(f"ledger: {n.folder}: rows not moved to {new}: {exc}")
+        # the open night follows the new folder at once, so a ledger click during the read acts on the right rows
+        o.folder, o.misspelled = os.path.join(os.path.dirname(o.folder), new), "ouput" in new.lower()
+        n.kinds_cache = None
+        try:
+            n.ledger, n.ledger_problem = ledger.read(n.folder), ""
+        except ledger.Unreadable as exc:
+            n.ledger, n.ledger_problem = [], str(exc)
+        self.show_night(n)
+        self.note_written(n.folder)
         self.app.set_status(f"Renamed {o.name} to {new}.{follow} Reading the library again…")
         self.read()
 

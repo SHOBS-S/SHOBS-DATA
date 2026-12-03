@@ -160,7 +160,7 @@ Output folder, plus any row you add.
 - **Mark sent…**: where it went (pick from the list or type, e.g. *AAVSO campaign team*), the **date** and a
   **reference / note**: a WebObs submission, an ExoFOP tag, a DOI, or who it was emailed to. For **one row** the boxes
   show what the row says now (a pending row: today's date), and what you leave in them is what it says: an empty date
-  means *not known*, an empty **Sent to** means the result's usual place. For **several rows** an empty box keeps what
+  means *not known*, an empty **Sent to** means the result's usual place (written down by name, so it never changes later). For **several rows** an empty box keeps what
   each row already says (its own place, date and reference). A sent row can be marked again to change what it says.
   **Mark sent** is greyed while the date is not a date or is still to come, with the reason under the boxes. Enter
   presses **Mark sent**, Escape (or Enter on **Cancel**) cancels.
@@ -187,7 +187,12 @@ ledger buttons are greyed, and the file is **never written over**: fix or rename
 Such a night is not counted as pending (the status bar counts it apart). Anything else in a row that SHOBS-DATA does
 not know (a key a later version adds) is kept as it is.
 
-**Rename … to …** (an *Ouput* folder) takes the night's ledger with it: its rows name the new folder.
+**Rename … to …** (an *Ouput* folder) takes the night's ledger with it: its rows name the new folder at once, even
+before the library has been read again. A ledger change made while the library is being read is kept: when the read
+lands, that night's ledger is read again from its file.
+
+**Mark pending as sent…** marks only the results the list showed as pending (a row added in another window since the
+library was read is left as it is).
 
 The status bar on a night's page says what is pending (*2 results pending (ExoClock, ExoFOP).*), and on the list how
 many target-nights have results not sent yet.
