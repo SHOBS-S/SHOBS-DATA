@@ -124,18 +124,19 @@ def flux_linear_limit(header: dict) -> tuple[float | None, str]:
 
 
 # ---- where is the target -------------------------------------------------------------------------------------------
-_JNAME = re.compile(r"J(\d{2})(\d{2})(\d{2}(?:\.\d+)?)\s*([+-])(\d{2})(\d{2})(\d{2}(?:\.\d+)?)", re.I)
+_JNAME = re.compile(r"J(\d{6})\.?(\d*)\s*([+-])(\d{6})\.?(\d*)(?!\d)", re.I)
 
 
 def coords_from_name(name: str):
-    """RA, Dec (degrees) from a J-coordinate name such as 2MASS J02481220+5052548 or APASS J024812.2+505255."""
+    """RA, Dec (degrees) from a J-coordinate name: 2MASS J02481220+5052548 (hhmmss.ss ddmmss.s, the dots left out)
+    or APASS J024812.2+505255."""
     m = _JNAME.search(name or "")
     if not m:
         return None
-    h, mi, s, sg, d, dm, ds = m.groups()
-    ra = 15 * (int(h) + int(mi) / 60 + float(s) / 3600)
-    dec = (int(d) + int(dm) / 60 + float(ds) / 3600) * (-1 if sg == "-" else 1)
-    if not (0 <= ra < 360 and -90 <= dec <= 90):
+    r, rf, sg, d, df = m.groups()
+    ra = 15 * (int(r[:2]) + int(r[2:4]) / 60 + float(r[4:6] + "." + (rf or "0")) / 3600)
+    dec = (int(d[:2]) + int(d[2:4]) / 60 + float(d[4:6] + "." + (df or "0")) / 3600) * (-1 if sg == "-" else 1)
+    if not (0 <= ra < 360 and -90 <= dec <= 90) or int(r[2:4]) > 59 or int(d[2:4]) > 59:
         return None
     return ra, dec
 

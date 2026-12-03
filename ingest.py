@@ -1189,6 +1189,9 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
                     f.rotator is None or x.rotator is None or _angle_close(x.rotator, f.rotator) for x in g.frames)]
                 near_all.extend(near)
                 cands = [g for g in near if any(_suits(f, x, plan.flat_focus) for x in g.frames)]
+                if f.focus is None:                   # M5 (was 0.4.1): a flat with no FOCUSPOS can't show it suits a
+                    cands = [g for g in cands         # night that has its own flats: those are what it needs
+                             if not any(x.night == g.night for x in g.flats)]
                 if cands:
                     for g in cands:
                         g.flats.append(f)
