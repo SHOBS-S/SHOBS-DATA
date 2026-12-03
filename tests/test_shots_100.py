@@ -162,3 +162,11 @@ def test_camera_words_never_show_a_profile_key():
     assert qc.camera_words({"CREATOR": "MicroObservatory2014-05-23", "INSTRUME": "Main"}) == "the MicroObservatory camera"
     assert qc.camera_words({"INSTRUME": "ZWO ASI2600MC Air", "GAIN": 100, "OFFSET": 50, "XBINNING": 1}) == \
         "ZWO ASI2600MC Air at gain 100, offset 50, bin 1"
+
+
+def test_mobs_row_says_no_flats_nothing_and_its_darks_in_a_note(delivery):
+    import ingest
+    src, lib, lights, darks = delivery
+    g = next(g for g in ingest.scan(src, lib, ask_vsx=lambda n: None).groups if g.kind == "target")
+    assert not any(c[0] == "no flats" for c in g.all_checks())
+    assert g.note.startswith("Its 2 MicroObservatory darks go with this night")

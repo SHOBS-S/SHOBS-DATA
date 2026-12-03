@@ -1335,6 +1335,8 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
                                  folder=folder, note=note))
     _focus_note(plan, targets)
     for g in targets:
+        if any(f.mobs for f in g.frames):             # MicroObservatory delivers no flats: nothing to say
+            continue
         if not g.flats and not any(c[0] == "flats at another focus" for c in g.checks):
             g.checks.insert(0, ("no flats", "No flats for this night in this source."))
     # MicroObservatory darks come with their night's lights (another camera than yours): they stay with that night,
@@ -1354,10 +1356,9 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
             loose_md.setdefault(f.night, []).append(f)
     for g in mobs_rows:
         nd = g.count("dark")
-        if nd:
-            g.checks.append(("MOBS darks with it",
-                             f"Its {nof(nd, 'MicroObservatory dark')} {'goes' if nd == 1 else 'go'} with this night "
-                             "(its Darks folder), not to your library's Darks."))
+        if nd and not g.note:                          # a plain note (the Checks column keeps '✔ its own darks')
+            g.note = (f"Its {nof(nd, 'MicroObservatory dark')} {'goes' if nd == 1 else 'go'} with this night (its "
+                      "Darks folder), not to your library's Darks.")
     for night, fl in sorted(loose_md.items(), key=lambda x: x[0] or date.min):
         nm = (night_name(night, plan.style) if night else "Undated") + " MOBS"
         plan.groups.append(Group(kind="flats", label="MOBS darks with no lights", night=night, frames=fl,
