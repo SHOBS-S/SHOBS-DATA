@@ -939,6 +939,18 @@ def _nof(n: int, one: str, many: str | None = None) -> str:
     return f"{n} {one if n == 1 else (many or one + 's')}"
 
 
+def missing_packages() -> str:
+    """The packages the check needs that this Python lacks ('' when none): a Python set up for an earlier SHOBS-DATA
+    (before the quality check came in 0.5.0) has no SciPy."""
+    out = []
+    for name in ("scipy", "astropy"):
+        try:
+            __import__(name)
+        except ImportError:
+            out.append({"scipy": "SciPy", "astropy": "Astropy"}[name])
+    return " and ".join(out)
+
+
 def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=None) -> dict:
     """Check one night's light frames (paths). Returns the result (as written to the results file). Raises
     NotChecked when there is nothing to check or most frames can't be read (nothing should be saved then), and
@@ -946,6 +958,10 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
     lim = limits(prefs)
     if not paths:
         raise NotChecked("no light frames were found")
+    missing = missing_packages()
+    if missing:                                       # say so once, not "N of N frames could not be read" (3 Dec 2026:
+        raise NotChecked(f"{missing} is not installed in SHOBS-DATA's Python, and the check needs it: run "   # an
+                         "'Run self-test.bat' in the program's folder, which installs what is missing")  # old env)
     frames, skipped = [], []
     for i, p in enumerate(paths):
         if cancel is not None and cancel.is_set():

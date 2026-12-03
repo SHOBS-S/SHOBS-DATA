@@ -170,3 +170,18 @@ def test_mobs_row_says_no_flats_nothing_and_its_darks_in_a_note(delivery):
     g = next(g for g in ingest.scan(src, lib, ask_vsx=lambda n: None).groups if g.kind == "target")
     assert not any(c[0] == "no flats" for c in g.all_checks())
     assert g.note.startswith("Its 2 MicroObservatory darks go with this night")
+
+
+def test_check_says_a_missing_package_once(monkeypatch, tmp_path):
+    """3 Dec 2026: a Python set up before 0.5.0 had no SciPy, and the check said '65 of 65 frames could not be read'."""
+    import builtins
+    import qc
+    real_import = builtins.__import__
+
+    def no_scipy(name, *a, **k):
+        if name == "scipy" or name.startswith("scipy."):
+            raise ImportError("No module named 'scipy'")
+        return real_import(name, *a, **k)
+    monkeypatch.setattr(builtins, "__import__", no_scipy)
+    with pytest.raises(qc.NotChecked, match="SciPy is not installed.*Run self-test.bat"):
+        qc.check([str(tmp_path / "a.fit")], "X", {})
