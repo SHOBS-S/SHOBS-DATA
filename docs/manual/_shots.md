@@ -41,5 +41,9 @@ reshot again at release (screenshots wait for the release build, after M6), plus
 18. 11-running.png: Run checks running, the busy bar reading "Checking …: frame n of N"
 19. 07-settings-qc.png: the Settings page with the Quality check section (defaults, linear limit from the FLUX profile)
 
-1.0.0 (M6, 3 Dec 2026): no page of SHOBS-DATA changed in M6 (chapter 12 has no screenshots). The release screenshot
+1.0.0 (M6, 3 Dec 2026): the sidebar gains a Credits and sources button (so every shot with the sidebar is shot
+anew, which the release session does anyway), plus one new shot:
+
+20. 13-credits.png: the Credits and sources page (Check for new versions ticked)
+ The release screenshot
 session shoots every shot above once, on 1.0.0, so nothing is shot twice.

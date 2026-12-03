@@ -72,6 +72,7 @@ New in 1.0.0 (M6, the other programs read your library; chapter 12):
 - **SHOBS-P** shows a night's quality-check verdict on its Input page and offers to leave out the frames the check
   marks cloud-hit (it keeps them unless you press the button). **SHOBS-FLUX** shows the verdict as a plain note.
 - Nothing is written into SHOBS-DATA's files by the other programs, and each still works fully without SHOBS-DATA.
+- **Credits and sources** (sidebar) and a **new-version check** at start, like the other SHOBS programs (chapter 13).
 
 ## How it was built
 

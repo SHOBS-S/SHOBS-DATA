@@ -26,7 +26,8 @@ REPO = "SHOBS-S/SHOBS-DATA"
 NIGHT_STYLES = ("start", "both", "iso")      # 29Nov26 / 29-30Nov26 / 2026-11-29
 FLAT_FOCUS_DEFAULT = 250    # ≈ 1 mm of focus travel on John's EAF (13,000 steps / 50 mm). Conservative: dust on his
                             # camera window rides with the sensor, so focus barely changes its donuts (manual ch 7)
-DEFAULTS = {"library": "", "night_style": "start", "last_source": "", "flat_focus_steps": FLAT_FOCUS_DEFAULT}
+DEFAULTS = {"library": "", "night_style": "start", "last_source": "", "flat_focus_steps": FLAT_FOCUS_DEFAULT,
+            "check_updates": True}   # 1.0.0: the new-version check (Credits and sources page)
 
 
 def data_dir() -> str:

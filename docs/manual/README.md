@@ -46,3 +46,8 @@
     library.
 12. **[With SHOBS-P and SHOBS-FLUX](12-with-shobs-p-and-flux.md)**: what the other programs read from SHOBS-DATA (the
     library folder and each night's quality check), what they do with it, and what stays the same without SHOBS-DATA.
+
+## Part 5: About
+
+13. **[Credits, citing and new versions](13-credits-and-new-versions.md)**: the Credits and sources page, how to cite
+    SHOBS-DATA, and the new-version check.

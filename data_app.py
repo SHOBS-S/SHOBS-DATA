@@ -22,6 +22,7 @@ from datetime import date, datetime
 from tkinter import filedialog, ttk
 
 import catalogue
+import credits as cr
 import fitsinfo
 import ingest
 import ledger
@@ -3574,6 +3575,8 @@ class App(tk.Tk):
         settings.log(f"opened {settings.WRITTEN_BY}")
         self.protocol("WM_DELETE_WINDOW", self.close)
         self._gate_tick()
+        if not testing:
+            self.after(3000, self.check_for_update)   # 1.0.0: never slows the start
 
     def close(self):
         """Closing while copying or deleting: ask, then stop after the current file and close. While a question is
@@ -3676,6 +3679,13 @@ class App(tk.Tk):
         self.busy_bar = style.BusyBar(row, label_style="Status.TLabel", frame_style="Status.TFrame",
                                       bar_style="Status.Horizontal.TProgressbar")
         self.busy_bar.pack(side=tk.LEFT)
+        # 1.0.0: a newer release (shobs_update.py, shared with the other SHOBS apps): its own note at the right
+        self.update_var = tk.StringVar(value="")
+        self.update_url = ""
+        self.update_note: dict = {}
+        self.update_label = ttk.Label(row, textvariable=self.update_var, style="StatusLink.TLabel", cursor="hand2")
+        self.update_label.pack(side=tk.RIGHT, anchor="e", padx=(px(self, 10), 0))
+        self.update_label.bind("<Button-1>", lambda _e: self.open_update())
         self.status_label = ttk.Label(row, textvariable=self.status_var, style="Status.TLabel", anchor="w")
         self.status_label.pack(side=tk.LEFT, anchor="w", fill=tk.X, expand=True)
 
@@ -3698,6 +3708,9 @@ class App(tk.Tk):
         self.library_var = tk.StringVar()
         ttk.Label(side, text=f"Version {settings.APP_VERSION}", style="SideHint.TLabel").pack(
             side=tk.BOTTOM, anchor="w", padx=px(self, 16), pady=px(self, 10))
+        self.credits_button = ttk.Button(side, text="Credits and sources", style="Step.TButton",
+                                         command=self.show_credits)   # 1.0.0: like SHOBS-P's and FLUX's
+        self.credits_button.pack(side=tk.BOTTOM, fill=tk.X, padx=px(self, 10), pady=(0, px(self, 4)))
         ttk.Label(side, textvariable=self.library_var, style="SideHint.TLabel", justify=tk.LEFT).pack(
             side=tk.BOTTOM, anchor="w", padx=px(self, 16))
 
@@ -3722,6 +3735,8 @@ class App(tk.Tk):
         self.log_page = None                   # the Ingest history window's list, while it is open
         for p in self.pages:
             p.frame.place(relx=0, rely=0, relwidth=1, relheight=1)
+        self.credits_page = CreditsPage(self, holder)
+        self.credits_page.frame.place(relx=0, rely=0, relwidth=1, relheight=1)
         self.page_index = None
 
     def show_history(self):
@@ -3796,10 +3811,197 @@ class App(tk.Tk):
         self.subtitle_var.set(SUBTITLES[PAGES[i]])
         for k, b in enumerate(self.step_buttons):
             b.configure(style="StepOn.TButton" if k == i else "Step.TButton")
+        self.credits_button.configure(style="Step.TButton")
         lib = self.prefs.get("library") or ""
         self.library_var.set(f"Library\n{lib}" if lib else "")
         page.refresh()
         self.refresh_gates()
+
+
+    # ---- 1.0.0: Credits and sources, and the new-version note (as SHOBS-P and SHOBS-FLUX) ---------------------------
+    def show_credits(self):
+        self.credits_page.frame.tkraise()
+        self.title_var.set(CreditsPage.title)
+        self.subtitle_var.set(CreditsPage.subtitle)
+        for b in self.step_buttons:
+            b.configure(style="Step.TButton")
+        self.credits_button.configure(style="StepOn.TButton")
+
+    def check_for_update(self):
+        """Ask, in the background, whether a newer release is out (once a day at most; never downloads anything)."""
+        import shobs_update
+        shobs_update.start(self, settings.APP_NAME, settings.REPO, settings.APP_VERSION, self.prefs, settings.save,
+                           self.show_update)
+
+    def show_update(self, note: dict):
+        if not self.prefs.get("check_updates", True):
+            return                                     # unticked while the check ran
+        self.update_note = dict(note or {})
+        self.update_url = self.update_note.get("url") or ""
+        short = (f"{self.update_note.get('app') or settings.APP_NAME} "
+                 f"{self.update_note.get('version') or self.update_note.get('tag')} is available — "
+                 + ("click for details" if self.update_note.get("highlights") else "see the release notes"))
+        self.update_var.set(short)
+        settings.log(f"new version: {self.update_note.get('tag')} ({self.update_url})")
+
+    def open_update(self):
+        note = self.update_note
+        if not note:
+            return
+        if note.get("highlights"):
+            w = getattr(self, "_new_version_win", None)
+            try:
+                if w is not None and w.win.winfo_exists():
+                    w.win.lift()
+                    return
+            except tk.TclError:
+                pass
+            self._new_version_win = NewVersionWindow(self, note)
+        else:
+            self.open_release()
+
+    def clear_update(self):
+        self.update_var.set("")
+        self.update_note = {}
+        self.update_url = ""
+        w = getattr(self, "_new_version_win", None)
+        if w is not None:
+            w.close()
+            self._new_version_win = None
+
+    def open_release(self, url: str | None = None):
+        url = url or self.update_url
+        if url and str(url).startswith("https://github.com/"):
+            if self.testing:
+                self.shown.append(url)
+                return
+            import webbrowser
+            try:
+                webbrowser.open(url)
+            except Exception:
+                pass
+
+
+class NewVersionWindow:
+    """1.0.0: what the newer release brings (its notes' Highlights), with Open release page and Close. Never downloads
+    or installs anything. Same window as SHOBS-P's, SCHED's and FLUX's."""
+
+    def __init__(self, app, note: dict):
+        self.app, self.note = app, note
+        self.win = tk.Toplevel(app)
+        self.win.title("New version")
+        self.win.configure(bg=style.CARD)
+        self.win.transient(app)
+        body = ttk.Frame(self.win, style="Card.TFrame", padding=px(app, 16))
+        body.pack(fill=tk.BOTH, expand=True)
+        when = note.get("published") or ""
+        try:
+            when = date.fromisoformat(when).strftime("%d %b %Y") if when else ""
+        except ValueError:
+            pass
+        ttk.Label(body, text=f"{note.get('app') or settings.APP_NAME} {note.get('version') or note.get('tag')} is "
+                             f"available" + (f" (released {when})" if when else ""), style="Section.TLabel").grid(
+            row=0, column=0, sticky="w")
+        ttk.Label(body, text=f"You have {settings.APP_VERSION}. What's new:", style="Card.TLabel").grid(
+            row=1, column=0, sticky="w", pady=(px(app, 4), px(app, 2)))
+        r = 2
+        self.lines = []
+        for h in note.get("highlights") or []:
+            ttk.Label(body, text=f"\u2022  {h}", style="Card.TLabel", justify=tk.LEFT, wraplength=px(app, 440)).grid(
+                row=r, column=0, sticky="w", padx=(px(app, 6), 0), pady=px(app, 1))
+            self.lines.append(h)
+            r += 1
+        ttk.Label(body, text="The release page has the full notes, the zip and the user's manual. Install it the way "
+                             "you installed this one; your library and settings are kept.", style="Hint.TLabel",
+                  justify=tk.LEFT, wraplength=px(app, 440)).grid(row=r, column=0, sticky="w", pady=(px(app, 8), 0))
+        r += 1
+        btns = ttk.Frame(body, style="Card.TFrame")
+        btns.grid(row=r, column=0, sticky="w", pady=(px(app, 10), 0))
+        self.open_btn = style.green_button(btns, "Open release page", self.open_page)
+        self.open_btn.pack(side=tk.LEFT)
+        ttk.Button(btns, text="Close", command=self.close).pack(side=tk.LEFT, padx=(px(app, 8), 0))
+        try:
+            self.win.bind("<Escape>", lambda _e: self.close())
+        except tk.TclError:
+            pass
+
+    def open_page(self):
+        self.app.open_release(self.note.get("url"))
+        self.close()
+
+    def close(self):
+        try:
+            self.win.destroy()
+        except tk.TclError:
+            pass
+
+
+class CreditsPage:
+    title = "Credits and sources"
+    subtitle = "The services, designs and libraries SHOBS-DATA uses, with the citation each asks for."
+
+    def __init__(self, app: "App", parent):
+        self.app = app
+        self.frame = ttk.Frame(parent, style="Card.TFrame")
+        nav = ttk.Frame(self.frame, style="Card.TFrame")
+        nav.pack(side=tk.BOTTOM, fill=tk.X, pady=(px(app, 8), 0))
+        ttk.Button(nav, text="Save credits as text…", command=self.save_text).pack(side=tk.LEFT)
+        ttk.Button(nav, text="Back", command=self.back).pack(side=tk.RIGHT)
+        self.msg_var = tk.StringVar()
+        self.msg = ttk.Label(nav, textvariable=self.msg_var, style="Card.TLabel")
+        self.msg.pack(side=tk.LEFT, padx=px(app, 10))
+        head = ttk.Frame(self.frame, style="Card.TFrame")
+        head.pack(fill=tk.X, pady=(0, px(app, 8)))
+        ttk.Label(head, text=f"SHOBS-DATA {settings.APP_VERSION}   {cr.COPYRIGHT}", style="Bold.TLabel").pack(anchor="w")
+        self.check_var = tk.BooleanVar(value=bool(app.prefs.get("check_updates", True)))
+        ttk.Checkbutton(head, text="Check for new versions at start (asks GitHub once a day; never downloads "
+                                   "anything)", variable=self.check_var, style="Card.TCheckbutton",
+                        command=self.set_check).pack(
+            anchor="w", pady=(px(app, 2), px(app, 2)))
+        lic = ttk.Label(head, text=cr.LICENSE_LINE, style="Card.TLabel", justify=tk.LEFT)
+        lic.pack(anchor="w", fill=tk.X)
+        style_follow(lic, head, 10)
+        ttk.Label(head, text="How to cite SHOBS-DATA", style="Section.TLabel").pack(anchor="w", pady=(px(app, 6), 0))
+        cl = ttk.Label(head, text=cr.citation_text(settings.APP_VERSION), style="Card.TLabel", justify=tk.LEFT)
+        cl.pack(anchor="w", fill=tk.X)
+        style_follow(cl, head, 10)
+        tf = ttk.Frame(self.frame, style="Card.TFrame")
+        tf.pack(fill=tk.BOTH, expand=True)
+        self.text = tk.Text(tf, wrap="word", font=style.font(10), background="#ffffff", foreground=style.TEXT,
+                            relief="flat", padx=px(app, 8), pady=px(app, 8), height=10)
+        vb = ttk.Scrollbar(tf, orient=tk.VERTICAL, command=self.text.yview)
+        self.text.configure(yscrollcommand=vb.set)
+        vb.pack(side=tk.RIGHT, fill=tk.Y)
+        self.text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self.text.insert("1.0", cr.credits_text())
+        self.text.configure(state="disabled")
+
+    def refresh(self):
+        pass
+
+    def set_check(self):
+        self.app.prefs["check_updates"] = bool(self.check_var.get())
+        settings.save(self.app.prefs)
+        if not self.check_var.get():
+            self.app.clear_update()
+
+    def back(self):
+        self.app.show_page(self.app.page_index if self.app.page_index is not None else 0)
+
+    def save_text(self, path: str | None = None):
+        if path is None:
+            path = filedialog.asksaveasfilename(parent=self.app, defaultextension=".txt",
+                                                initialfile="SHOBS-DATA credits.txt", filetypes=[("Text", "*.txt")])
+        if not path:
+            return
+        try:
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(f"SHOBS-DATA {settings.APP_VERSION}\n{cr.COPYRIGHT}\n{cr.LICENSE_LINE}\n\n"
+                         f"How to cite: {cr.citation_text(settings.APP_VERSION)}\n\n" + cr.credits_text())
+        except OSError as exc:
+            self.msg_var.set(f"✖ Not saved ({exc.strerror or exc}).")
+            return
+        self.msg_var.set(f"✔ Saved {os.path.basename(path)}.")
 
 
 def main():

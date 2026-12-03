@@ -34,8 +34,15 @@ cloud-hit, a button offers **Leave out the 108 cloud-hit frames**:
 **SHOBS-FLUX** adds the verdict to the line under a **Folder of lights** on its Sky page, as a plain note. FLUX still
 judges the night itself, in its clear (photometric) stretches; no frame is left out because of SHOBS-DATA.
 
-A results file that can't be used (damaged, or written by a newer SHOBS-DATA than the program reading it) is named as
-such and never acted on. Frames added to a night after its check are not judged; SHOBS-P says how many.
+A frame counts as checked only when its folder, name and size all match the frame the check looked at, so a frame
+copied in later with a repeated name, or a frame in another folder of the night with the same name, is never taken
+for a checked one. The night's lights may sit in a folder named Lights, Light or Science (or one such as **Lights
+post-flip**), or one or two folders inside it.
+
+A results file that can't be used is named as such and never acted on: a damaged file, one written by a newer
+SHOBS-DATA than the program reading it, or one made for other frames (a capture folder used again for another night
+keeps the old result: when none of the folder's frames is one the check looked at, the old result is not used).
+Frames added to a night after its check are not judged; SHOBS-P says how many.
 
 ## For the curious: the link file
 

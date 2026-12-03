@@ -1004,8 +1004,14 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
     unit = "″" if in_arcsec else " px"
     donut = sum(f["donut"] for f in frames) > 0.5 * n
     for i, f in enumerate(frames):
+        try:
+            size = os.path.getsize(f["path"])
+        except OSError:
+            size = None
         res["frames"].append({
-            "file": f["file"], "time": f["time"].strftime("%Y-%m-%dT%H:%M:%SZ") if f["time"] else None,
+            # 1.0.0 (M6 review S4/S5): size and (on writing) the frame's folder inside the night, so SHOBS-P and FLUX
+            # match a frame by folder, name and size, never by name alone
+            "file": f["file"], "size": size, "_path": f["path"], "time": f["time"].strftime("%Y-%m-%dT%H:%M:%SZ") if f["time"] else None,
             "exptime": f["exptime"], "starlight_lost_mag": None if loss[i] is None else round(loss[i], 3),
             "not_measured": why[i] or None,
             "sky_adu": None if f["sky"] is None else round(f["sky"], 1),
@@ -1262,6 +1268,19 @@ def write(folder: str, res: dict, in_library: bool = True) -> str:
     p = result_path(folder, in_library)
     out = _clean(dict(res))
     out["folder"] = folder
+    frames = []
+    for f in out.get("frames") or []:
+        f = dict(f)
+        frame_path = f.pop("_path", None)
+        if frame_path:   # the frame's folder relative to the result's folder, with / (1.0.0, M6 review S5)
+            try:
+                rel = os.path.relpath(os.path.dirname(os.path.abspath(frame_path)), os.path.abspath(folder))
+            except ValueError:   # another drive (Windows)
+                rel = None
+            if rel is not None and not rel.startswith(".."):
+                f["dir"] = "" if rel == "." else rel.replace(os.sep, "/")
+        frames.append(f)
+    out["frames"] = frames
     settings.write_json(p, out)
     return p
 
@@ -1287,7 +1306,7 @@ def read(folder: str, in_library: bool = True) -> dict | None:
         return {"problem": KEEP_PROBLEMS[1]}
     if v > FORMAT_VERSION:
         return {"problem": KEEP_PROBLEMS[0]}
-    if got.get("verdict") not in VERDICT_WORDS:
+    if not isinstance(got.get("verdict"), str) or got.get("verdict") not in VERDICT_WORDS:   # M6 review S8
         return {"problem": "its results file has no verdict"}
     if not _shaped(got):
         return {"problem": "its results file can't be read"}

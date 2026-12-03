@@ -1,0 +1,28 @@
+# 13. Credits, citing and new versions
+
+## Credits and sources
+
+The **Credits and sources** button at the bottom of the sidebar opens a page listing every service, design and library
+SHOBS-DATA uses, with the citation each asks for. **Save credits as text…** writes the whole page to a text file;
+**Back** returns to the page you were on.
+
+## How to cite SHOBS-DATA
+
+The page shows the citation for the version you have, for example:
+
+*Armbrust, J. W., and Shiloh Hill Observatory, SHOBS-DATA: Shiloh Hill Observatory Data Ingest and Library, version
+1.0.0, https://github.com/SHOBS-S/SHOBS-DATA*
+
+Once Zenodo has archived a release, the citation gives its DOI instead of the web address. `CITATION.cff` in the
+program folder has the same details for citation tools.
+
+## New versions
+
+At start, a few seconds after the window opens, SHOBS-DATA asks GitHub whether a newer release is out, at most once a
+day. Nothing about you is sent, and it never downloads or installs anything. When there is one, a link on the right of
+the status strip says so, for example **SHOBS-DATA 1.0.1 is available — click for details**. Clicking it opens a
+**New version** window listing what the release brings, with **Open release page**, where the zip and this manual
+are. Install it the way you installed this one: your library and settings are kept.
+
+With no internet, or if GitHub does not answer, nothing is shown. To stop the check, untick **Check for new versions
+at start** on the Credits and sources page.
