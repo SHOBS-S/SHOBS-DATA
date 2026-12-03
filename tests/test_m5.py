@@ -167,7 +167,7 @@ def test_plain_gap_is_a_gap(tmp_path):
     folder, paths = night(tmp_path, gap_at=15)
     r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
     g = dict(r["checks"])["Gaps"]
-    assert g.startswith("One:") and "meridian" not in g and "(27 min)" in g
+    assert g.startswith("One:") and "meridian" not in g and "(26 min)" in g      # end of one to start of next
 
 
 def test_target_over_the_linear_limit(tmp_path):
@@ -190,12 +190,15 @@ def test_simbad_answer_is_cached_with_proper_motion(tmp_path):
     def ask(name):
         calls.append(name)
         return (348.3207, 57.1684, 2075.0, 419.0)
-    assert qc.target_position("HD 219134 b", ask=ask)[4] == "SIMBAD"
-    assert qc.target_position("HD 219134 b", ask=ask)[4] == "SIMBAD (remembered)"
+    assert qc.target_position("HD 219134 b", ask=ask)[0][4] == "SIMBAD"
+    assert qc.target_position("HD 219134 b", ask=ask)[0][4] == "SIMBAD (remembered)"
     assert calls == ["HD 219134"]
     ra, dec = qc.at_epoch((348.3207, 57.1684, 2075.0, 419.0), datetime(2026, 12, 3, tzinfo=timezone.utc))
     assert abs((ra - 348.3207) * np.cos(np.radians(57.17)) * 3600 - 55.0) < 1.0   # ~2″/yr for ~27 yr
-    assert qc.target_position("Nowhere", ask=no_simbad) is None
+    pos, why = qc.target_position("Nowhere", ask=no_simbad)
+    assert pos is None and "did not answer" in why
+    pos, why = qc.target_position("Nowhere", ask=lambda _n: qc.NOT_KNOWN)
+    assert pos is None and "does not know" in why
 
 
 def test_j_names():
@@ -205,6 +208,8 @@ def test_j_names():
     assert qc.coords_from_name("HD 219134") is None
     assert qc.star_name("HD 219134 b") == "HD 219134" and qc.star_name("TOI-2046b") == "TOI-2046"
     assert qc.star_name("BL Cam") == "BL Cam"
+    assert qc.star_name("TOI-3462.01") == "TOI-3462" and qc.star_name("NGC 7000 d") == "NGC 7000 d"
+    assert qc.coords_from_name("2MASS J02486020+5052548") is None             # 60 seconds
 
 
 def test_short_exposures_do_not_judge_the_sky(tmp_path):
@@ -219,6 +224,17 @@ def test_stretched_stars_are_a_plain_note(tmp_path):
     assert "25 frames over 1.5" in dict(r["checks"])["Star shape"]
     assert r["verdict"] == qc.OK and any("Stretched" in n for n in r["notes"])
     assert not any(n.startswith(("⚠", "✖")) for n in r["notes"])
+
+
+def test_most_frames_unreadable_is_not_checked(tmp_path):
+    folder, paths = night(tmp_path, n=22)
+    for p in paths[:12]:
+        with open(p, "r+b") as fh:
+            fh.truncate(5000)
+    with pytest.raises(qc.NotChecked):
+        qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
+    with pytest.raises(qc.NotChecked):
+        qc.check([], "x", {}, ask=no_simbad)
 
 
 def test_unreadable_frame_is_skipped_and_said(tmp_path):
@@ -403,13 +419,205 @@ def test_a_sinking_target_is_not_taken_for_cloud(tmp_path):
 
 
 def test_airmass_from_site_and_wcs():
-    from astropy.wcs import WCS
     h = {"SITELAT": 35.3, "SITELONG": -81.94}
-    w = WCS(naxis=2)
-    w.wcs.ctype = ["RA---TAN", "DEC--TAN"]
-    w.wcs.crval = [42.05, 50.88]
-    w.wcs.crpix = [50, 50]
-    w.wcs.cdelt = [-0.001, 0.001]
-    x = qc.airmass_of(h, w, (100, 100), datetime(2026, 12, 3, 9, 30, tzinfo=timezone.utc))
+    when = datetime(2026, 12, 3, 9, 30, tzinfo=timezone.utc)
+    x = qc.airmass_of(h, (42.05, 50.88), when)
     assert 2.1 < x < 2.4                                    # altitude ~26°
-    assert qc.airmass_of({}, w, (100, 100), datetime(2026, 12, 3, 9, 30, tzinfo=timezone.utc)) is None
+    assert abs(qc.airmass_of({"SITELAT": "35 18 10", "SITELONG": -81.94}, (42.05, 50.88), when) - x) < 0.01
+    assert qc.airmass_of({}, (42.05, 50.88), when) is None
+
+
+# ---- the review's cases (Fable, 3 Dec 2026) -------------------------------------------------------------------------
+def test_review_m1_starless_frames_are_cloud_not_clear(tmp_path):
+    folder, paths = night(tmp_path, n=50, dims=lambda i: 12.0 if i >= 20 else 0.0)   # the last 30: no stars at all
+    r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
+    assert r["verdict"] == qc.MARGINAL and r["n_cloud"] == 30, (r["summary"], r["n_cloud"])   # 60 %, 20 usable
+    assert "Clear" not in r["summary"]
+    assert "too few stars to measure" in dict(r["checks"])["Clouds"]
+    folder2, paths2 = night(tmp_path / "b", n=25, dims=lambda i: 12.0)               # every frame starless
+    r = qc.check(paths2, "2MASS J02481220+5052548", {}, ask=no_simbad)
+    assert r["verdict"] == qc.BAD and r["summary"].startswith("No stars on any frame")
+
+
+def test_review_m2_a_whole_flipped_pointing_under_cloud_shows(tmp_path):
+    folder, paths = night(tmp_path, n=50, flip_at=25, gap_at=25, dims=lambda i: 1.5 if i >= 25 else 0.0)
+    r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
+    lost = [f["starlight_lost_mag"] for f in r["frames"]]
+    assert all(v is not None and abs(v - 1.5) < 0.15 for v in lost[25:]), lost[25:]
+    assert r["n_cloud"] == 25 and r["verdict"] == qc.MARGINAL
+
+
+def test_review_m3_a_shorter_exposure_is_not_cloud(tmp_path):
+    folder = tmp_path / "W" / "Variables" / "S" / "2Dec26"
+    paths = []
+    t = datetime(2026, 12, 3, 0, 0, tzinfo=timezone.utc)
+    for i in range(40):
+        exp = 60.0 if i < 20 else 30.0
+        paths.append(star_frame(str(folder / "Lights" / f"L_{i:04d}.fit"), t + timedelta(minutes=2 * i),
+                                dim=0.0 if i < 20 else 0.7526, exptime=exp, seed=i))       # half the light in 30 s
+    r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
+    assert r["n_cloud"] == 0 and r["verdict"] == qc.OK, [f["starlight_lost_mag"] for f in r["frames"]]
+
+
+def test_review_m3_another_filter_is_its_own_pointing(tmp_path):
+    folder, paths = night(tmp_path, n=40, dims=lambda i: 1.2 if i % 2 else 0.0)        # B is 1.2 mag fainter than V
+    for i, p in enumerate(paths):
+        with fits.open(p, mode="update") as hd:
+            hd[0].header["FILTER"] = "B" if i % 2 else "V"
+    r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
+    assert r["n_cloud"] == 0, [f["starlight_lost_mag"] for f in r["frames"]]
+
+
+def test_review_s3_s4_no_neighbour_and_no_hot_pixel_as_the_target(tmp_path):
+    ra, dec = qc.coords_from_name("2MASS J02481220+5052548")
+    folder = tmp_path / "W" / "Variables" / "S" / "2Dec26"
+    paths = []
+    t = datetime(2026, 12, 3, 0, 0, tzinfo=timezone.utc)
+    for i in range(25):
+        p = star_frame(str(folder / "Lights" / f"L_{i:04d}.fit"), t + timedelta(minutes=2 * i), seed=i,
+                       target=(ra + 40 / 3600 / np.cos(np.radians(dec)), dec, 3e6))          # a bright star 40″ away
+        paths.append(p)
+    r = qc.check(paths, "2MASS J02481220+5052548", {"qc_linear": "typed", "qc_linear_adu": 30000}, ask=no_simbad)
+    assert "Not judged: the target was not found" in dict(r["checks"])["Target brightness"]
+    assert r["verdict"] == qc.OK
+    # a hot pixel inside the target's own pixels does not make its peak
+    p = star_frame(str(tmp_path / "hp.fit"), t, target=(ra, dec, 3e4))
+    with fits.open(p, mode="update") as hd:
+        w = __import__("astropy.wcs", fromlist=["WCS"]).WCS(hd[0].header)
+        x, y = w.all_world2pix(ra, dec, 0)
+        hd[0].data[int(round(float(y))), int(round(float(x)))] = 65535
+    f = qc.measure_frame(p)
+    on, peak = qc.find_target(f, (ra, dec))
+    assert on and peak < 30000, peak
+
+
+def test_review_s5_a_place_far_from_the_frames_is_not_believed_nor_cached(tmp_path):
+    folder, paths = night(tmp_path, n=22, target=False)
+    r = qc.check(paths, "Some Star", {}, ask=lambda _n: (180.0, -30.0, 0.0, 0.0))
+    assert "from where these frames point" in dict(r["checks"])["Target on the frame"]
+    assert r["verdict"] == qc.OK
+    assert "some star" not in qc._target_cache()
+
+
+def test_review_s6_back_to_back_long_exposures_have_no_gaps(tmp_path):
+    folder = tmp_path / "W" / "Variables" / "S" / "2Dec26"
+    t = datetime(2026, 12, 3, 0, 0, tzinfo=timezone.utc)
+    paths = [star_frame(str(folder / "Lights" / f"L_{i:04d}.fit"), t + timedelta(seconds=905 * i), exptime=900.0,
+                        seed=i) for i in range(22)]
+    r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
+    assert dict(r["checks"])["Gaps"] == "None over 10 min"
+
+
+def test_review_s7_outside_folders_take_lights_only(tmp_path):
+    folder, paths = night(tmp_path, n=3)
+    lights = os.path.dirname(paths[0])
+    synth.frame(os.path.join(lights, "Dark_0001.fit"), "dark", T0, exptime=60)
+    synth.frame(os.path.join(lights, "Flat_0001.fit"), "flat", T0, exptime=0.01)
+    with open(os.path.join(lights, "._Light_0000.fit"), "wb") as fh:
+        fh.write(b"\x00\x05\x16\x07 apple double")
+    assert sorted(os.path.basename(p) for p in qc.light_files([lights])) == sorted(
+        os.path.basename(p) for p in paths)
+
+
+def test_review_s12_dark_flats_alone_are_not_own_flats(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    synth.library(lib)
+    night0 = datetime(2026, 12, 3, 0, 0)
+    synth.frame(os.path.join(src, "L", "hd.fit"), "light", night0, "HD 219134 b", *HD, exptime=0.75,
+                extra={"FOCUSPOS": 6363})
+    synth.frame(os.path.join(src, "F", "df.fit"), "darkflat", night0 + timedelta(hours=9), exptime=0.025)
+    for i in range(2):
+        synth.frame(os.path.join(src, "F", f"left_{i}.fit"), "flat", night0 - timedelta(hours=14, seconds=-i),
+                    exptime=0.0333, seed=40 + i)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    hd = next(g for g in plan.groups if g.kind == "target" and g.label == "HD 219134 b")
+    assert sorted(os.path.basename(f.path) for f in hd.flats) == ["df.fit", "left_0.fit", "left_1.fit"]
+
+
+def test_review_n4_nan_is_written_as_null(tmp_path):
+    p = qc.write(str(tmp_path), {"verdict": "ok", "x": float("nan"), "y": [float("inf")]})
+    text = open(p).read()
+    assert "NaN" not in text and "Infinity" not in text
+
+
+@needs_display
+def test_review_window_cases(app, tmp_path):
+    import shutil
+    import time as _time
+    import data_app
+    lib, folder = _library_with_nights(tmp_path)
+    app.prefs["library"] = lib
+    settings.save(app.prefs)
+    app.refresh_gates()
+    app.show_page(data_app.QUALITY_PAGE)
+    assert app.jobs.wait(60)
+    q = app.quality_page
+    iid = next(iter(q.items))
+    # S2: a results file from a newer SHOBS-DATA is never written over
+    with open(os.path.join(folder, qc.RESULT_NAME), "w") as fh:
+        json.dump({"format": qc.FORMAT, "format_version": 9, "verdict": "ok"}, fh)
+    q.fill()
+    iid = next(iter(q.items))
+    q.toggle([iid])
+    assert q.run_button.instate(["disabled"]) and "newer SHOBS-DATA" in q.run_why()
+    q.tree.selection_set([iid])
+    assert "newer SHOBS-DATA" in q.again_why()
+    os.remove(os.path.join(folder, qc.RESULT_NAME))
+    q.fill()
+    # S8: a tick hidden by Show says so
+    q.show.set("Checked")
+    q.fill()
+    assert "hidden" in q.run_why()
+    q.show.set("All nights")
+    q.fill()
+    # check it, then S10: the heading colour of an unchecked row is the plain one
+    q.run_button.invoke()
+    assert app.jobs.wait(120)
+    # M4: a frame dated years off does not hang the drawing
+    res = qc.read(folder)
+    res["frames"][0]["time"] = "2000-01-01T00:00:00Z"
+    q.result = res
+    t0 = _time.time()
+    q.draw()
+    assert _time.time() - t0 < 2 and len(q.canvas.find_all()) < 3000
+    # S1: the Lights folder gone: Check again greyed with the reason, the old result kept
+    shutil.move(os.path.join(folder, "Lights"), os.path.join(folder, "Lights_away"))
+    q.fill()
+    iid = next(iter(q.items))
+    q.tree.selection_set([iid])
+    assert "not there" in q.again_why()
+    assert qc.read(folder)["verdict"]
+    shutil.move(os.path.join(folder, "Lights_away"), os.path.join(folder, "Lights"))
+    # N1: an added folder can be taken off the list
+    out = tmp_path / "tester" / "Lights"
+    star_frame(str(out / "a.fit"), datetime(2026, 12, 3, tzinfo=timezone.utc))
+    app.prefs["qc_outside"] = [str(tmp_path / "tester")]
+    q.fill()
+    oid = next(i for i, r in q.items.items() if not r["library"])
+    q.tree.selection_set([oid])
+    assert q.remove_why() == ""
+    app.refresh_gates()
+    q.remove_button.invoke()
+    assert not any(not r["library"] for r in q.items.values()) and app.prefs["qc_outside"] == []
+    q.tree.selection_set([next(iter(q.items))])
+    assert "Select a folder you added" in q.remove_why()
+
+
+@needs_display
+def test_review_s9_nan_in_a_box_greys_save(app, tmp_path):
+    lib = str(tmp_path / "W")
+    os.makedirs(lib)
+    app.prefs["library"] = lib
+    settings.save(app.prefs)
+    sp = app.settings_page
+    sp.library.set(lib)
+    app.probe.now(lib)
+    for bad in ("nan", "inf", "1e999"):
+        sp.qvars["qc_min_usable"].set(bad)
+        assert sp.save_why() == "Each quality-check box needs a number."
+    sp.qvars["qc_min_usable"].set("20")
+    sp.qvars["qc_cloud_mag"].set("0.5004")
+    sp.save()
+    assert sp.save_why() == "Nothing has changed."                     # N11: kept as it is stored
+    sp.qvars["qc_marginal_pct"].set("150")
+    assert sp.save_why() == "The ⚠ Marginal share box must be 1 to 99."

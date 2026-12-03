@@ -1099,6 +1099,13 @@ def _suits(flat, light, tol: float = FLAT_FOCUS_STEPS) -> bool:
         and _focus_ok(flat, light, tol)
 
 
+def _own_flats(g, off_angle: set, off_focus: set) -> bool:
+    """The target has flats (not dark-flats) from its own night that suit it (not flagged at another camera angle or
+    focus)."""
+    return id(g) not in off_angle and id(g) not in off_focus and any(
+        x.kind == "flat" and x.night == g.night for x in g.flats)
+
+
 def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: set | None = None) -> None:
     # M2: frames already calibrated (or masters) are not raw data: they go to Unsorted, apart from the raw frames
     precal = [f for f in frames if f.precal]
@@ -1190,8 +1197,8 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
                 near_all.extend(near)
                 cands = [g for g in near if any(_suits(f, x, plan.flat_focus) for x in g.frames)]
                 if f.focus is None:                   # M5 (was 0.4.1): a flat with no FOCUSPOS can't show it suits a
-                    cands = [g for g in cands         # night that has its own flats: those are what it needs
-                             if not any(x.night == g.night for x in g.flats)]
+                    cands = [g for g in cands         # night that has its own good flats: those are what it needs
+                             if not _own_flats(g, off_angle, off_focus)]
                 if cands:
                     for g in cands:
                         g.flats.append(f)
