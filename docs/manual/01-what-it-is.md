@@ -9,7 +9,7 @@ It exists because most of October's problems at Shiloh Hill were data handling, 
 wrong target, two flat sets in each other's folders, a dark cut short in copying that later stopped a calibration, and
 a lot of copying by hand.
 
-## What 0.4.0 does (milestones M1 to M4)
+## What 0.5.0 does (milestones M1 to M5)
 
 - **Reads every FITS frame's header** in the source: what it is (light, flat, dark, bias), when it was taken, what it
   points at, its exposure, gain and camera angle. It goes by the headers, not by the file or folder names.
@@ -52,8 +52,18 @@ New in 0.4.0 (M4, the ledger; chapter 10, *The ledger*):
   planned**; add a row for anything sent another way. Kept with the night (`night_ledger.json`).
 - The Catalogue's **Sent** column, a **Pending (not sent yet)** choice in its Results filter, and **Mark pending as
   sent…** for results sent before the ledger existed.
-- The sidebar has its final four pages: **Ingest · Quality check · Catalogue · Settings** (Quality check comes with
-  M5). The Ingest log page became **Ingest history…** on the Ingest page.
+- The sidebar has its final four pages: **Ingest · Quality check · Catalogue · Settings**. The Ingest log page became
+  **Ingest history…** on the Ingest page.
+
+New in 0.5.0 (M5, the quality check; chapter 11):
+
+- **The Quality check page** looks at every light frame of the nights you tick, before you reduce them: starlight lost
+  to cloud, the sky, star size and shape, the target (on the frame, under the linear limit) and gaps (the meridian flip
+  named). Each night gets **✔ Worth reducing**, **⚠ Marginal** or **✖ Don't bother**, with plots and a table of checks.
+- It runs only when you press **Run checks**, never touches a frame, and writes one small file in the night folder.
+  Its limits are on the Settings page.
+- **Flats:** a night that has its own focus-matched flats is no longer offered another night's flats that carry no
+  focus position (FOCUSPOS) (chapter 4).
 
 ## What comes later
 
@@ -62,7 +72,7 @@ New in 0.4.0 (M4, the ledger; chapter 10, *The ledger*):
 | M2 (0.2.0, done) | Fixing what the capture got wrong: lights under the wrong OBJECT name (caught by sky position), flats matched by focus and camera angle, dark-library checks for each night |
 | M3 (0.3.0, done) | A catalogue: every night in the library, searchable |
 | M4 (0.4.0, done) | A ledger: where each night's results were reported (AAVSO, ExoClock, ExoFOP…) and what is still pending |
-| M5 | The **Quality check** page: checking a night's frames (yours, MicroObservatory's and others') **before** anyone spends time reducing it |
+| M5 (0.5.0, done) | The **Quality check** page: checking a night's frames (yours and others') **before** anyone spends time reducing it |
 | M6 | SHOBS-P and SHOBS-FLUX open their folder pickers in your library |
 
 ## With the other SHOBS programs

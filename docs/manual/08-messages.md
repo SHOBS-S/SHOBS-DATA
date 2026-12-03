@@ -11,6 +11,7 @@ in SHOBS-P, SHOBS-SCHED and SHOBS-FLUX. When a count is known, the words carry i
 | Reading a source | *Scanning E:\…*, *Reading headers: 120 of 506…*, *Reading the library: target 12 of 41…*, *Guessing the kind of work for BL Cam…*, *Comparing the darks with the library: 12 of 50…* |
 | Copying | *Copying and verifying: file 453 of 506 (TOI-2046 b, 29Nov26)…*, *Replacing the old darks set in W:\Darks\120 Sec…* |
 | Deleting the originals | *Deleting the originals: 120 of 506…* |
+| Quality check | *Checking 2Dec26 · HD219134: frame 61 of 210…*, *…: matching the stars across the night…*, *…: saving the results…* (with *(1 of 3)* when several nights are checked) |
 
 ## Buttons
 
@@ -20,8 +21,7 @@ only to tell you off afterwards.
 
 | Greyed button | Reasons (on hover) |
 |---|---|
-| Ingest, Catalogue (sidebar) | *Choose your library first (Settings).* |
-| Quality check (sidebar) | *Comes in the next version (M5): checks a night's frames before you reduce them.* |
+| Ingest, Quality check, Catalogue (sidebar) | *Choose your library first (Settings).* |
 | Ingest history… (Ingest) | *No ingests yet: every Copy and verify is listed here.* |
 | The other pages (sidebar), while a job runs | *Wait for the running job to finish.* (not while the Catalogue reads the library: you can move between pages then) |
 | Scan | *Choose your library first (Settings).* · *Pick the source first (Browse…).* · *That source folder is not there (is the drive or camera plugged in?).* · *That folder is inside the library (Variables). Pick the SSD or capture folder.* · *That is the library itself. Pick the SSD or capture folder.* · *That is the ASIAIR's own … folder, which it needs: SHOBS-DATA never copies or deletes it. …* |
@@ -29,7 +29,12 @@ only to tell you off afterwards.
 | Open the library | *Choose your library first (Settings).* · *Looking for the library…* · *The library folder is not there (Settings).* |
 | Cancel | *Nothing is running.* |
 | Name fixes… | *No name fixes in this scan: every light points where its OBJECT name says.* · *Done. Scan again to see the next source's name fixes.* · *Wait for the running job to finish.* |
-| Use this library / Save | *Pick the library folder first.* · *That folder does not exist…* · *Nothing has changed.* · *The flat focus window must be a whole number of steps, 1 or more.* |
+| Use this library / Save | *Pick the library folder first.* · *That folder does not exist…* · *Nothing has changed.* · *The flat focus window must be a whole number of steps, 1 or more.* · the quality-check box reasons (chapter 7) |
+| Restore QC defaults (Settings) | *These are the defaults.* |
+| Run checks (Quality check) | *Tick the nights to check first.* · *The ticked nights are checked already: select them and press Check again.* · *Wait for the running job to finish.* |
+| Check again (Quality check) | *Select the nights to check again.* · *Not checked yet: tick them and press Run checks.* · *Wait for the running job to finish.* |
+| Stop (Quality check) | *Nothing is being checked.* |
+| Add a folder… (Quality check) | *Wait for the running job to finish.* |
 | Open this folder (Ingest history) | *Select an ingest above.* · *Looking for its folders…* · *Select an ingest above. (None of its folders is there any more.)* |
 | Read the library again (Catalogue) | *Choose your library first (Settings).* · *Wait for the running job to finish.* |
 | Export CSV… (Catalogue) | *Nothing to export: no nights shown.* |
@@ -72,6 +77,12 @@ only to tell you off afterwards.
 | ⚠ *N FITS files with no frame type (IMAGETYP) are not copied* | The capture program did not say what they are. They stay in the source. |
 | *N frames share a file name with another frame going to the same folder: both are kept…* | Two capture runs numbered from 0001: the second is saved as *name (2).fit*. |
 | *Calling off the scan…* · *Scan called off.* | **Cancel** during a scan. Scan again when you are ready. |
+| *Checked 2 nights. 2Dec26 · HD219134: ⚠ Marginal, …* (Quality check) | The check finished; the verdicts are in the list. |
+| *Stopped before any night was finished: nothing was saved.* (Quality check) | **Stop** was pressed during the first night. Nights finished before Stop keep their results. |
+| ✖ *N nights checked but the results could not be saved (…).* | The night folder could not be written (a read-only drive, say). Details are in `data.log`. |
+| ✖ *The check stopped: …* | Something went wrong reading the frames. Details are in `data.log` (chapter 9). |
+| *That folder is in your library: it is in the list already…* (Add a folder…) | Library nights are listed already; read the library again if the night is new. |
+| *No FITS frames in … or its Lights folder.* (Add a folder…) | Pick the night's folder or its Lights folder. |
 | *The library is inside this source: its folders were left out.* | Information only. |
 | *…: Its flats are from the night of 14Nov26 (no lights that night).* | Dawn or daytime flats joined the night next to them (chapter 4). |
 | ⚠ *N frames with no DATE-OBS go to an Undated night folder.* | The capture program did not write the time. |

@@ -15,8 +15,8 @@ works the same way.
 - **An internet connection** for the install, and for the VSX question when a new target turns up (chapter 4).
   Everything else works without one.
 
-SHOBS-DATA uses two packages on top of Python: **NumPy** and **Astropy** (it decodes every copied frame with Astropy to
-prove its pixel data). The setup installs them for you.
+SHOBS-DATA uses three packages on top of Python: **NumPy**, **SciPy** and **Astropy** (it decodes every copied frame
+with Astropy to prove its pixel data; the quality check finds stars with SciPy). The setup installs them for you.
 
 ## Install Python (Windows)
 
@@ -39,7 +39,7 @@ prove its pixel data). The setup installs them for you.
      the one that works, or `not usable:` and the reason for the others;
    - sets up SHOBS-DATA's own Python environment in `%LOCALAPPDATA%\SHOBS-DATA\python-env` (made from that Python,
      which is left untouched);
-   - installs NumPy and Astropy there;
+   - installs NumPy, SciPy and Astropy there;
    - makes a **SHOBS-DATA** icon on the Desktop and in the Start menu.
 4. When it says `Done. Start SHOBS-DATA from the Desktop icon or the Start menu.`, press any key to close the window.
 
@@ -64,9 +64,10 @@ none of your data and changes none of it. Its sections are:
 
 | Section | What it checks |
 |---|---|
-| 1 Environment | Python, NumPy, Astropy and Tk; that the test writes only to its temporary folder. |
+| 1 Environment | Python, NumPy, SciPy, Astropy and Tk; that the test writes only to its temporary folder. |
 | 2 Names and nights | The night (noon to noon) from the site longitude, east and west; the night-folder styles; Windows-safe names; target names matched across spellings. |
 | 3 A whole ingest | Sorting into existing folders by sky position, flats with their targets, a dark set replacing an old one with its SHOBS-P masters, a damaged frame caught and kept out, a second run finding everything already there, deleting the originals. |
+| 3e The quality check | On synthetic star fields: clouded frames found in magnitudes, a meridian flip named and not taken for cloud, the verdict, the results file, frames never changed, the shared instrument-profile file. |
 | 4 The window | The window opens on the first-run page; every page shows. |
 | 5 Your settings and library | Read only: your library folder and what is in it. Never a failure. |
 

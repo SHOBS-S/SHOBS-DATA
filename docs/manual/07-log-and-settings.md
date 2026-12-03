@@ -29,8 +29,29 @@ every file by name. It is appended to, never rewritten.
 - **Flats** (not shown on the first-run Welcome page): *Flats go with lights within N focuser steps of their focus*
   (FOCUSPOS), as well as at their camera angle; 250 unless you change it. A whole number from 1 to 1,000,000 (*1,250*
   is fine). A change takes effect at the next scan. See *Choosing the flat focus window* below.
-- **Save** is greyed until something has changed (*Nothing has changed.*), while a job runs, and while the flat focus
-  window is not a whole number (*The flat focus window must be a whole number of steps, 1 or more.*).
+- **Quality check** (not shown on the first-run Welcome page): the limits the quality check uses (chapter 11). A
+  change takes effect the next time you press **Run checks** or **Check again**; nights already checked keep their
+  verdict until you check them again.
+
+  | Setting | Default | What it does |
+  |---|---|---|
+  | A frame is cloud-hit when its stars lose … mag | 0.5 | Against the night's clearest frames (0.5 mag is about 37 % of the light). 0.05 to 5. |
+  | Night is ⚠ Marginal when cloud-hit frames pass … % | 20 | Below this, with nothing else wrong: ✔. Whole number, 1 to 99. |
+  | Night is ✖ Don't bother when cloud-hit frames pass … % | 80 | Must be bigger than the Marginal share. Whole number, 2 to 100. |
+  | … or when usable frames are fewer than … frames | 20 | Usable: not cloud-hit, target on the frame, under the linear limit. |
+  | Note a gap between frames longer than … min | 10 | A plain note; a gap where the field turns is named the meridian flip. |
+  | Note frames whose stars grow by more than … % | 30 | Star size against the night's typical. |
+  | Note stars stretched more than … × round | 1.5 | Skipped when the stars are defocused donuts. |
+  | Linear limit for the target's peak | from the SHOBS-FLUX camera profile | Or **typed:** a number of ADU. With no FLUX profile for the frames' camera, the typed number is used; with none typed, the target's peak is listed but not judged. |
+
+  **Restore QC defaults** puts the table's defaults back in the boxes (press **Save** to keep them). It is greyed
+  when the boxes already hold the defaults (*These are the defaults.*).
+- **Save** is greyed until something has changed (*Nothing has changed.*), while a job runs, while the flat focus
+  window is not a whole number (*The flat focus window must be a whole number of steps, 1 or more.*), and while a
+  quality-check box can't be used (*Each quality-check box needs a number.* · *The % boxes, frames and minutes need
+  whole numbers.* · *A quality-check box is out of range (… to …).* · *The ✖ Don't bother share must be bigger than
+  the ⚠ Marginal share.* · *The typed linear limit must be a whole number of ADU, 100 or more.* · *Type the linear
+  limit (ADU), or choose the SHOBS-FLUX camera profile.*).
 
 ### Choosing the flat focus window
 

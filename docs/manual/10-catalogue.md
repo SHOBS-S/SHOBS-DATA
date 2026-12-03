@@ -197,4 +197,4 @@ library was read is left as it is).
 The status bar on a night's page says what is pending (*2 results pending (ExoClock, ExoFOP).*), and on the list how
 many target-nights have results not sent yet.
 
-Previous: [9. Troubleshooting](09-troubleshooting.md) · Back to the [contents](README.md)
+Previous: [9. Troubleshooting](09-troubleshooting.md) · Next: [11. The quality check](11-quality-check.md)

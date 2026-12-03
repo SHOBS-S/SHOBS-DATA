@@ -1,11 +1,12 @@
-# SHOBS-DATA User's Manual (version 0.4.0, M4)
+# SHOBS-DATA User's Manual (version 0.5.0, M5)
 
 **Shiloh Hill Observatory Data Ingest and Library (SHOBS-DATA)**
 *Brings each night's frames into your library, every copy proven against its original.*
 
-> 0.4.0 edition, 3 December 2026: the fourth milestone (M4, the ledger of where each night's results went) on top of
-> M3 (the catalogue of every night in your library), M2 (fixing what the capture got wrong) and M1 (verified ingest).
-> Written for SHOBS-DATA 0.4.0 and checked against the program. Screenshots come with the first Windows screenshot session (list in `_shots.md`).
+> 0.5.0 edition, 3 December 2026: the fifth milestone (M5, the quality check of a night's frames before you reduce
+> them) on top of M4 (the ledger of where each night's results went), M3 (the catalogue of every night in your library),
+> M2 (fixing what the capture got wrong) and M1 (verified ingest). Written for SHOBS-DATA 0.5.0 and checked against the
+> program. Screenshots come with the first Windows screenshot session (list in `_shots.md`).
 > Each chapter is its own file in this folder; this page is the table of contents.
 
 ## Part 1: Getting started
@@ -40,3 +41,6 @@
 10. **[The Catalogue](10-catalogue.md)**: every night in your library, grouped by night or by target, finding a star,
     a night's own page, night notes, the series that hold each night, links that show where each file is, and the
     **ledger**: where each night's results went and what is still pending.
+11. **[The quality check](11-quality-check.md)**: checking a night's frames before you reduce them: clouds, the sky,
+    star size and shape, the target and gaps; the verdicts; what each check does; checking a folder outside the
+    library.

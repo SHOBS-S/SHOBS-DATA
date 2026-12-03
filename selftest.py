@@ -3,10 +3,11 @@ goes to a temporary folder (SHOBS_DATA_HOME and a synthetic SSD and library), ne
 
 The log goes to selftest_log.txt next to this file and a copy to Downloads\\SHOBS-DATA_selftest_log.txt.
 Sections:
-  1 environment (Python, NumPy, Astropy, Tkinter)
+  1 environment (Python, NumPy, SciPy, Astropy, Tkinter)
   2 names and nights (noon to noon from the site longitude, the night-folder styles, Windows-safe names)
   3 a whole ingest on a synthetic SSD and library: sorting, the Work guess, copy + verify, a damaged frame caught,
     the dark/bias replacement, a second run finding everything already there, deleting the originals
+  3e the quality check (M5) on synthetic star fields: clear, clouded, a meridian flip; the frames never changed
   4 the window (every page) — needs a display
   5 your settings and library (read only; reported, never a failure)
 """
@@ -59,10 +60,11 @@ def section(title: str, fn) -> None:
 def s1_environment():
     import numpy
     import astropy
+    import scipy
     import tkinter
     import settings
     say(f"  Python {sys.version.split()[0]} ({sys.executable})")
-    say(f"  NumPy {numpy.__version__}, Astropy {astropy.__version__}, Tk {tkinter.TkVersion}")
+    say(f"  NumPy {numpy.__version__}, SciPy {scipy.__version__}, Astropy {astropy.__version__}, Tk {tkinter.TkVersion}")
     check("data folder points at the test folder", settings.data_dir().startswith(TMP))
 
 
@@ -286,6 +288,55 @@ def s4_window():
         app.destroy()
 
 
+def s3m5_quality():
+    import numpy as np
+    from astropy.io import fits
+    from datetime import timedelta
+    import qc
+    import shobs_profile as sp
+    check("shobs_profile.py is the shared 1.2.0 copy and checks itself",
+          sp.SHOBS_PROFILE_VERSION == "1.2.0" and sp.self_check() == [], ", ".join(sp.self_check()))
+    folder = os.path.join(TMP, "qcW", "Variables", "Star", "2Dec26")
+    lights = os.path.join(folder, "Lights")
+    os.makedirs(lights)
+    rng = np.random.default_rng(1)
+    ny, nx, scale = 120, 160, 2.0 / 3600
+    sx, sy, sf = rng.uniform(8, nx - 8, 30), rng.uniform(8, ny - 8, 30), 10 ** rng.uniform(3.6, 5.0, 30)
+    yy, xx = np.mgrid[0:ny, 0:nx]
+    t = datetime(2026, 12, 3, 0, 0, tzinfo=timezone.utc)
+    paths = []
+    for i in range(24):
+        flip = i >= 12
+        dim = 1.0 if 4 <= i < 8 else 0.0
+        img = np.full((ny, nx), 800.0)
+        for x, y, f in zip(sx, sy, sf * 10 ** (-0.4 * dim)):
+            x, y = (nx - 1 - x, ny - 1 - y) if flip else (x, y)
+            img += f / (2 * np.pi * 1.1 ** 2) * np.exp(-0.5 * (((xx - x) / 1.1) ** 2 + ((yy - y) / 1.1) ** 2))
+        h = fits.Header()
+        sg = -1 if flip else 1
+        h.update({"CTYPE1": "RA---TAN", "CTYPE2": "DEC--TAN", "CRVAL1": 42.05, "CRVAL2": 50.88,
+                  "CRPIX1": (nx + 1) / 2, "CRPIX2": (ny + 1) / 2, "CD1_1": -scale * sg, "CD2_2": scale * sg,
+                  "CD1_2": 0.0, "CD2_1": 0.0, "EXPTIME": 60.0, "DATE-OBS": t.strftime("%Y-%m-%dT%H:%M:%S"),
+                  "IMAGETYP": "Light", "OBJECT": "Star"})
+        p = os.path.join(lights, f"Light_{i:04d}.fit")
+        fits.PrimaryHDU(rng.poisson(img).astype(np.uint16), h).writeto(p)
+        paths.append(p)
+        t += timedelta(minutes=30 if i == 11 else 2)
+    before = {p: open(p, "rb").read() for p in paths}
+    res = qc.check(paths, "Star", {}, ask=lambda _n: None)
+    lost = [f["starlight_lost_mag"] for f in res["frames"]]
+    check("four clouded frames found, about 1 mag each", res["n_cloud"] == 4 and
+          all(abs(v - 1.0) < 0.15 for v in lost[4:8]), str([round(v, 2) for v in lost]))
+    check("the meridian flip is named, not taken for cloud", res["gaps"] and res["gaps"][0]["meridian_flip"])
+    check("verdict ✔ Worth reducing (4 of 24 cloud-hit is under the default 20 %)", res["verdict"] == qc.OK,
+          res["verdict"])
+    qc.write(folder, res)
+    check("the results file reads back", qc.read(folder)["verdict"] == res["verdict"])
+    check("the frames were not changed", all(open(p, "rb").read() == b for p, b in before.items()))
+    check("nothing else written into the night folder", sorted(os.listdir(folder)) == ["Lights", qc.RESULT_NAME])
+    check("J-names give the target's place", qc.coords_from_name("2MASS J02481220+5052548") is not None)
+
+
 def s5_yours():
     import json
     p = os.path.join(REAL_DATA, "data_settings.json")
@@ -315,6 +366,7 @@ def main() -> int:
     section("3b M2: fixing what the capture got wrong", s3m2_fix)
     section("3c M3: the catalogue", s3m3_catalogue)
     section("3d M4: the ledger", s3m4_ledger)
+    section("3e M5: the quality check", s3m5_quality)
     section("4  The window", s4_window)
     section("5  Your settings and library (read only)", s5_yours)
     say("")
