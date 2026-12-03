@@ -346,14 +346,15 @@ def measure_frame(path: str, header: dict | None = None, data: np.ndarray | None
     donut = False
     if good:
         rads, centres = [], 0
-        for s in good[:25]:
+        for q, s in enumerate(good[:25]):
             r = _hfr(sub, s["x"], s["y"], max(6.0, 3 * math.sqrt(s["npix"] / math.pi)))
             if r:
                 rads.append(r)
-            if _hollow(sub, s["x"], s["y"], r):
+            if q < 8 and _hollow(sub, s["x"], s["y"], r):      # the brightest few: faint ones are too noisy
                 centres += 1
         hfr = float(np.median(rads)) if rads else None
-        donut = len(good[:25]) >= 3 and centres > 0.5 * len(good[:25])
+        top = min(len(good), 8)
+        donut = top >= 3 and centres >= 0.5 * top
     rap = min(max(3.0 * (hfr or 2.0), 3.0), 60.0)
     for s in stars:
         s["flux"] = _aperture(sub, s["x"], s["y"], rap)
@@ -485,25 +486,58 @@ def starlight_loss(frames: list) -> list:
             m = int(d.argmin())
             if d[m] < tol * 1.5 and not st and fx > 0 and np.isnan(table[i, m]):
                 table[i, m] = fx
-    good_cols = np.sum(~np.isnan(table), axis=0) >= max(3, 0.2 * len(frames))
+    seg = segments(frames)
+    good_cols = np.sum(~np.isnan(table), axis=0) >= 3
     table = table[:, good_cols]
     if not table.shape[1]:
         return [None] * len(frames)
+    out = [None] * len(frames)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        top = np.nanpercentile(table, 90, axis=0)
-        out = []
-        for i in range(len(frames)):
-            row = table[i]
-            ok = ~np.isnan(row)
-            if ok.sum() < 3:
-                out.append(None)
-                continue
-            out.append(float(np.median(-2.5 * np.log10(row[ok] / top[ok]))))
+        whole = np.nanpercentile(table, 90, axis=0)
+        for g in sorted(set(seg)):
+            rows = [i for i in range(len(frames)) if seg[i] == g]
+            part = table[rows]
+            # each star against its own best IN THIS POINTING: after a flip or recentre a star sits elsewhere on the
+            # chip, and uncalibrated frames lose light towards the edges (vignetting), so pointings are not mixed
+            top = np.nanpercentile(part, 90, axis=0) if len(rows) >= 5 else whole
+            seen = np.sum(~np.isnan(part), axis=0)
+            top = np.where(seen >= min(3, len(rows)), top, np.nan) if len(rows) >= 5 else top
+            for i in rows:
+                row = table[i]
+                ok = ~np.isnan(row) & ~np.isnan(top)
+                if ok.sum() >= 3:
+                    out[i] = float(np.median(-2.5 * np.log10(row[ok] / top[ok])))
     vals = [v for v in out if v is not None]
     if vals:                                       # 0 = the clearest frames of the night
         zero = float(np.percentile(vals, 5))
         out = [None if v is None else max(v - zero, 0.0) for v in out]
+    return out
+
+
+def segments(frames: list) -> list:
+    """A pointing number per frame: a new one where the field turns (meridian flip) or moves more than 2′ (a
+    recentre), or, with no WCS, shifts more than 100 pixels."""
+    out, g, prev = [], 0, None
+    for f in frames:
+        cur = None
+        w = f.get("wcs")
+        ny, nx = f["shape"]
+        if w is not None:
+            try:
+                ra, dec = w.all_pix2world([nx / 2], [ny / 2], 0)
+                cur = ("sky", float(ra[0]), float(dec[0]), f.get("rotation"))
+            except Exception:
+                cur = None
+        if prev is not None and cur is not None and prev[0] == "sky":
+            cd = math.cos(math.radians(cur[2]))
+            moved = math.hypot((cur[1] - prev[1]) * cd, cur[2] - prev[2]) * 3600 > 120
+            turned = (cur[3] is not None and prev[3] is not None
+                      and abs(((cur[3] - prev[3] + 180) % 360) - 180) > 90)
+            if moved or turned:
+                g += 1
+        out.append(g)
+        prev = cur if cur is not None else prev
     return out
 
 
