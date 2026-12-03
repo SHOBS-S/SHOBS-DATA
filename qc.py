@@ -73,8 +73,10 @@ EXTINCTION = 0.20                      # mag per airmass: a frame's light is fir
                                        # a target sinking in the west is not taken for cloud (only frames whose
                                        # airmass is known: AIRMASS in the header, or the site and the frame's WCS)
 RECENTRE_ARCSEC = 120.0                # a pointing that moved more than this is a new pointing (a recentre)
-TIE_MAG = 0.2                          # a pure flip's pointing whose stars are this much fainter than the other
-                                       # pointing's at the same place: the difference is cloud, put back in
+TIE_MAG = 0.5                          # a pure flip's pointing whose stars are MORE than this fainter than the other
+                                       # pointing's at the same place: the difference is cloud, put back in. Smaller
+                                       # steps at a flip are the rig, not the sky: 2Dec26 HD 219134 showed 0.37 mag
+                                       # at the flip, and SHOBS-P's clearest frame of the night came right after it
 FAR_DEG = 3.0                          # a looked-up place this far from where the frames point is not believed
 
 
@@ -674,7 +676,7 @@ def starlight_loss(frames: list) -> tuple[list, list]:
             top = np.nanpercentile(part, 90, axis=0)
             tops[g] = np.where(seen >= min(3, len(rows)), top, np.nan)
         # pointings at the same place (a flip with no recentre) are tied: a pointing fainter than the best one there
-        # by more than vignetting can explain lost that light to cloud
+        # by more than a flip's own step (TIE_MAG) lost that light to cloud
         offset = {g: 0.0 for g in tops}
         by_place: dict = {}
         for g in tops:

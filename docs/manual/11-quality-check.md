@@ -82,7 +82,9 @@ time; with neither, the frame is compared as it is.
 After a **recentre** (the field moved more than 2′) the stars sit on another part of the chip, and uncalibrated frames
 lose light towards the edges, so each pointing is compared within itself. After a **meridian flip with no recentre**
 the stars sit where they were (turned half a turn about the centre), so the two sides are tied together again: a whole
-side under cloud still shows as cloud.
+side more than 0.5 mag fainter than the other still shows as cloud. A smaller step at the flip is the telescope, not the
+sky (on 2Dec26 HD 219134 the light stepped down 0.37 mag at the flip, and SHOBS-P's clearest frame of the night came
+right after it), so it is left out.
 
 A frame is **cloud-hit** when it lost the Settings amount (0.5 mag, about 37 % of the light) or more, or when it has
 too few stars to measure on a night where other frames could be measured (lost more than can be measured).
