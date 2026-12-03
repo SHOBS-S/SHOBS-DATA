@@ -24,7 +24,7 @@
 5. **[Darks and bias: replacing a set](05-darks-and-bias.md)**: the Darks and Bias folders, the question before a new
    set replaces an old one, the Recycle Bin.
 6. **[Deleting the originals](06-originals.md)**: the question after a verified ingest, what is and is not deleted.
-7. **[The Ingest log and Settings](07-log-and-settings.md)**: every ingest listed, the log in each night folder, the
+7. **[Ingest history and Settings](07-log-and-settings.md)**: every ingest listed, the log in each night folder, the
    Settings page.
 
 ## Part 3: Reference

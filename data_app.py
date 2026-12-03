@@ -1,7 +1,9 @@
-"""SHOBS-DATA: Shiloh Hill Observatory Data Ingest and Library (M1: verified ingest).
+"""SHOBS-DATA: Shiloh Hill Observatory Data Ingest and Library.
 
-Pages: Ingest (scan a source, check where each night goes, Copy and verify), Ingest log, Settings (the library and the
-night-folder names; also the first-run page). The work is in ingest.py; this file is only the window.
+Pages: Ingest (scan a source, check where each night goes, Copy and verify; its Ingest history… window lists every
+ingest), Quality check (M5, greyed until then), Catalogue (every night, its results and, M4, the ledger of where they
+went), Settings (the library and the night-folder names; also the first-run page). The work is in ingest.py,
+catalogue.py and ledger.py; this file is only the window.
 House rules: one busy bar at the lower left with words (counts in the words); every button darkens when pressed and
 is greyed (with the reason on hover) when it cannot work, never a live button that scolds; ✖/⚠ only for things that
 need action; nothing is deleted without asking."""
@@ -15,24 +17,27 @@ import threading
 import time
 import traceback
 import tkinter as tk
+from datetime import date
 from tkinter import filedialog, ttk
 
 import catalogue
 import ingest
+import ledger
 import settings
 import style
 from style import px
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 APP_USER_MODEL_ID = "ShilohHill.SHOBS-DATA"
-PAGES = ("Ingest", "Catalogue", "Ingest log", "Settings")
+PAGES = ("Ingest", "Quality check", "Catalogue", "Settings")
+QUALITY_PAGE = PAGES.index("Quality check")
 SETTINGS_PAGE = PAGES.index("Settings")
 SUBTITLES = {
     "Ingest": "Copy a night's frames from the ASIAIR, the camera's own storage or any folder into your library, each "
               "copy proven against its original. The originals are never changed.",
-    "Catalogue": "Every night in the library, from its folders and each night's ingest log. Folders filed by hand "
-                 "count too. Click any folder or file name to see where it is.",
-    "Ingest log": "Every ingest: when, from where, how many files, and anything that did not verify.",
+    "Catalogue": "Every night in the library and where its results went. Folders filed by hand count too. Click any "
+                 "folder or file name to see where it is.",
+    "Quality check": "Checks a night's frames before anyone reduces them (comes in the next version).",
     "Settings": "Where your library is, how night folders are named, and which flats go with which lights.",
 }
 
@@ -260,14 +265,21 @@ class Gates:
         return widget
 
     def refresh(self):
-        for w, why in self.items:
+        gone = []
+        for item in self.items:
+            w, why = item
             try:
+                if not w.winfo_exists():              # its window was closed (Ingest history, a dialog)
+                    gone.append(item)
+                    continue
                 reason = why()
                 w.state(["disabled"] if reason else ["!disabled"])
             except tk.TclError:
                 pass
             except Exception:
                 traceback.print_exc()
+        for item in gone:
+            self.items.remove(item)
 
 
 def ask(parent, title: str, text: str, buttons: list[tuple[str, str]], safe: str, green: str | None = None) -> str:
@@ -322,6 +334,141 @@ def ask(parent, title: str, text: str, buttons: list[tuple[str, str]], safe: str
     finally:
         parent._asking = False
     return answer["key"]
+
+
+def ledger_problem(name: str, day: str, need_name: bool, today=None) -> str:
+    """Why the ledger dialog's OK is greyed ('' when it can go)."""
+    if need_name and not name.strip():
+        return "Give the row a name (what was sent, e.g. Times of maximum)."
+    if day.strip():
+        d = catalogue.parse_day(day)
+        if d is None:
+            return f"'{day.strip()}' is not a date: type it like 2Dec26 or 2026-12-02, or leave it empty."
+        if d > (today or date.today()):
+            return "That date is still to come: type the day it was sent."
+    return ""
+
+
+def ledger_dialog(app, title: str, intro: str, to: str = "", day: str = "", ref: str = "", name: str | None = None,
+                  status: str | None = None, blank_to: bool = False):
+    """Mark sent… / Add a row…: Sent to, the date (empty = not known) and a reference; for a new row also its name
+    and status. Returns {"to", "day" (date or None), "ref"[, "name", "status"]} or None (Cancel / Escape).
+    Tests answer with a dict in app.answers (its keys override the defaults; day as text) or None."""
+    need_name = name is not None
+
+    def result(vals: dict) -> dict:
+        out = {"to": ledger.one_line(vals["to"]), "day": catalogue.parse_day(vals["day"]) if vals["day"].strip()
+               else None, "ref": ledger.one_line(vals["ref"])}
+        if need_name:
+            out["name"] = ledger.one_line(vals["name"])
+            out["status"] = vals.get("status") or ledger.PENDING
+        return out
+    if getattr(app, "testing", False) and getattr(app, "answers", None) is not None:
+        ans = app.answers.pop(0) if app.answers else None
+        app.asked.append((title, intro))
+        if ans is None:
+            return None
+        vals = {"to": to, "day": day, "ref": ref, "name": name or "", "status": status or ledger.PENDING, **ans}
+        if ledger_problem(vals["name"], vals["day"], need_name):
+            return None                           # the OK button would have been greyed
+        return result(vals)
+    w = tk.Toplevel(app)
+    w.title(title)
+    w.transient(app)
+    w.resizable(False, False)
+    w.configure(background=style.CARD)
+    body = ttk.Frame(w, style="Card.TFrame", padding=(px(w, 20), px(w, 16)))
+    body.pack(fill=tk.BOTH, expand=True)
+    ttk.Label(body, text=title, style="Section.TLabel").pack(anchor="w", pady=(0, px(w, 6)))
+    ttk.Label(body, text=intro, style="Card.TLabel", wraplength=px(w, 520), justify=tk.LEFT).pack(anchor="w")
+    grid = ttk.Frame(body, style="Card.TFrame")
+    grid.pack(anchor="w", fill=tk.X, pady=(px(w, 12), 0))
+    vars_ = {"name": tk.StringVar(value=name or ""), "to": tk.StringVar(value=to), "day": tk.StringVar(value=day),
+             "ref": tk.StringVar(value=ref), "status": tk.StringVar(value=status or ledger.PENDING)}
+    r = 0
+    first = None
+    if need_name:
+        ttk.Label(grid, text="What was sent", style="Bold.TLabel").grid(row=r, column=0, sticky="w", pady=px(w, 3))
+        first = ttk.Entry(grid, textvariable=vars_["name"], width=40)
+        first.grid(row=r, column=1, sticky="w", padx=(px(w, 8), 0))
+        r += 1
+    ttk.Label(grid, text="Sent to", style="Bold.TLabel").grid(row=r, column=0, sticky="w", pady=px(w, 3))
+    cb = ttk.Combobox(grid, textvariable=vars_["to"], values=ledger.PLACES, width=38)
+    cb.grid(row=r, column=1, sticky="w", padx=(px(w, 8), 0))
+    first = first or cb
+    r += 1
+    if blank_to:
+        ttk.Label(grid, text="Empty: each result keeps its own place.", style="Hint.TLabel").grid(
+            row=r, column=1, sticky="w", padx=(px(w, 8), 0))
+        r += 1
+    if need_name:
+        ttk.Label(grid, text="Status", style="Bold.TLabel").grid(row=r, column=0, sticky="w", pady=px(w, 3))
+        sr = ttk.Frame(grid, style="Card.TFrame")
+        sr.grid(row=r, column=1, sticky="w", padx=(px(w, 8), 0))
+        for val in ledger.STATUSES:
+            ttk.Radiobutton(sr, text=STATUS_WORDS[val].replace("✔ ", ""), value=val, variable=vars_["status"],
+                            style="Card.TRadiobutton").pack(side=tk.LEFT, padx=(0, px(w, 12)))
+        r += 1
+    ttk.Label(grid, text="Date", style="Bold.TLabel").grid(row=r, column=0, sticky="w", pady=px(w, 3))
+    dr = ttk.Frame(grid, style="Card.TFrame")
+    dr.grid(row=r, column=1, sticky="w", padx=(px(w, 8), 0))
+    ttk.Entry(dr, textvariable=vars_["day"], width=12).pack(side=tk.LEFT)
+    ttk.Label(dr, text="  e.g. 2Dec26; empty when not known", style="Hint.TLabel").pack(side=tk.LEFT)
+    r += 1
+    ttk.Label(grid, text="Reference / note", style="Bold.TLabel").grid(row=r, column=0, sticky="w", pady=px(w, 3))
+    ttk.Entry(grid, textvariable=vars_["ref"], width=40).grid(row=r, column=1, sticky="w", padx=(px(w, 8), 0))
+    ttk.Label(grid, text="e.g. a WebObs submission, an ExoFOP tag, a DOI or who it was emailed to",
+              style="Hint.TLabel").grid(row=r + 1, column=1, sticky="w", padx=(px(w, 8), 0))
+    why = tk.StringVar()
+    ttk.Label(body, textvariable=why, style="Warn.TLabel", wraplength=px(w, 520)).pack(anchor="w",
+                                                                                         pady=(px(w, 8), 0))
+    answer = {"vals": None}
+
+    def problem() -> str:
+        return ledger_problem(vars_["name"].get(), vars_["day"].get(), need_name)
+
+    def ok(_e=None):
+        if problem():
+            return
+        answer["vals"] = {k: v.get() for k, v in vars_.items()}
+        w.destroy()
+    btns = ttk.Frame(body, style="Card.TFrame")
+    btns.pack(anchor="e", pady=(px(w, 12), 0))
+    ttk.Button(btns, text="Cancel", command=w.destroy).pack(side=tk.LEFT)
+    okb = style.green_button(btns, "Add the row" if need_name else "Mark sent", ok)
+    okb.pack(side=tk.LEFT, padx=(px(w, 8), 0))
+    Tip(okb, problem)
+
+    def watch(*_):
+        p = problem()
+        why.set(f"⚠ {p}" if p and (vars_["day"].get().strip() or not need_name) else "")
+        try:
+            okb.state(["disabled"] if p else ["!disabled"])
+        except tk.TclError:
+            pass
+    for v in vars_.values():
+        v.trace_add("write", watch)
+    watch()
+    w.bind("<Escape>", lambda _e: w.destroy())
+    w.bind("<Return>", ok)
+    w.update_idletasks()
+    try:
+        x = app.winfo_rootx() + (app.winfo_width() - w.winfo_width()) // 2
+        y = app.winfo_rooty() + (app.winfo_height() - w.winfo_height()) // 3
+        w.geometry(f"+{max(0, x)}+{max(0, y)}")
+    except tk.TclError:
+        pass
+    first.focus_set()
+    app._asking = True
+    try:
+        w.grab_set()
+    except tk.TclError:
+        pass
+    try:
+        app.wait_window(w)
+    finally:
+        app._asking = False
+    return result(answer["vals"]) if answer["vals"] is not None else None
 
 
 class Jobs:
@@ -780,6 +927,11 @@ class IngestPage:
             return "" if there else "Looking for the library…" if there is None else \
                 "The library folder is not there (Settings)."
         app.gates.add(self.open_button, open_why)
+        self.history_button = ttk.Button(btns, text="Ingest history…", command=app.show_history)
+        self.history_button.pack(side=tk.LEFT, padx=(px(f, 8), 0))
+        app.gates.add(self.history_button, lambda: "" if os.path.exists(settings.ingest_log_path()) else
+                      "No ingests yet: every Copy and verify is listed here.", "Every ingest: when, from where, how "
+                      "many files, and anything that did not verify")
 
     def refresh(self):
         self.fill()
@@ -883,7 +1035,7 @@ class IngestPage:
             self.scanned.set(f"{src}: no frames to copy.")
             if plan.cut_short:
                 ingest.log_scan_only(plan)
-                self.app.log_page.refresh()
+                self.app.refresh_history()
             bad = next((n for n in plan.notes if n.startswith("✖")), "")
             self.app.set_status(bad or f"No FITS frames to copy in {src}.")
         self.fill()
@@ -1316,7 +1468,7 @@ class IngestPage:
                                        else "Card.TLabel")
         except tk.TclError:
             pass
-        self.app.log_page.refresh()
+        self.app.refresh_history()
         if res.verified_sources and not res.cancelled:
             self.offer_delete(res)
 
@@ -1344,7 +1496,7 @@ class IngestPage:
         if cut:
             text += (f"\n\n{ingest.nof(cut, 'file')} cut short on the source {'was' if cut == 1 else 'were'} never "
                      f"copied and {'stays' if cut == 1 else 'stay'} there too: {'it is' if cut == 1 else 'they are'} "
-                     "listed on the Ingest log page.")
+                     "listed in Ingest history (on the Ingest page).")
         text += "\n\nDeleting can't be undone."
         key = ask(self.app, f"Delete the originals from {src}?", text,
                   [("keep", "Keep them"), ("delete", "Delete the original" if n == 1 else f"Delete the {n} originals")],
@@ -1364,7 +1516,7 @@ class IngestPage:
         n, kept = got
         ingest.note_deleted(n)
         self.app.set_status(delete_words(n, kept))
-        self.app.log_page.refresh()
+        self.app.refresh_history()
 
 
 GUARD = "its copy in the library is not where it was proven"
@@ -1428,9 +1580,13 @@ def show_where(app, path: str) -> None:
         app.set_status(f"⚠ {path} is not there any more: read the library again.")
 
 
-CAT_COLS = ("first", "work", "lights", "flats", "source", "results", "series", "size")
+CAT_COLS = ("first", "work", "lights", "flats", "source", "results", "sent", "series", "size")
 CAT_HEADS = {"first": "Target", "work": "Work", "lights": "Lights", "flats": "Flats", "source": "From",
-             "results": "Night results (Output)", "series": "In a series", "size": "Size"}
+             "results": "Night results (Output)", "sent": "Sent", "series": "In a series", "size": "Size"}
+LEDGER_COLS = ("result", "file", "to", "status", "date", "ref")
+LEDGER_HEADS = {"result": "Result", "file": "File", "to": "Sent to", "status": "Status", "date": "Date",
+                "ref": "Reference / note"}
+STATUS_WORDS = {ledger.PENDING: "Pending", ledger.SENT: "✔ Sent", ledger.NOT_PLANNED: "Not planned"}
 
 
 class CataloguePage:
@@ -1474,12 +1630,12 @@ class CataloguePage:
         ttk.Label(row, text="to", style="Card.TLabel").pack(side=tk.LEFT)
         self.end = tk.StringVar()
         ttk.Entry(row, textvariable=self.end, width=10).pack(side=tk.LEFT, padx=(px(f, 4), px(f, 14)))
-        ttk.Label(row, text="Results", style="Bold.TLabel").pack(side=tk.LEFT)
-        self.results = tk.StringVar(value="Any")
-        ttk.Combobox(row, textvariable=self.results, state="readonly", width=12,
-                     values=("Any", "Reduced", "Not reduced")).pack(side=tk.LEFT, padx=(px(f, 6), 0))
         row2 = ttk.Frame(f, style="Card.TFrame")
         row2.pack(fill=tk.X, pady=(px(f, 6), 0))
+        ttk.Label(row2, text="Results", style="Bold.TLabel").pack(side=tk.LEFT)
+        self.results = tk.StringVar(value="Any")
+        ttk.Combobox(row2, textvariable=self.results, state="readonly", width=21,
+                     values=catalogue.RESULTS_CHOICES).pack(side=tk.LEFT, padx=(px(f, 6), px(f, 24)))
         ttk.Label(row2, text="Group by", style="Bold.TLabel").pack(side=tk.LEFT)
         self.group = tk.StringVar(value="night")
         for val, words in (("night", "Night"), ("target", "Target")):
@@ -1500,12 +1656,12 @@ class CataloguePage:
         self.tree = ttk.Treeview(tf, columns=CAT_COLS, show="tree headings", selectmode="browse", height=12)
         self.tree.heading("#0", text="")
         self.tree.column("#0", width=px(f, 24), stretch=False)
-        widths = {"first": 190, "work": 78, "lights": 96, "flats": 52, "source": 112, "results": 250,
-                  "series": 190, "size": 64}
+        widths = {"first": 150, "work": 72, "lights": 84, "flats": 44, "source": 100, "results": 170,
+                  "sent": 150, "series": 120, "size": 56}
         for c in CAT_COLS:
             self.tree.heading(c, text=CAT_HEADS[c])
             self.tree.column(c, width=px(f, widths[c]), anchor="center" if c in ("flats", "size") else "w",
-                             stretch=c in ("results", "series", "first"))
+                             stretch=c in ("results", "sent", "series", "first"))
         sb = ttk.Scrollbar(tf, orient=tk.VERTICAL, command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
@@ -1513,12 +1669,14 @@ class CataloguePage:
         self.tree.tag_configure("group", background="#eef3f6", font=style.font(10, "bold"))
         self.tree.tag_configure("warn", foreground=style.WARN_FG)
         style.HeadingTips(self.tree, {
-            "results": "What is in the night's Output folder. Where each result was sent (AAVSO, ExoFOP, ExoClock) "
-                       "comes with the ledger (M4).",
+            "results": "What is in the night's Output folder.",
+            "sent": "Where each result went, from the night's ledger (on its page): ✔ sent, or pending (made, not "
+                    "sent yet). Results marked Not planned are left out.",
             "series": "The SHOBS-P series file (.cvseries) that holds this night: the one holding most nights first, "
                       "and how many other series files also hold it. All of them are on the night's page.",
             "source": "Own (ingested) = brought in by SHOBS-DATA; else the camera, or MicroObservatory.",
-            "lights": "Lights and their exposure (+ more lights filed inside the night, e.g. a Defocus Test folder)."})
+            "lights": "Lights and their exposure (+ more lights filed inside the night, e.g. a Defocus Test folder)."},
+            cells=True)
         self.tree.bind("<Double-1>", lambda _e: self.open_night())
         self.tree.bind("<Return>", lambda _e: self.open_night())
         self.tree.bind("<<TreeviewSelect>>", lambda _e: self.on_select())
@@ -1540,8 +1698,19 @@ class CataloguePage:
         self.folder_button = ttk.Button(btns, text="Show its folder", command=self.show_folder)
         self.folder_button.pack(side=tk.LEFT, padx=(px(f, 8), 0))
         app.gates.add(self.folder_button, self.folder_why)
+        self.mark_list_button = ttk.Button(btns, text="Mark pending as sent…", command=self.mark_list_sent)
+        self.mark_list_button.pack(side=tk.LEFT, padx=(px(f, 24), 0))
+        app.gates.add(self.mark_list_button, self.mark_list_why, "Every pending result of the selected night (or of "
+                      "every night under a selected heading) marked sent in one go, e.g. results sent before the "
+                      "ledger existed")
         self.export_row = ttk.Frame(btns, style="Card.TFrame")
         self.export_row.pack(side=tk.LEFT, padx=(px(f, 24), 0))
+        # packed from the bottom up, so on a small window the list (it scrolls) gives way, never the buttons
+        for w in (tf, urow, btns):
+            w.pack_forget()
+        btns.pack(side=tk.BOTTOM, anchor="w", pady=(px(f, 6), 0))
+        urow.pack(side=tk.BOTTOM, fill=tk.X, pady=(px(f, 6), 0))
+        tf.pack(fill=tk.BOTH, expand=True)
         self._fill_job = None
         for v in (self.find, self.work, self.start, self.end, self.results, self.group):
             v.trace_add("write", lambda *_: self.fill_soon())
@@ -1563,7 +1732,8 @@ class CataloguePage:
                 self.app.set_status(line)
         elif sel:
             n = self.rows[sel[0]]
-            self.app.set_status(f"{n.target}, {n.night_label}: {catalogue.results_words(n)} · in a series: "
+            self.app.set_status(f"{n.target}, {n.night_label}: {catalogue.results_words(n)} · sent: "
+                                f"{catalogue.sent_words(n)} · in a series: "
                                 f"{', '.join(s.name for s in n.series) or 'no'}")
         self.app.refresh_gates()
 
@@ -1598,6 +1768,57 @@ class CataloguePage:
     def selected(self):
         sel = self.tree.selection()
         return self.rows.get(sel[0]) if sel else None
+
+    # -- the ledger from the list: every pending result of a night, or of every night under a heading
+    def list_targets(self) -> list:
+        sel = self.tree.selection()
+        if not sel:
+            return []
+        n = self.rows.get(sel[0])
+        return [n] if n is not None else list(getattr(self, "group_nights", {}).get(sel[0], []))
+
+    def mark_list_why(self) -> str:
+        ns = self.list_targets()
+        if not ns:
+            return "Select a night (or a heading, for all its nights)."
+        if self.app.jobs.busy:
+            return "Wait for the running job to finish."
+        if not any(catalogue.is_pending(n) for n in ns if not n.ledger_problem):
+            return "Nothing pending here: every result is marked sent or not planned (or there are none)."
+        return ""
+
+    def mark_list_sent(self):
+        self.flush()
+        if self.mark_list_why():
+            return
+        ns = [n for n in self.list_targets() if not n.ledger_problem and catalogue.is_pending(n)]
+        k = sum(1 for n in ns for r in catalogue.ledger_rows(n) if r.status == ledger.PENDING)
+        what = (f"{ns[0].target}, {ns[0].night_label}" if len(ns) == 1 else
+                f"{ingest.nof(len(ns), 'night')} under this heading")
+        got = ledger_dialog(self.app, "Mark pending as sent", f"Marks the {ingest.nof(k, 'pending result')} of {what} "
+                            "as sent. Leave Sent to empty to keep each result's own place (AAVSO, ExoFOP, ExoClock…), "
+                            "and the date empty when you don't know it.", to="", day="", ref="", blank_to=True)
+        if got is None:
+            return
+        done, bad = 0, []
+        for n in ns:
+            keys = [r.key for r in catalogue.ledger_rows(n) if r.status == ledger.PENDING]
+            try:
+                ledger.change(n.folder, catalogue.result_kinds(n), n.work, keys, ledger.SENT,
+                              to=got["to"] or None, day=got["day"], ref=got["ref"], written_by=settings.WRITTEN_BY)
+                n.ledger = ledger.read(n.folder)
+                done += len(keys)
+            except (OSError, ValueError) as exc:
+                bad.append(f"{n.target} {n.night_label}: {exc}")
+        settings.log(f"ledger: marked {done} sent on {len(ns) - len(bad)} night(s)" +
+                     ("; not written: " + "; ".join(bad) if bad else ""))
+        self.fill()
+        if bad:
+            self.app.set_status(f"✖ Marked {ingest.nof(done, 'result')} sent; could not write the ledger of "
+                                f"{bad[0]}" + (f" (and {len(bad) - 1} more, see {settings.log_path()})"
+                                               if len(bad) > 1 else "") + ".")
+        else:
+            self.app.set_status(f"Marked {ingest.nof(done, 'result')} sent ({what}).")
 
     def refresh(self):
         lib = self.app.prefs.get("library") or ""
@@ -1673,6 +1894,8 @@ class CataloguePage:
     def fill(self):
         t = self.tree
         keep = self.selected()
+        sel = t.selection()
+        keep_head = t.item(sel[0], "values")[0] if sel and keep is None and t.item(sel[0], "values") else None
         t.delete(*t.get_children())
         self.rows = {}
         by_target = self.group.get() == "target"
@@ -1697,6 +1920,7 @@ class CataloguePage:
         sel_iid = None
         self.group_lines = {}
         self.group_roots = {}
+        self.group_nights = {}                      # heading iid → its nights
         for gi, (key, name, ns) in enumerate(groups):
             lights = sum(n.all_lights for n in ns)
             size = catalogue.size_words(sum(n.size for n in ns))
@@ -1709,25 +1933,32 @@ class CataloguePage:
                 ss = sorted(catalogue.target_series(ns), key=lambda s: (-s.n_nights, -s.mtime))
                 ser = (f"{ss[0].name} ({sum(1 for n in ns if ss[0] in n.series)} of {len(ns)})" +
                        (f" +{len(ss) - 1} more" if len(ss) > 1 else "")) if ss else "—"
+                pend = sum(1 for n in ns if catalogue.is_pending(n))
                 cells = (name, " / ".join(sorted({n.work for n in ns})), ingest.nof(len(ns), "night"), "",
-                         f"{red} reduced", when, ser, size)
+                         f"{red} reduced", when, f"{pend} pending" if pend else "", ser, size)
                 sline = catalogue.series_line(ns, self.cat)
                 self.group_lines[name] = catalogue.target_head(name, ns, self.cat) + (" — " + sline if sline else "")
                 self.group_roots[name] = catalogue.target_root(self.cat.library, ns[0])
             else:
                 head = catalogue.night_head(key, ns)
+                pend = sum(1 for n in ns if catalogue.is_pending(n))
                 cells = (head.split(" · ")[0].replace("Night of ", "").split(" (")[0], "", f"{lights} lights", "",
-                         ingest.nof(len({n.key for n in ns}), "target"), f"{red} of {len(ns)} reduced", "", size)
+                         ingest.nof(len({n.key for n in ns}), "target"), f"{red} of {len(ns)} reduced",
+                         f"{pend} pending" if pend else "", "", size)
                 self.group_lines[cells[0]] = head
             gid = t.insert("", tk.END, text="", open=filtered or gi < 3 or len(groups) <= 6, values=cells,
                            tags=("group",))
+            self.group_nights[gid] = ns
+            if keep_head is not None and cells[0] == keep_head:      # a selected heading stays selected
+                sel_iid = gid
             for n in ns:
                 first = n.night_label if by_target else n.target
                 res = catalogue.results_words(n)
+                sent = catalogue.sent_words(n)
                 iid = t.insert(gid, tk.END, text="", values=(
-                    first, n.work, catalogue.lights_words(n), n.n_flats, n.source_words(), res,
+                    first, n.work, catalogue.lights_words(n), n.n_flats, n.source_words(), res, sent,
                     catalogue.series_words(n), catalogue.size_words(n.size)),
-                    tags=("warn",) if res.startswith("⚠") else ())
+                    tags=("warn",) if res.startswith("⚠") or sent.startswith("⚠") else ())
                 self.rows[iid] = n
                 if keep is not None and n.folder == keep.folder:
                     sel_iid = iid
@@ -1760,7 +1991,7 @@ class CataloguePage:
             self.unread_link.configure(text="Show them")
             return
         self.unread_link.configure(text="Hide them")
-        box.pack(fill=tk.X, after=self.unread_label.master)
+        box.pack(side=tk.BOTTOM, fill=tk.X, before=self.unread_label.master)     # just under the 'not read' line
         for rel, why in self.cat.unread:
             r = ttk.Frame(box, style="Card.TFrame")
             r.pack(anchor="w")
@@ -1827,12 +2058,13 @@ class CataloguePage:
         self.text.tag_bind("link", "<Enter>", lambda _e: self.text.configure(cursor="hand2"))
         self.text.tag_bind("link", "<Leave>", lambda _e: self.text.configure(cursor="arrow"))
         self.links: dict = {}                        # tag → path
+        self._build_ledger(f)
         nrow = ttk.Frame(f, style="Card.TFrame")
         nrow.pack(fill=tk.X, pady=(px(f, 8), 0))
         ttk.Label(nrow, text="Night note", style="Section.TLabel").pack(anchor="w")
         ttk.Label(nrow, text="Kept with the night (night_note.txt in its folder) and searched by Find a star.",
                   style="Hint.TLabel").pack(anchor="w")
-        self.note = tk.Text(nrow, height=3, wrap="word", font=style.font(10), relief="solid", borderwidth=1)
+        self.note = tk.Text(nrow, height=2, wrap="word", font=style.font(10), relief="solid", borderwidth=1)
         self.note.pack(fill=tk.X, pady=(px(f, 4), 0))
         btns = ttk.Frame(f, style="Card.TFrame")
         btns.pack(anchor="w", pady=(px(f, 8), 0))
@@ -1845,6 +2077,225 @@ class CataloguePage:
         self.reduce_button = ttk.Button(btns, text="Reduce in SHOBS-P", command=lambda: None)
         self.reduce_button.pack(side=tk.LEFT, padx=(px(f, 24), 0))
         self.app.gates.add(self.reduce_button, lambda: "Comes in a later version (M6): SHOBS-P opening this night.")
+        # packed from the bottom up, so on a small window the frames text (it scrolls) gives way, never the ledger,
+        # the note or the buttons
+        for w in (body, self.ledger_box, nrow, btns):
+            w.pack_forget()
+        btns.pack(side=tk.BOTTOM, anchor="w", pady=(px(f, 8), 0))
+        nrow.pack(side=tk.BOTTOM, fill=tk.X, pady=(px(f, 8), 0))
+        self.ledger_box.pack(side=tk.BOTTOM, fill=tk.X, pady=(px(f, 8), 0))
+        body.pack(fill=tk.BOTH, expand=True)
+
+    def _build_ledger(self, f):
+        """M4: where the night's results went. A row per result usually sent (found in Output) and the rows added by
+        hand; kept in night_ledger.json in the night folder."""
+        box = self.ledger_box = ttk.Frame(f, style="Card.TFrame")
+        box.pack(fill=tk.X, pady=(px(f, 8), 0))
+        ttk.Label(box, text="Ledger: where the results went", style="Section.TLabel").pack(anchor="w")
+        self.ledger_hint = tk.StringVar()
+        self.ledger_hint_label = ttk.Label(box, textvariable=self.ledger_hint, style="Hint.TLabel", justify=tk.LEFT)
+        self.ledger_hint_label.pack(anchor="w", fill=tk.X)
+        style_follow(self.ledger_hint_label, box)
+        tf = ttk.Frame(box, style="Card.TFrame")
+        tf.pack(fill=tk.X, pady=(px(f, 4), 0))
+        lt = self.ledger_tree = ttk.Treeview(tf, columns=LEDGER_COLS, show="headings", selectmode="extended",
+                                             height=4)
+        widths = {"result": 130, "file": 190, "to": 180, "status": 90, "date": 76, "ref": 150}
+        for c in LEDGER_COLS:
+            lt.heading(c, text=LEDGER_HEADS[c])
+            lt.column(c, width=px(f, widths[c]), anchor="w", stretch=c in ("file", "ref"))
+        sb = ttk.Scrollbar(tf, orient=tk.VERTICAL, command=lt.yview)
+        lt.configure(yscrollcommand=sb.set)
+        lt.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        sb.pack(side=tk.LEFT, fill=tk.Y)
+        lt.tag_configure("pending", font=style.font(10, "bold"))
+        lt.tag_configure("quiet", foreground=style.HINT)
+        style.HeadingTips(lt, {
+            "status": "Pending: made, not sent yet. ✔ Sent: where, when and a reference. Not planned: kept out of "
+                      "Pending (e.g. a second report you won't send).",
+            "file": "The result in the night's Output folder (gone = no longer there; the row is kept)."}, cells=True)
+        lt.bind("<<TreeviewSelect>>", lambda _e: self.app.refresh_gates())
+        lt.bind("<Double-1>", lambda _e: self.mark_sent() if not self.mark_why() else None)
+        self.ledger_rows: dict = {}                    # iid → ledger.Row
+        btns = ttk.Frame(box, style="Card.TFrame")
+        btns.pack(anchor="w", pady=(px(f, 6), 0))
+        gates = self.app.gates
+        b = ttk.Button(btns, text="Mark sent…", command=self.mark_sent)
+        b.pack(side=tk.LEFT)
+        gates.add(b, self.mark_why, "Where it went, the date (if known) and a reference; also changes a sent row")
+        b = ttk.Button(btns, text="Not planned", command=lambda: self.set_status_of(ledger.NOT_PLANNED))
+        b.pack(side=tk.LEFT, padx=(px(f, 8), 0))
+        gates.add(b, lambda: self.status_why(ledger.NOT_PLANNED), "Keeps the selected rows out of Pending")
+        b = ttk.Button(btns, text="Pending again", command=lambda: self.set_status_of(ledger.PENDING))
+        b.pack(side=tk.LEFT, padx=(px(f, 8), 0))
+        gates.add(b, lambda: self.status_why(ledger.PENDING), "Back to not sent yet (its date and reference are "
+                  "cleared)")
+        b = ttk.Button(btns, text="Add a row…", command=self.add_row)
+        b.pack(side=tk.LEFT, padx=(px(f, 24), 0))
+        gates.add(b, self.add_why, "Something sent that is not a file in Output, e.g. times of maximum emailed to "
+                  "a campaign team")
+        b = ttk.Button(btns, text="Remove row", command=self.remove_rows)
+        b.pack(side=tk.LEFT, padx=(px(f, 8), 0))
+        gates.add(b, self.remove_why)
+
+    def ledger_sel(self) -> list:
+        return [self.ledger_rows[i] for i in self.ledger_tree.selection() if i in self.ledger_rows]
+
+    def ledger_block(self) -> str:
+        n = self.night
+        if n is None:
+            return "Open a night first."
+        if n.ledger_problem:
+            return (f"The night's ledger file can't be read, so it is left as it is: {n.ledger_problem}. Fix or "
+                    "rename it, then read the library again.")
+        return ""
+
+    def mark_why(self) -> str:
+        return self.ledger_block() or ("" if self.ledger_sel() else "Select one or more rows in the ledger.")
+
+    def status_why(self, status: str) -> str:
+        why = self.ledger_block()
+        if why:
+            return why
+        sel = self.ledger_sel()
+        if not sel:
+            return "Select one or more rows in the ledger."
+        if all(r.status == status for r in sel):
+            return f"{'It is' if len(sel) == 1 else 'They are'} {STATUS_WORDS[status].replace('✔ ', '').lower()} " \
+                   "already."
+        return ""
+
+    def add_why(self) -> str:
+        return self.ledger_block()
+
+    def remove_why(self) -> str:
+        why = self.ledger_block()
+        if why:
+            return why
+        sel = self.ledger_sel()
+        if not sel:
+            return "Select a row you added (or one whose file is gone)."
+        if not all(r.by_hand or not r.there for r in sel):
+            return ("A result still in Output can't be removed (it would only come back): mark it Not planned "
+                    "instead.")
+        return ""
+
+    def _ledger_write(self, fn, done_words: str) -> None:
+        n = self.night
+        try:
+            fn(n)
+            n.ledger = ledger.read(n.folder)
+        except (OSError, ValueError) as exc:
+            self.app.set_status(f"✖ Could not write the ledger in {n.folder}: {exc}")
+            return
+        settings.log(f"ledger: {n.folder}: {done_words}")
+        keep = {r.key for r in self.ledger_sel()}
+        self.fill_ledger(keep)
+        self.app.set_status(f"{n.target}, {n.night_label}: {done_words}. " + self.ledger_status(n))
+
+    def mark_sent(self):
+        if self.mark_why():
+            return
+        n, sel = self.night, self.ledger_sel()
+        one = sel[0] if len(sel) == 1 else None
+        tos = {r.to for r in sel}
+        intro = (f"{one.result}" + (f" ({one.name})" if one.name else "") if one else
+                 f"The {len(sel)} selected rows") + f" of {n.target}, {n.night_label}."
+        got = ledger_dialog(self.app, "Mark sent", intro, to=tos.pop() if len(tos) == 1 else "",
+                            day=ledger.date_words(one.date) if one and one.date else
+                            ingest.night_name(date.today()),
+                            ref=one.ref if one else "", blank_to=len(sel) > 1)
+        if got is None:
+            return
+        keys = [r.key for r in sel]
+        self._ledger_write(lambda nn: ledger.change(nn.folder, catalogue.result_kinds(nn), nn.work, keys, ledger.SENT,
+                                                    to=got["to"] or None, day=got["day"], ref=got["ref"],
+                                                    written_by=settings.WRITTEN_BY),
+                           f"{ingest.nof(len(keys), 'row')} marked sent")
+
+    def set_status_of(self, status: str):
+        if self.status_why(status):
+            return
+        keys = [r.key for r in self.ledger_sel() if r.status != status]
+        self._ledger_write(lambda nn: ledger.change(nn.folder, catalogue.result_kinds(nn), nn.work, keys, status,
+                                                    written_by=settings.WRITTEN_BY),
+                           f"{ingest.nof(len(keys), 'row')} marked {STATUS_WORDS[status].replace('✔ ', '').lower()}")
+
+    def add_row(self):
+        if self.add_why():
+            return
+        n = self.night
+        got = ledger_dialog(self.app, "Add a row", f"Something of {n.target}, {n.night_label} that was (or will be) "
+                            "sent but is not a file in its Output folder.", name="", status=ledger.SENT,
+                            day=ingest.night_name(date.today()))
+        if got is None:
+            return
+        self._ledger_write(lambda nn: ledger.add(nn.folder, catalogue.result_kinds(nn), nn.work, got["name"],
+                                                 to=got["to"], status=got["status"],
+                                                 day=got["day"] if got["status"] == ledger.SENT else None,
+                                                 ref=got["ref"], written_by=settings.WRITTEN_BY),
+                           f"row '{got['name']}' added")
+
+    def remove_rows(self):
+        if self.remove_why():
+            return
+        sel = self.ledger_sel()
+        words = f"'{sel[0].result}'" if len(sel) == 1 else f"these {len(sel)} rows"
+        key = ask(self.app, "Remove from the ledger?", f"Take {words} out of the night's ledger? What it says about "
+                  "where the result went is lost.", [("keep", "Keep"), ("remove", "Remove")], safe="keep")
+        if key != "remove":
+            return
+        keys = [r.key for r in sel]
+        self._ledger_write(lambda nn: ledger.remove(nn.folder, catalogue.result_kinds(nn), nn.work, keys,
+                                                    written_by=settings.WRITTEN_BY),
+                           f"{ingest.nof(len(keys), 'row')} removed")
+
+    @staticmethod
+    def ledger_status(n) -> str:
+        if n.ledger_problem:
+            return "⚠ Its ledger file can't be read."
+        rs = catalogue.ledger_rows(n)
+        pend = [r for r in rs if r.status == ledger.PENDING]
+        if not rs:
+            return "Nothing to send."
+        if not pend:
+            return "Nothing pending."
+        where = sorted({ledger.short_place(r.to) or r.result for r in pend})
+        return f"{ingest.nof(len(pend), 'result')} pending ({', '.join(where)})."
+
+    def fill_ledger(self, keep_keys: set | None = None):
+        n = self.night
+        lt = self.ledger_tree
+        lt.delete(*lt.get_children())
+        self.ledger_rows = {}
+        if n is None:
+            return
+        if n.ledger_problem:
+            self.ledger_hint.set(f"⚠ {n.ledger_problem}. It is left as it is (nothing here writes over it): fix or "
+                                 "rename it, then read the library again.")
+            self.ledger_hint_label.configure(style="Warn.TLabel")
+            return
+        rs = catalogue.ledger_rows(n)
+        self.ledger_hint_label.configure(style="Hint.TLabel")
+        self.ledger_hint.set("A row for each AAVSO report, ExoFOP package, ExoClock file and times-of-extremum file "
+                             "in Output, plus rows you add. Kept in night_ledger.json in the night folder."
+                             if rs else "Nothing in Output that is usually sent. Add a row… for anything sent "
+                             "another way.")
+        sel = []
+        for r in rs:
+            file_words = (r.name + ("" if r.there else "  (gone)")) if r.file else "(added by hand)"
+            iid = lt.insert("", tk.END, values=(r.result, file_words, r.to or "—", STATUS_WORDS[r.status],
+                                                ledger.date_words(r.date) or ("—" if r.status != ledger.SENT
+                                                                              else "not known"),
+                                                r.ref), tags=("pending",) if r.status == ledger.PENDING else
+                            ("quiet",) if r.status == ledger.NOT_PLANNED or not r.there else ())
+            self.ledger_rows[iid] = r
+            if keep_keys and r.key in keep_keys:
+                sel.append(iid)
+        lt.configure(height=max(2, min(4, len(rs))))
+        if sel:
+            lt.selection_set(sel)
+        self.app.refresh_gates()
 
     def open_night(self):
         self.flush()
@@ -2060,8 +2511,6 @@ class CataloguePage:
                 self._kv("", f"with {s.name}: ")
                 self._link(p, os.path.basename(p))
                 tx.insert(tk.END, "\n")
-        tx.insert(tk.END, "\nWhere each result was sent (AAVSO, ExoFOP, ExoClock) and what is still pending comes with "
-                          "the ledger (M4). The catalogue lists what is in the folder.\n", ("hint",))
         tx.configure(state="disabled")
         self.note.delete("1.0", tk.END)
         self.note.insert("1.0", typed if typed is not None else (n.note or ""))     # typed, unsaved text is kept
@@ -2070,8 +2519,9 @@ class CataloguePage:
             self.rename_button.configure(text=f"Rename {o.name} to {catalogue.fixed_name(o.name)}…")
         else:
             self.rename_button.configure(text="Rename Ouput to Output…")
+        self.fill_ledger()
         self.app.set_status(f"{n.target}, {n.night_label}: {n.all_lights} lights, {n.n_flats} flats; "
-                            + ("reduced." if n.reduced else "not reduced yet."))
+                            + ("reduced. " + self.ledger_status(n) if n.reduced or n.ledger else "not reduced yet."))
         self.app.refresh_gates()
 
     def _darks(self, n):
@@ -2088,8 +2538,9 @@ class CataloguePage:
         return None
 
 
-# ---- Ingest log -----------------------------------------------------------------------------------------------------
+# ---- Ingest history (the Ingest log page until 0.4.0) ---------------------------------------------------------------
 class LogPage:
+    """Every ingest, newest first (data_ingest_log.jsonl), in its own window from the Ingest page's Ingest history…"""
     COLS = ("when", "source", "files", "verified", "failed", "deleted", "time")
     HEADS = {"when": "When", "source": "Source", "files": "Files", "verified": "Verified", "failed": "Failed",
              "deleted": "Originals deleted", "time": "Took"}
@@ -2114,6 +2565,7 @@ class LogPage:
         self.open_button.pack(side=tk.LEFT)
         app.gates.add(self.open_button, self.open_why)
         self.entries: list = []
+        self.frame.pack(fill=tk.BOTH, expand=True)
 
     def refresh(self):
         self.entries = list(reversed(ingest.read_ingest_log()))
@@ -2184,6 +2636,19 @@ class LogPage:
         p = self.selected_folder()
         if p:
             open_folder(p)
+
+
+class QualityPage:
+    """M5 fills this page; until then its sidebar button is greyed (step_why) and it is never shown."""
+
+    def __init__(self, app: "App", parent):
+        self.app = app
+        self.frame = ttk.Frame(parent, style="Card.TFrame")
+        ttk.Label(self.frame, text="The quality check comes in the next version.", style="Hint.TLabel").pack(
+            anchor="w")
+
+    def refresh(self):
+        pass
 
 
 # ---- the window -----------------------------------------------------------------------------------------------------
@@ -2299,7 +2764,9 @@ class App(tk.Tk):
         pass                                     # the page buttons are gates (step_why), refreshed with the others
 
     def step_why(self, i: int) -> str:
-        """Ingest and Ingest log are greyed until there is a library; the other pages while a job runs."""
+        """Quality check is greyed until M5; the others until there is a library, and while a job runs."""
+        if i == QUALITY_PAGE:
+            return "Comes in the next version (M5): checks a night's frames before you reduce them."
         if i != SETTINGS_PAGE and not self.prefs.get("library"):
             return "Choose your library first (Settings)."
         if self.jobs.busy and i != getattr(self, "page_index", None) and self.jobs.label != "Reading the library":
@@ -2353,13 +2820,60 @@ class App(tk.Tk):
         holder = ttk.Frame(card, style="Card.TFrame")
         holder.pack(fill=tk.BOTH, expand=True)
         self.ingest_page = IngestPage(self, holder)
+        self.quality_page = QualityPage(self, holder)
         self.catalogue_page = CataloguePage(self, holder)
-        self.log_page = LogPage(self, holder)
         self.settings_page = SettingsPage(self, holder)
-        self.pages = [self.ingest_page, self.catalogue_page, self.log_page, self.settings_page]
+        self.pages = [self.ingest_page, self.quality_page, self.catalogue_page, self.settings_page]
+        self.history_win = None
+        self.log_page = None                   # the Ingest history window's list, while it is open
         for p in self.pages:
             p.frame.place(relx=0, rely=0, relwidth=1, relheight=1)
         self.page_index = None
+
+    def show_history(self):
+        """Ingest history…: every ingest in its own window (one at a time; a second click brings it forward)."""
+        if self.history_win is not None:
+            try:
+                self.history_win.deiconify()
+                self.history_win.lift()
+                self.log_page.refresh()
+                return
+            except tk.TclError:
+                self.history_win = self.log_page = None
+        w = self.history_win = tk.Toplevel(self)
+        w.title("Ingest history")
+        w.transient(self)
+        w.configure(background=style.CARD)
+        body = ttk.Frame(w, style="Card.TFrame", padding=px(self, 16))
+        body.pack(fill=tk.BOTH, expand=True)
+        ttk.Label(body, text="Every ingest, newest first: when, from where, how many files, and anything that did "
+                             "not verify. Each night folder also keeps its own ingest_log.txt.",
+                  style="Hint.TLabel").pack(anchor="w", pady=(0, px(self, 8)))
+        self.log_page = LogPage(self, body)
+        ttk.Button(body, text="Close", command=self.close_history).pack(anchor="e", pady=(px(self, 8), 0))
+        w.protocol("WM_DELETE_WINDOW", self.close_history)
+        w.bind("<Escape>", lambda _e: self.close_history())
+        try:
+            w.geometry(f"{px(self, 1000)}x{px(self, 560)}+{self.winfo_rootx() + px(self, 60)}+"
+                       f"{self.winfo_rooty() + px(self, 60)}")
+        except tk.TclError:
+            pass
+        self.log_page.refresh()
+
+    def close_history(self):
+        w, self.history_win, self.log_page = self.history_win, None, None
+        if w is not None:
+            try:
+                w.destroy()
+            except tk.TclError:
+                pass
+
+    def refresh_history(self):
+        if self.log_page is not None:
+            try:
+                self.log_page.refresh()
+            except tk.TclError:
+                self.history_win = self.log_page = None
 
     def _place_window(self):
         try:

@@ -1,6 +1,10 @@
-# 7. The Ingest log and Settings
+# 7. Ingest history and Settings
 
-## The Ingest log page
+## Ingest history
+
+**Ingest history…** on the Ingest page opens every ingest in its own window (until version 0.4.0 this was the Ingest
+log page). It is greyed until there has been an ingest. Clicking it again brings the same window forward; **Close** or
+Escape closes it, and it follows a new ingest while it is open.
 
 Every ingest is listed, newest first: **When**, **Source**, **Files**, **Verified**, **Failed** (✖ when any did),
 **Originals deleted** and how long it **Took**. Click one to see its rows underneath: each target night, dark set and

@@ -22,7 +22,7 @@ a lot of copying by hand.
   different.
 - **Replaces** an old dark or bias set with a new one, after asking, once the new set has verified.
 - **Offers to delete the originals** whose copies verified.
-- **Keeps a log** of every ingest, in each night folder and on the Ingest log page.
+- **Keeps a log** of every ingest, in each night folder and in **Ingest history…** on the Ingest page.
 
 New in 0.2.0 (M2, fixing what the capture got wrong; chapter 4, *The checks*):
 
@@ -45,14 +45,24 @@ New in 0.3.0 (M3, the catalogue; chapter 10):
 - **Find a star** by name or any part of a folder name; a **note** for each night, kept in its folder.
 - **Every file and folder name is a link** that shows you where it is (never opening the file itself).
 
+New in 0.4.0 (M4, the ledger; chapter 10, *The ledger*):
+
+- **Where each night's results went**: every AAVSO report, ExoFOP package, ExoClock file and times-of-extremum file in
+  a night's Output gets a ledger row, **Pending** until you mark it **Sent** (where, when, a reference) or **Not
+  planned**; add a row for anything sent another way. Kept with the night (`night_ledger.json`).
+- The Catalogue's **Sent** column, a **Pending (not sent yet)** choice in its Results filter, and **Mark pending as
+  sent…** for results sent before the ledger existed.
+- The sidebar has its final four pages: **Ingest · Quality check · Catalogue · Settings** (Quality check comes with
+  M5). The Ingest log page became **Ingest history…** on the Ingest page.
+
 ## What comes later
 
 | Milestone | What it adds |
 |---|---|
 | M2 (0.2.0, done) | Fixing what the capture got wrong: lights under the wrong OBJECT name (caught by sky position), flats matched by focus and camera angle, dark-library checks for each night |
-| M3 | A catalogue: every night in the library, searchable |
-| M4 | A ledger: where each night's results were reported (AAVSO, ExoClock, ExoFOP…) and what is still pending |
-| M5 | Checking other observers' data (MicroObservatory and others) **before** anyone spends time reducing it |
+| M3 (0.3.0, done) | A catalogue: every night in the library, searchable |
+| M4 (0.4.0, done) | A ledger: where each night's results were reported (AAVSO, ExoClock, ExoFOP…) and what is still pending |
+| M5 | The **Quality check** page: checking a night's frames (yours, MicroObservatory's and others') **before** anyone spends time reducing it |
 | M6 | SHOBS-P and SHOBS-FLUX open their folder pickers in your library |
 
 ## With the other SHOBS programs

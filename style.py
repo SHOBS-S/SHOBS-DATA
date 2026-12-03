@@ -295,10 +295,12 @@ def fit_headings(tree: ttk.Treeview, samples: dict | None = None) -> None:
 
 class HeadingTips:
     """A small hover note on a Treeview's column headings: what each column means (tips: column → words). Shown
-    after a short pause while the pointer is on a heading, gone when it leaves."""
+    after a short pause while the pointer is on a heading, gone when it leaves. With cells=True a cell whose text is
+    cut off by its column shows the whole text the same way."""
 
-    def __init__(self, tree: ttk.Treeview, tips: dict):
-        self.tree, self.tips = tree, dict(tips)
+    def __init__(self, tree: ttk.Treeview, tips: dict, cells: bool = False):
+        self.tree, self.tips, self.cells = tree, dict(tips), cells
+        self._measure = None
         self.tip = None
         self.col = None
         self._job = None
@@ -317,22 +319,46 @@ class HeadingTips:
         except (tk.TclError, ValueError):
             return None
 
+    def cut_cell_at(self, x: int, y: int):
+        """(row, column, its whole text) when the cell at (x, y) is cut off by its column's width, else None."""
+        try:
+            if self.tree.identify_region(x, y) != "cell":
+                return None
+            row = self.tree.identify_row(y)
+            i = int(self.tree.identify_column(x).lstrip("#")) - 1
+            cols = self.tree["columns"]
+            if not row or not 0 <= i < len(cols):
+                return None
+            text = str(self.tree.set(row, cols[i]))
+            if self._measure is None:
+                import tkinter.font as tkfont
+                self._measure = tkfont.Font(root=self.tree, font=font(10, "bold"))
+            if text and self._measure.measure(text) + px(self.tree, 12) > int(self.tree.column(cols[i], "width")):
+                return row, cols[i], text
+        except (tk.TclError, ValueError):
+            return None
+        return None
+
     def _motion(self, e):
         c = self.column_at(e.x, e.y)
-        if c == self.col:
+        cell = self.cut_cell_at(e.x, e.y) if self.cells and c is None else None
+        key = c or (cell[:2] if cell else None)
+        if key == self.col:
             return
         self._hide()
-        self.col = c
+        self.col = key
         if c and self.tips.get(c):
             self._job = self.tree.after(450, lambda: self.show(c, e.x_root, e.y_root))
+        elif cell:
+            self._job = self.tree.after(450, lambda: self.show(None, e.x_root, e.y_root, cell[2]))
 
-    def show(self, c: str, x: int, y: int) -> None:
+    def show(self, c: str | None, x: int, y: int, text: str = "") -> None:
         self._job = None
         try:
             tip = tk.Toplevel(self.tree)
             tip.wm_overrideredirect(True)
             tip.wm_geometry(f"+{x + px(self.tree, 12)}+{y + px(self.tree, 16)}")
-            ttk.Label(tip, text=self.tips[c], style="Hint.TLabel", justify=tk.LEFT, padding=px(self.tree, 6),
+            ttk.Label(tip, text=self.tips[c] if c else text, style="Hint.TLabel", justify=tk.LEFT, padding=px(self.tree, 6),
                       relief="solid", borderwidth=1, wraplength=px(self.tree, 320)).pack()
             self.tip = tip
         except tk.TclError:

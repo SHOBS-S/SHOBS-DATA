@@ -18,7 +18,7 @@ import time
 
 APP_NAME = "SHOBS-DATA"
 APP_TITLE = "Shiloh Hill Observatory – Data Ingest and Library (SHOBS-DATA)"
-APP_VERSION = "0.3.0"          # M3: catalogue; M2: fix (pointing, flats by focus, dark check); M1: verified ingest
+APP_VERSION = "0.4.0"          # M4: ledger; M3: catalogue; M2: fix (pointing, flats by focus, dark check); M1: verified ingest
 WRITTEN_BY = f"{APP_NAME} {APP_VERSION}"
 REPO = "SHOBS-S/SHOBS-DATA"
 

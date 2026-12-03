@@ -31,6 +31,7 @@ from datetime import date, datetime
 
 import fitsinfo
 import ingest
+import ledger
 import settings
 
 NOTE_FILE = "night_note.txt"
@@ -110,6 +111,8 @@ class Night:
     extra: list = field(default_factory=list)         # [(lights folder, n)] more lights filed in this night
     calib_dir: str = ""                               # a Calibration folder holding the flats
     problem: str = ""                                 # something on the night that could not be read
+    ledger: list = field(default_factory=list)        # M4: what the user said about where results went (stored rows)
+    ledger_problem: str = ""                          # the night's ledger file is there but cannot be read
 
     @property
     def lights_dirs(self) -> list:
@@ -640,6 +643,12 @@ def _outputs_and_more(n: Night, others: set, sizes: dict | None = None, fresh_si
         except OSError:
             pass
     n.note = read_note(n.folder)
+    n.ledger, n.ledger_problem = [], ""
+    if ledger.LEDGER_FILE in names:
+        try:
+            n.ledger = ledger.read(n.folder)
+        except ledger.Unreadable as exc:
+            n.ledger_problem = str(exc)
     key = norm_path(n.folder)
     stamp = [_stamp(n.flat_dir) if n.flat_dir else None] + [_stamp(o.folder) for o in n.outputs] + \
         [len(o.files) for o in n.outputs]
@@ -1051,10 +1060,31 @@ def select(cat: Catalogue, find: str = "", work: str = "All", start: date | None
             continue
         if results == "Not reduced" and n.reduced:
             continue
+        if results.startswith("Pending") and not is_pending(n):
+            continue
         if not matches(n, find):
             continue
         out.append(n)
     return out
+
+
+# ---- the ledger (M4) ------------------------------------------------------------------------------------------------
+RESULTS_CHOICES = ("Any", "Reduced", "Not reduced", "Pending (not sent yet)")
+
+
+def ledger_rows(n: Night) -> list:
+    """The night's ledger as shown on its page: a row per result usually sent, plus the rows the user added."""
+    return ledger.rows(n.folder, result_kinds(n), n.ledger, n.work)
+
+
+def is_pending(n: Night) -> bool:
+    return any(r.status == ledger.PENDING for r in ledger_rows(n))
+
+
+def sent_words(n: Night) -> str:
+    if n.ledger_problem:
+        return "⚠ ledger file unreadable"
+    return ledger.sent_words(ledger_rows(n))
 
 
 def by_night(nights: list) -> list:
@@ -1269,8 +1299,8 @@ def rename_output(o: Output) -> str:
     return new
 
 
-CSV_COLS = ("Night", "Target", "Work", "Lights", "Exposure s", "Filter", "Flats", "From", "Results", "Made by",
-            "In a series", "Size MB", "Note", "Folder")
+CSV_COLS = ("Night", "Target", "Work", "Lights", "Exposure s", "Filter", "Flats", "From", "Results", "Sent",
+            "Made by", "In a series", "Size MB", "Note", "Folder")
 
 
 def export_csv(path: str, nights: list) -> None:
@@ -1291,16 +1321,18 @@ def _write_csv(tmp: str, nights: list) -> None:
             w.writerow([(n.night.isoformat() + (f" to {n.last_night.isoformat()}" if n.last_night else ""))
                         if n.night else "", n.target, n.work, n.all_lights,
                         "" if n.exptime is None else f"{n.exptime:g}", n.filter, n.n_flats, n.source_words(),
-                        results_words(n).replace("⚠ ", ""), n.made_by, "; ".join(s.name for s in n.series),
+                        results_words(n).replace("⚠ ", ""), sent_words(n).replace("⚠ ", ""), n.made_by, "; ".join(s.name for s in n.series),
                         f"{n.size / 1048576:.0f}", n.note.replace("\n", " "), n.folder])
 
 
 def summary(cat: Catalogue, shown: list) -> str:
     red = sum(1 for n in shown if n.reduced)
+    pend = sum(1 for n in shown if is_pending(n))
     nights = len({n.night for n in shown})
     if len(shown) == len(cat.nights):
-        lead = f"{ingest.nof(nights, 'night')}, {ingest.nof(len(shown), 'target-night')} ({red} reduced)"
+        lead = f"{ingest.nof(nights, 'night')}, {ingest.nof(len(shown), 'target-night')} ({red} reduced"
     else:
         lead = (f"showing {ingest.nof(nights, 'night')}, {len(shown)} of "
-                f"{ingest.nof(len(cat.nights), 'target-night')} ({red} reduced)")
+                f"{ingest.nof(len(cat.nights), 'target-night')} ({red} reduced")
+    lead += f", {pend} with results not sent yet)" if pend else ")"
     return f"Catalogue: {lead}."

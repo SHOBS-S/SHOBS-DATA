@@ -25,3 +25,10 @@ reshot (1-12), plus three new:
 14. 10-catalogue-target.png: the Catalogue grouped by Target, HD219134 selected (its series line on the status bar)
 15. 10-night.png: one night's page (an ingested night with Output, a series and a note)
 
+0.4.0 (M4, 3 Dec 2026): the sidebar is now Ingest · Quality check · Catalogue · Settings (Quality check greyed), so
+every shot showing the sidebar is reshot again (1-15); 8 becomes the Ingest history window (07-log.png, opened from
+the Ingest page), 13-15 show the Sent column and the night page's ledger, plus one new:
+
+16. 10-ledger.png: a night's page with its ledger: an AAVSO report marked sent (date and WebObs reference), an ExoFOP
+    package pending, a row added by hand
+

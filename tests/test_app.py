@@ -85,10 +85,22 @@ def test_first_run_then_ingest(app, tmp_path):
     assert "Originals kept." in app.status_var.get()
     assert os.path.isfile(os.path.join(src, "Autorun", "Dark", "Dark_120.0s_0000.fit"))
     assert ip.go_button.instate(["disabled"]) and ip.go_why().startswith("Done.")
-    # the log page lists it
-    app.show_page(data_app.PAGES.index("Ingest log"))
+    # Ingest history… (the Ingest log page until 0.4.0) lists it, in its own window
+    app.refresh_gates()
+    assert not ip.history_button.instate(["disabled"])
+    ip.history_button.invoke()
+    assert app.history_win is not None and app.history_win.winfo_exists()
     assert len(app.log_page.tree.get_children()) == 1
     assert "29Nov26" in app.log_page.detail.get("1.0", tk.END)
+    ip.history_button.invoke()                       # a second click brings the same window forward
+    assert len([w for w in app.winfo_children() if isinstance(w, tk.Toplevel)]) == 1
+    app.close_history()
+    assert app.history_win is None and app.log_page is None
+    app.refresh_history()                            # nothing open: nothing to refresh, no error
+    # the sidebar: four pages, Quality check greyed until M5
+    assert data_app.PAGES == ("Ingest", "Quality check", "Catalogue", "Settings")
+    assert app.step_buttons[data_app.QUALITY_PAGE].instate(["disabled"])
+    assert "M5" in app.step_why(data_app.QUALITY_PAGE)
 
 
 def test_delete_originals_after_yes(app, tmp_path):

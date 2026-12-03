@@ -1,8 +1,9 @@
 # 10. The Catalogue
 
-The **Catalogue** page lists every night in your library: what was shot, what came out of it, and which SHOBS-P
-series holds it. It only **reads** your library. The two things it can change are a night's note (you type it) and the
-name of a results folder spelled *Ouput* (only after asking).
+The **Catalogue** page lists every night in your library: what was shot, what came out of it, **where its results
+went**, and which SHOBS-P series holds it. It only **reads** your frames and results. The things it can change are a
+night's note and its ledger (both small files you write from its page) and the name of a results folder spelled
+*Ouput* (only after asking).
 
 It finds nights by what is in the folders, not by how SHOBS-DATA would have named them, so **folders you filed by
 hand count too**: older nights, frames someone sent you, MicroObservatory nights, Matthew's loose-frame folders.
@@ -56,7 +57,8 @@ drive connected?)* and nothing is listed; what SHOBS-DATA kept from the last rea
 - **Work**: Exoplanet, Variables, Discovery, or Unsorted (anything filed elsewhere).
 - **Nights from … to**: type a date like *1Nov26* or *2026-11-01*; leave a box empty for no limit. A box that is not a
   date turns the hint line yellow and says how to type it.
-- **Results**: *Reduced* (its Output folder has files) or *Not reduced yet*.
+- **Results**: *Reduced* (its Output folder has files), *Not reduced*, or **Pending (not sent yet)**: a night with at
+  least one result made but not marked sent (see *The ledger* below).
 
 There is no search by sky position: a star's name or its folder is enough.
 
@@ -85,11 +87,18 @@ The columns:
 | **Flats** | How many flats are in the night folder. |
 | **From** | *Own (ingested)* when SHOBS-DATA brought it in (it has an ingest log), *MicroObservatory*, or the camera's name. |
 | **Night results (Output)** | What is in the night's results folder: AAVSO report, ExoFOP package, ExoClock file, transit fit, light curve, field image, EXOTIC run… A report that spans the whole series is not counted here: it is *listed with the series*. ⚠ when the folder is spelled *Ouput*. |
+| **Sent** | Where the results went, from the night's ledger: *AAVSO ✔* (sent), *ExoFOP pending* (made, not sent yet). Results marked *Not planned* are left out. A heading shows how many of its nights have something pending. |
 | **In a series** | The SHOBS-P series file (.cvseries) holding this night: the one that holds most nights first, and *(+2 more)* when other series files hold it too. |
 | **Size** | The night folder's size on disk. |
 
-Select a night and the status bar gives its whole results and series line. Double-click a night (or select it and
-press **Open night**) for its own page. **Show its folder** opens the night folder.
+Select a night and the status bar gives its whole results, sent and series line. Double-click a night (or select it
+and press **Open night**) for its own page. **Show its folder** opens the night folder. A cell too narrow for its text
+shows the whole text when you rest the pointer on it.
+
+**Mark pending as sent…** marks every pending result of the selected night as sent in one go, or, with a heading
+selected, of every night under it (a star's whole history in Group by Target). It is meant for results you sent before
+the ledger existed: leave **Sent to** empty to keep each result's own place (AAVSO, ExoFOP, ExoClock…) and the date
+empty when you don't know it. It is greyed when nothing selected has anything pending.
 
 **Export CSV…** saves the nights shown (with your filters) as a spreadsheet file; a link to it appears beside the
 buttons.
@@ -115,6 +124,8 @@ The top line is the night folder (a link), its Work and size. Below:
 - **In a series**: every series file that holds the night (links), how many nights each holds, and for each the
   newest whole-series report and the times-of-maximum file kept with it.
 
+**Ledger: where the results went**: see *The ledger* below.
+
 **Night note**: type anything about the night (*Clear until midnight, then thin cloud from the west*) and press
 **Save note**. It is kept in the night folder as `night_note.txt`, travels with the night, and **Find a star** searches
 it. Empty the box and save to remove the note. **Save note** is greyed until you change the text. If you leave the
@@ -129,7 +140,42 @@ right name is already there. A SHOBS-P settings file that names the old folder k
 
 **← Catalogue** goes back to the list.
 
-Where each result was **sent** (AAVSO, ExoFOP, ExoClock) and what is still pending is the next milestone, the ledger
-(M4). The catalogue lists only what is on disk.
+## The ledger
+
+![The ledger on a night's page](images/10-ledger.png)
+
+Each night's page has a **Ledger** table: one row for each result that is usually sent somewhere, found in the night's
+Output folder, plus any row you add.
+
+- **Rows found by themselves**: every **AAVSO report**, **ExoFOP package**, **ExoClock file** and **times-of-extremum**
+  file in Output. Each starts as **Pending** (made, not sent yet) with its usual place: *AAVSO Exoplanet Database* for
+  an AAVSO report of an Exoplanet night, *AAVSO WebObs* for Variables and Discovery, *ExoFOP*, *ExoClock*; a
+  times-of-extremum file has none until you say. Transit fits, light curves and field images get no row (they are
+  usually not sent); a whole-series report goes with the series, not the night.
+- **Mark sent…**: where it went (pick from the list or type, e.g. *AAVSO campaign team*), the **date** (today at
+  first; empty when you don't know it) and a **reference / note**: a WebObs submission, an ExoFOP tag, a DOI, or who
+  it was emailed to. Select several rows to mark them together. A sent row can be marked again to change what it says.
+  **Mark sent** is greyed while the date is not a date or is still to come, with the reason under the boxes.
+- **Not planned**: keeps a row out of Pending, for a result you won't send (a second AAVSO report after a re-run, a
+  practice reduction, someone else's data).
+- **Pending again**: back to not sent yet; its date and reference are cleared.
+- **Add a row…**: something sent that is not a file in Output, for example *Times of maximum* emailed to the Campaign
+  #938 team, or a transit time sent through Exoplanet Watch. Give it a name, where it went, its status, the date and a
+  reference.
+- **Remove row**: only for rows you added, and for rows whose file is no longer in Output (*gone*: a sent report that
+  was renamed or deleted keeps its row, so what was sent stays on record). It asks first. A result still in Output
+  can't be removed, since it would only come back: mark it **Not planned** instead.
+
+Each button is greyed, with the reason on hover, until it can do something for the selected rows. Double-click a row
+for **Mark sent…**.
+
+The ledger is kept with the night as **night_ledger.json** in the night folder (beside `night_note.txt`), so it travels
+with the night if you copy or move the library. Only what you said is written there: a result you have not touched is
+found again from Output each time. If every row is back to plain Pending the file is removed. If the file cannot be
+read (damaged, or written by a newer SHOBS-DATA), the page says so with a ⚠, the ledger buttons are greyed, and the file
+is **never written over**: fix or rename it, then **Read the library again**.
+
+The status bar on a night's page says what is pending (*2 results pending (ExoClock, ExoFOP).*), and on the list how
+many target-nights have results not sent yet.
 
 Previous: [9. Troubleshooting](09-troubleshooting.md) · Back to the [contents](README.md)

@@ -40,4 +40,4 @@ automatic, and nothing is deleted if you stopped the copying with **Cancel**.
 
 ---
 
-Previous: [5. Darks and bias: replacing a set](05-darks-and-bias.md) · Next: [7. The Ingest log and Settings](07-log-and-settings.md)
+Previous: [5. Darks and bias: replacing a set](05-darks-and-bias.md) · Next: [7. Ingest history and Settings](07-log-and-settings.md)

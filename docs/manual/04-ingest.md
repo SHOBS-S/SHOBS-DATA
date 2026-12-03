@@ -190,7 +190,7 @@ in ORIGOBJ (over 60 characters, or with characters other than plain ASCII), is f
 lost; its row says so. SHOBS-P will show the old name for such a frame: type the right Star ID on SHOBS-P's Input
 page when you reduce that night (the frame's line in `ingest_log.txt` says *OBJECT '…' kept, but it points
 elsewhere*). The **original** on the source is never changed. Each fix
-is in the night folder's `ingest_log.txt` and on the Ingest log page.
+is in the night folder's `ingest_log.txt` and in **Ingest history…**.
 
 If an earlier ingest (0.1.0, or with a fix unticked) already put such lights under the wrong name, a ⚠ note says
 where and names the files (the same exposures: same DATE-OBS and pixel data, even if their headers were repaired

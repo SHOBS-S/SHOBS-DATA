@@ -637,7 +637,8 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
         one = len(plan.cut_short) == 1
         be, stay = ("is", "It stays") if one else ("are", "They stay")
         plan.notes.append(f"⚠ {nof(len(plan.cut_short), 'file')} {be} cut short on the source itself, so no copy "
-                          f"can be whole: {names}{more}. {stay} on the source and {be} listed on the Ingest log page.")
+                          f"can be whole: {names}{more}. {stay} on the source and {be} listed in Ingest history (on "
+                          "the Ingest page).")
     if plan.fixes:
         n = sum(len(x.paths) for x in plan.fixes if x.on)
         if n:

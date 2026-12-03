@@ -20,7 +20,9 @@ only to tell you off afterwards.
 
 | Greyed button | Reasons (on hover) |
 |---|---|
-| Ingest, Catalogue, Ingest log (sidebar) | *Choose your library first (Settings).* |
+| Ingest, Catalogue (sidebar) | *Choose your library first (Settings).* |
+| Quality check (sidebar) | *Comes in the next version (M5): checks a night's frames before you reduce them.* |
+| Ingest history… (Ingest) | *No ingests yet: every Copy and verify is listed here.* |
 | The other pages (sidebar), while a job runs | *Wait for the running job to finish.* (not while the Catalogue reads the library: you can move between pages then) |
 | Scan | *Choose your library first (Settings).* · *Pick the source first (Browse…).* · *That source folder is not there (is the drive or camera plugged in?).* · *That folder is inside the library (Variables). Pick the SSD or capture folder.* · *That is the library itself. Pick the SSD or capture folder.* · *That is the ASIAIR's own … folder, which it needs: SHOBS-DATA never copies or deletes it. …* |
 | Copy and verify | *Pick the source first…* · *There is nothing to copy from this source.* · *Every row is unticked: tick the rows to copy.* · *The scan was called off: press Scan to read the source again.* · *Not enough room in the library: it needs … and … is free.* · *The library … cannot be reached.* · *Looking at the library…* · *Done. Scan again to copy more.* |
@@ -28,7 +30,7 @@ only to tell you off afterwards.
 | Cancel | *Nothing is running.* |
 | Name fixes… | *No name fixes in this scan: every light points where its OBJECT name says.* · *Done. Scan again to see the next source's name fixes.* · *Wait for the running job to finish.* |
 | Use this library / Save | *Pick the library folder first.* · *That folder does not exist…* · *Nothing has changed.* · *The flat focus window must be a whole number of steps, 1 or more.* |
-| Open this folder (Ingest log) | *Select an ingest above.* · *Looking for its folders…* · *Select an ingest above. (None of its folders is there any more.)* |
+| Open this folder (Ingest history) | *Select an ingest above.* · *Looking for its folders…* · *Select an ingest above. (None of its folders is there any more.)* |
 | Read the library again (Catalogue) | *Choose your library first (Settings).* · *Wait for the running job to finish.* |
 | Export CSV… (Catalogue) | *Nothing to export: no nights shown.* |
 | Open night (Catalogue) | *Select a night in the list (a row under a heading).* |
@@ -36,6 +38,9 @@ only to tell you off afterwards.
 | Save note (a night's page) | *The note is saved (type to change it).* |
 | Rename … to … (a night's page) | *Nothing to rename: no results folder of this night is spelled Ouput.* · *There is already a folder named Output beside it.* · *Ouput is not there any more (read the library again).* · *Wait for the running job to finish.* |
 | Reduce in SHOBS-P (a night's page) | *Comes in a later version (M6): SHOBS-P opening this night.* |
+| Mark pending as sent… (Catalogue) | *Select a night (or a heading, for all its nights).* · *Nothing pending here: every result is marked sent or not planned (or there are none).* · *Wait for the running job to finish.* |
+| Mark sent…, Not planned, Pending again, Add a row…, Remove row (a night's ledger) | *Select one or more rows in the ledger.* · *It is not planned already.* (and the like) · *A result still in Output can't be removed (it would only come back): mark it Not planned instead.* · *Select a row you added (or one whose file is gone).* · *The night's ledger file can't be read, so it is left as it is: … Fix or rename it, then read the library again.* |
+| Mark sent / Add the row (the ledger's window) | *Give the row a name (what was sent, e.g. Times of maximum).* · *'…' is not a date: type it like 2Dec26 or 2026-12-02, or leave it empty.* · *That date is still to come: type the day it was sent.* |
 | Any of them | *Wait for the running job to finish.* · *Looking for that folder…* (for a second or two after you type a path: SHOBS-DATA looks at drives away from the window so a sleeping drive never freezes it) |
 
 ## Messages
@@ -77,7 +82,7 @@ only to tell you off afterwards.
 | *… (OBJECT left as shot: a CHECKSUM card, or a name a header card cannot hold whole; SHOBS-P will show the old name for it).* | Filed by pointing, but copied byte for byte. Type the right Star ID in SHOBS-P when you reduce it (chapter 4). |
 | ⚠ *N lights now filed by their pointing are already in … under … (from an earlier ingest, the same exposures: …). …* | An earlier ingest (0.1.0, or with the fix unticked) put them under the wrong name. That copy is left as it is: remove it by hand so that target's reduction does not use the wrong frames. |
 | ✖ *The source could not be read again, so the name fixes are as they were: …* | You changed **Name fixes…** but the source is not there now (the drive unplugged?). Plug it back in and untick again. |
-| ⚠ *N files are cut short on the source itself, so no copy can be whole: …* | The capture did not finish writing them. They stay on the source and are listed on the Ingest log page (*Left on the source*). |
+| ⚠ *N files are cut short on the source itself, so no copy can be whole: …* | The capture did not finish writing them. They stay on the source and are listed in Ingest history (on the Ingest page; *Left on the source*). |
 | ⚠ *Done: N files copied and verified (…); M files cut short on the source could not be copied (see below).* | Everything else is in the library and proven; the cut-short ones never could be. |
 | ⚠ *Nothing to calibrate the 180 s lights right: …* | No darks at that gain and offset, or none to scale and no bias. Shoot or ingest a matching set before reducing the night. |
 | *The 120 s lights are at -5 °C; the library 120 s darks are at -10 °C.* | Information: the darks are a few degrees off. |
@@ -103,7 +108,10 @@ only to tell you off afterwards.
 | ⚠ *N originals could not be deleted (…); they are still on the source.* | Windows would not delete them (in use, or read-only): they are still there. Delete them by hand if you want the room. |
 | **Replace with a smaller set?** | A new dark or bias set has fewer frames than the library's (chapter 5). A set at least as big replaces the old one without asking. |
 | ✖ *Something went wrong: … Details are in …data.log.* | A fault in SHOBS-DATA: please send `data.log` (chapter 9). |
+| ✖ *Could not write the ledger in …: …* | Marking a ledger row (or adding or removing one) failed: the drive is read-only, unplugged, or the folder is not yours to write. Nothing was changed; fix that and try again. |
+| ✖ *Marked N results sent; could not write the ledger of …* | Mark pending as sent… wrote every night it could; the nights named (and the rest, in `data.log`) were not changed. |
+| ⚠ *ledger file unreadable* (Sent column) · ⚠ *night_ledger.json could not be read …* (a night's page) | The night's ledger file is damaged or from a newer SHOBS-DATA. It is never written over: open it in Notepad to fix it, or rename it to start the night's ledger afresh, then **Read the library again**. |
 
 ---
 
-Previous: [7. The Ingest log and Settings](07-log-and-settings.md) · Next: [9. Troubleshooting](09-troubleshooting.md)
+Previous: [7. Ingest history and Settings](07-log-and-settings.md) · Next: [9. Troubleshooting](09-troubleshooting.md)

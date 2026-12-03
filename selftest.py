@@ -219,6 +219,36 @@ def s3m3_catalogue():
               os.path.join(lib, "Bias"))[0]))[1] == "/select,"))
 
 
+def s3m4_ledger():
+    from datetime import date
+    import catalogue
+    import ledger
+    lib = os.path.join(TMP, "W4")                       # the 3c library: HD219134 30Nov26 has an AAVSO report
+    cat = catalogue.read(lib)
+    n = next(n for n in cat.nights if n.night_label == "30Nov26")
+    rs = catalogue.ledger_rows(n)
+    check("a night's AAVSO report gets a ledger row, pending, going to AAVSO WebObs (Variables)",
+          [(r.result, r.status, r.to) for r in rs] == [("AAVSO report", ledger.PENDING, "AAVSO WebObs")])
+    check("the Pending filter finds it", n.night_label in [x.night_label for x in catalogue.select(
+        cat, results="Pending (not sent yet)")])
+    ledger.change(n.folder, catalogue.result_kinds(n), n.work, [rs[0].key], ledger.SENT, day=date(2026, 12, 2),
+                  ref="WebObs test")
+    n = next(x for x in catalogue.read(lib).nights if x.night_label == "30Nov26")
+    check("Mark sent is kept in the night folder (night_ledger.json) and read back",
+          os.path.isfile(os.path.join(n.folder, ledger.LEDGER_FILE)) and not catalogue.is_pending(n)
+          and catalogue.sent_words(n) == "AAVSO ✔")
+    with open(os.path.join(n.folder, ledger.LEDGER_FILE), "w", encoding="utf-8") as fh:
+        fh.write("{damaged")
+    n = next(x for x in catalogue.read(lib).nights if x.night_label == "30Nov26")
+    try:
+        ledger.change(n.folder, catalogue.result_kinds(n), n.work, [rs[0].key], ledger.PENDING)
+        wrote = True
+    except ledger.Unreadable:
+        wrote = False
+    check("a damaged ledger file is said so and never written over",
+          bool(n.ledger_problem) and not wrote and open(os.path.join(n.folder, ledger.LEDGER_FILE)).read() == "{damaged")
+
+
 def s4_window():
     if os.name != "nt" and not os.environ.get("DISPLAY"):
         say("  (no display here: skipped)")
@@ -265,6 +295,7 @@ def main() -> int:
     section("3  A whole ingest (synthetic SSD and library)", s3_ingest)
     section("3b M2: fixing what the capture got wrong", s3m2_fix)
     section("3c M3: the catalogue", s3m3_catalogue)
+    section("3d M4: the ledger", s3m4_ledger)
     section("4  The window", s4_window)
     section("5  Your settings and library (read only)", s5_yours)
     say("")
