@@ -215,10 +215,14 @@ def s3m3_catalogue():
     catalogue.write_note(n.folder, "Thin cloud after 2 am")
     check("a night's note is kept in its folder and found by Find a star",
           [x.night_label for x in catalogue.select(catalogue.read(lib), find="thin cloud")] == ["30Nov26"])
-    check("a link shows a file's place (its folder, the file selected), never opens the file",
-          catalogue.reveal_command(os.path.join(out, "x.txt"))[0] in ("explorer", "open", "xdg-open")
-          and (os.name != "nt" or catalogue.reveal_command(os.path.join(lib, "Bias", os.listdir(
-              os.path.join(lib, "Bias"))[0]))[1] == "/select,"))
+    a_file = os.path.join(lib, "Bias", os.listdir(os.path.join(lib, "Bias"))[0])
+    if sys.platform == "win32":                       # Windows: one command line, the path always in quotes
+        ok = catalogue.reveal_command(a_file).startswith('explorer /select,"') and \
+            catalogue.reveal_command(out) == f'explorer "{os.path.normpath(out)}"'
+    else:
+        ok = catalogue.reveal_command(a_file)[0] in ("open", "xdg-open") and \
+            catalogue.reveal_command(a_file)[-1] != a_file or sys.platform == "darwin"
+    check("a link shows a file's place (its folder, the file selected), never opens the file", ok)
 
 
 def s3m4_ledger():

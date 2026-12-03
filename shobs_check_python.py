@@ -8,7 +8,7 @@ Written without f-strings so that an old Python 2 or 3.5 still reports its versi
 """
 import sys
 
-PACKAGES = ("numpy", "astropy")
+PACKAGES = ("numpy", "scipy", "astropy")   # every package in requirements.txt (a test holds them together)
 
 
 def main():

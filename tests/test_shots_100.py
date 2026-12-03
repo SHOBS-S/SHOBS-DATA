@@ -185,3 +185,23 @@ def test_check_says_a_missing_package_once(monkeypatch, tmp_path):
     monkeypatch.setattr(builtins, "__import__", no_scipy)
     with pytest.raises(qc.NotChecked, match="SciPy is not installed.*Run self-test.bat"):
         qc.check([str(tmp_path / "a.fit")], "X", {})
+
+
+def test_setup_checks_every_required_package():
+    """3 Dec 2026: the setup's package check left out SciPy, so a Python set up before 0.5.0 never got it."""
+    import re
+    import shobs_check_python
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(here, "requirements.txt"), encoding="utf-8") as fh:
+        need = {re.split(r"[<>=!~ ]", ln.strip())[0].lower() for ln in fh if ln.strip() and not ln.startswith("#")}
+    assert need == set(shobs_check_python.PACKAGES)
+
+
+def test_selftest_link_check_matches_reveal_on_windows(monkeypatch, tmp_path):
+    import sys
+    import catalogue
+    monkeypatch.setattr(sys, "platform", "win32")
+    f = tmp_path / "a.fit"
+    f.write_bytes(b"x")
+    assert catalogue.reveal_command(str(f)).startswith('explorer /select,"')
+    assert catalogue.reveal_command(str(tmp_path)) == f'explorer "{os.path.normpath(str(tmp_path))}"'
