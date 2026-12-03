@@ -77,10 +77,11 @@ EXTINCTION_BY_FILTER = {"U": 0.50, "B": 0.30, "V": 0.20, "R": 0.13, "RC": 0.13, 
 RECENTRE_ARCSEC = 120.0                # a pointing that moved more than this is a new pointing (a recentre)
 RECENTRE_TIE_MAG = 1.0                 # a recentred pointing this much fainter than the one before: more than any
                                        # vignetting, so cloud
-TIE_MAG = 0.5                          # a pure flip's pointing whose stars are MORE than this fainter than the other
+TIE_MAG = 0.75                         # a pure flip's pointing whose stars are MORE than this fainter than the other
                                        # pointing's at the same place: the difference is cloud, put back in. Smaller
-                                       # steps at a flip are the rig, not the sky: 2Dec26 HD 219134 showed 0.37 mag
-                                       # at the flip, and SHOBS-P's clearest frame of the night came right after it
+                                       # steps at a flip are the rig, not the sky: 2Dec26 HD 219134 showed 0.48 mag
+                                       # at the flip, and SHOBS-P's clearest frame of the night came right after it.
+                                       # Every step found is said in a note either way.
 FAR_DEG = 3.0                          # a looked-up place this far from where the frames point is not believed
 
 
@@ -983,8 +984,8 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
         at = local_hm(st["time"])
         if st["kind"] == "flip":
             notes.append(f"The light stepped down {st['mag']:.2f} mag at the meridian flip ({at}): " +
-                         ("more than a flip's own step (0.5 mag), so counted as cloud." if st["counted"] else
-                          "taken as the telescope, not cloud (steps over 0.5 mag count as cloud)."))
+                         ("more than a flip's own step (0.75 mag), so counted as cloud." if st["counted"] else
+                          "taken as the telescope, not cloud (steps over 0.75 mag count as cloud)."))
         else:
             notes.append(f"The field was recentred at {at} and the light stepped down {st['mag']:.2f} mag: " +
                          ("more than the edges of the frame lose, so counted as cloud." if st["counted"] else

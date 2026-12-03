@@ -678,11 +678,14 @@ def test_check2_s5_interleaved_filters_still_see_thin_cloud(tmp_path):
 
 
 def test_check2_s6_the_flip_step_is_said(tmp_path):
-    folder, paths = night(tmp_path, n=50, flip_at=25, gap_at=25, dims=lambda i: 0.37 if i >= 25 else 0.0)
-    r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
+    folder, paths = night(tmp_path, n=50, flip_at=25, gap_at=25, dims=lambda i: 0.48 if i >= 25 else 0.0)
+    r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)          # John's 2Dec26 step
     assert r["n_cloud"] == 0
-    assert any("stepped down 0.37 mag at the meridian flip" in n and "not cloud" in n for n in r["notes"]), r["notes"]
+    assert any("stepped down 0.48 mag at the meridian flip" in n and "not cloud" in n for n in r["notes"]), r["notes"]
     assert r["steps"][0]["counted_as_cloud"] is False
+    folder, paths = night(tmp_path / "b", n=50, flip_at=25, gap_at=25, dims=lambda i: 0.9 if i >= 25 else 0.0)
+    r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
+    assert r["n_cloud"] == 25 and r["steps"][0]["counted_as_cloud"] is True
 
 
 def test_check2_s7_a_sharp_star_keeps_its_peak(tmp_path):
