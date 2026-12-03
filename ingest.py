@@ -20,6 +20,7 @@ Every copy is verified: size, SHA-256 checksum of the copy read back against the
 card, and the full pixel data (its length from BITPIX/NAXIS, and decoded by Astropy). Originals are never changed."""
 from __future__ import annotations
 
+import gzip
 import hashlib
 import io
 import json
@@ -29,6 +30,7 @@ import re
 import shutil
 import sys
 import threading
+import zipfile
 import time
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
@@ -38,6 +40,7 @@ import lookup
 import settings
 
 FITS_EXT = (".fit", ".fits", ".fts")
+SOURCE_EXT = FITS_EXT + fitsinfo.GZ_EXT              # a source may hold MOBS frames gzipped (.FITS.gz)
 SKIP_DIRS = {"preview", "live", "thumbnail", "thumbnails", "shobs-p masters", "debayered", "$recycle.bin",
              "system volume information", "_staging_shobs-data",
              # the ASIAIR's own working folders, never the user's frames: the guide camera's dark library (the ASIAIR
@@ -203,6 +206,7 @@ class Frame:
     fixed_from: str = ""         # M2: the row (name) it was moved from
     fix_kind: str = ""           # M2: "carry" or "first" (see NameFix)
     checksum: bool = False       # a CHECKSUM card: its copy stays byte for byte (OBJECT not rewritten)
+    mobs: bool = False           # a MicroObservatory frame (its night folder is '<night> MOBS', its darks stay with it)
 
 
 def frame_from_header(path: str, h: dict, size: int) -> Frame | None:
@@ -219,7 +223,7 @@ def frame_from_header(path: str, h: dict, size: int) -> Frame | None:
                  temp=fitsinfo.num(h, "SET-TEMP", "CCD-TEMP"), binning=int(b) if b else 1, ra=ra, dec=dec,
                  rotator=fitsinfo.num(h, "ROTATOR", "ROTANG", "POSANGLE"), filter=str(h.get("FILTER") or "").strip(),
                  offset=fitsinfo.num(h, "OFFSET", "BLKLEVEL"), focus=fitsinfo.num(h, "FOCUSPOS", "FOCPOS"),
-                 precal=fitsinfo.precalibrated(h), checksum="CHECKSUM" in h)
+                 precal=fitsinfo.precalibrated(h), checksum="CHECKSUM" in h, mobs=fitsinfo.is_mobs(h, path))
 
 
 # ---- the library as it is -------------------------------------------------------------------------------------------
@@ -395,6 +399,7 @@ class Plan:
     fixes: list = field(default_factory=list)            # M2: NameFix, the lights filed by pointing
     flat_focus: float = FLAT_FOCUS_STEPS                 # M2: flats go with lights within this many focuser steps
     cut_short: list = field(default_factory=list)        # M2: (path, why) cut short on the source: stay there
+    unzipped: str = ""                                    # a .zip source (MOBS): the working folder it was unpacked to
 
     @property
     def files(self) -> int:
@@ -473,22 +478,25 @@ class Plan:
         if g.kind != "target":
             return
         base = g.existing.path if g.existing else os.path.join(self.library, g.work, g.target_name)
-        g.folder = os.path.join(base, _night_folder(base, g.night, self.style))
+        mobs = any(f.mobs for f in g.frames if f.kind == "light")
+        g.folder = os.path.join(base, _night_folder(base, g.night, self.style, mobs))
 
 
-def _night_folder(target_dir: str, night: date | None, style: str) -> str:
+def _night_folder(target_dir: str, night: date | None, style: str, mobs: bool = False) -> str:
     """The night folder's name: an existing folder for the same night is reused whatever its style (but not one
-    of someone else's data, e.g. "15Nov26 MOBS (Joanna)"), else the chosen style."""
+    of someone else's data, e.g. "15Nov26 MOBS (Joanna)"), else the chosen style. MicroObservatory nights go to
+    '<night> MOBS' (John's convention), never into a folder of your own frames, nor yours into theirs."""
     if night is None:
-        return "Undated"
+        return "Undated" + (" MOBS" if mobs else "")
     try:
         names = sorted(os.listdir(target_dir))
     except OSError:
         names = []
     for n in names:
-        if night_from_folder(n) == night and "(" not in n and os.path.isdir(os.path.join(target_dir, n)):
+        if night_from_folder(n) == night and "(" not in n and ("mobs" in n.lower().split()) == mobs \
+                and os.path.isdir(os.path.join(target_dir, n)):
             return n
-    return night_name(night, style)
+    return night_name(night, style) + (" MOBS" if mobs else "")
 
 
 def real(p: str) -> str:
@@ -530,7 +538,7 @@ def list_fits(source: str, library: str = "") -> tuple[list[str], list[tuple[str
     if os.path.isfile(source):
         if {p.lower() for p in re.split(r"[\\/]+", os.path.normpath(source)) if p} & NEVER_SOURCE:
             return [], [(source, "folder skipped")]
-        return ([source] if source.lower().endswith(FITS_EXT) else []), []
+        return ([source] if source.lower().endswith(SOURCE_EXT) else []), []
     lib_dirs = {real(os.path.join(library, d)) for d in LIBRARY_DIRS} if library else set()
     for root, dirs, files in os.walk(source):
         keep = []
@@ -546,7 +554,7 @@ def list_fits(source: str, library: str = "") -> tuple[list[str], list[tuple[str
         dirs[:] = keep
         for f in sorted(files):
             p = os.path.join(root, f)
-            if f.lower().endswith(FITS_EXT) and not f.startswith("."):
+            if f.lower().endswith(SOURCE_EXT) and not f.startswith("."):
                 found.append(p)
             elif not f.lower().endswith((".part", ".db", ".ini")) and not f.startswith("."):
                 skipped.append((p, "not a FITS file"))
@@ -555,9 +563,47 @@ def list_fits(source: str, library: str = "") -> tuple[list[str], list[tuple[str
 
 def _holds_fits(folder: str) -> bool:
     for _r, _d, files in os.walk(folder):
-        if any(f.lower().endswith(FITS_EXT) for f in files):
+        if any(f.lower().endswith(SOURCE_EXT) for f in files):
             return True
     return False
+
+
+UNZIP_DIR = "data_unzipped"                           # in SHOBS-DATA's own folder (~/.shobs): a .zip source unpacked
+
+
+def is_zip(source: str) -> bool:
+    return source.lower().endswith(".zip") and os.path.isfile(source)
+
+
+def unzip_source(zpath: str, cancel=None) -> str:
+    """A .zip source (a MicroObservatory delivery) unpacked into SHOBS-DATA's own working folder: only its FITS files
+    (.fits / .FITS.gz), each kept inside that folder whatever path the zip gives it. The zip itself is never changed.
+    An earlier unpacking is removed first (it is SHOBS-DATA's own copy, never anyone's originals)."""
+    base = os.path.join(settings.data_dir(), UNZIP_DIR)
+    clear_unzipped()
+    out = os.path.join(base, safe_name(os.path.splitext(os.path.basename(zpath))[0]))
+    os.makedirs(out, exist_ok=True)
+    root = real(out)
+    with zipfile.ZipFile(zpath) as z:
+        for info in z.infolist():
+            if cancel is not None and cancel.is_set():
+                raise Cancelled()
+            name = info.filename.replace("\\", "/")
+            parts = [x for x in name.split("/") if x not in ("", ".", "..")]
+            if info.is_dir() or not parts or parts[0].lower() == "__macosx" or parts[-1].startswith(".") \
+                    or not parts[-1].lower().endswith(SOURCE_EXT):
+                continue
+            dst = os.path.join(out, *[safe_name(x) for x in parts])
+            if not real(dst).startswith(root + os.sep):
+                continue
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with z.open(info) as fi, open(dst, "wb") as fo:
+                shutil.copyfileobj(fi, fo, CHUNK)
+    return out
+
+
+def clear_unzipped() -> None:
+    shutil.rmtree(os.path.join(settings.data_dir(), UNZIP_DIR), ignore_errors=True)
 
 
 def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=None, cancel=None,
@@ -571,8 +617,20 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
     if why:
         plan.notes.append("✖ " + why)
         return plan
+    if is_zip(source):
+        step("Unpacking the zip")
+        try:
+            plan.unzipped = unzip_source(source, cancel)
+        except Cancelled:
+            plan.notes.append("Scan called off.")
+            return plan
+        except (OSError, zipfile.BadZipFile, RuntimeError, ValueError) as exc:
+            plan.notes.append(f"✖ The zip could not be unpacked ({exc.__class__.__name__}: {exc}).")
+            return plan
+        plan.notes.append("The zip was unpacked into SHOBS-DATA's working folder to be read; the zip itself is never "
+                          "changed or deleted.")
     step("Looking for frames")
-    paths, skipped = list_fits(source, library)
+    paths, skipped = list_fits(plan.unzipped or source, library)
     plan.skipped.extend(skipped)
     frames: list[Frame] = []
     for i, p in enumerate(paths):
@@ -582,7 +640,7 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
         if i % 10 == 0 or i == len(paths) - 1:
             step(f"Reading headers: {i + 1} of {len(paths)}")
         try:
-            size = os.path.getsize(p)
+            size = fitsinfo.gz_size(p) if fitsinfo.is_gz(p) else os.path.getsize(p)   # a .FITS.gz: unpacked
             h, hlen = fitsinfo.read_header_info(p)
             need = hlen + fitsinfo.data_bytes(h)
         except fitsinfo.CutShort:
@@ -1099,7 +1157,7 @@ def _old_copies_note(plan: Plan, step=None, cancel=None) -> None:
                     folder = os.path.join(t.path, _night_folder(t.path, g.night, plan.style))
             same = False
             if folder:
-                stem, ext = os.path.splitext(safe_name(os.path.basename(f.path)))
+                stem, ext = os.path.splitext(safe_name(_library_name(f.path)))
                 for j in range(1, 10):                 # also the "name (2).fit" an earlier ingest may have used
                     there = os.path.join(folder, "Lights", f"{stem}{ext}" if j == 1 else f"{stem} ({j}){ext}")
                     if _same_frame(there, f.path):
@@ -1168,7 +1226,12 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
                 if cancel is not None and cancel.is_set():
                     return
                 step(f"Guessing the kind of work for {g.label}")
-                looked[g.label] = lookup.guess_work(g.label, ask_vsx)
+                if any(f.mobs for f in g.frames) and not lookup.looks_like_planet(g.label) \
+                        and not lookup.looks_like_host(g.label):
+                    # MicroObservatory nights reach you through Exoplanet Watch: transits (changeable, as any guess)
+                    looked[g.label] = ("Exoplanet", "a MicroObservatory (Exoplanet Watch) night")
+                else:
+                    looked[g.label] = lookup.guess_work(g.label, ask_vsx)
             g.work, g.work_why = looked[g.label]
             g.target_name = safe_name(g.label)
         plan._place(g)
@@ -1274,6 +1337,32 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
     for g in targets:
         if not g.flats and not any(c[0] == "flats at another focus" for c in g.checks):
             g.checks.insert(0, ("no flats", "No flats for this night in this source."))
+    # MicroObservatory darks come with their night's lights (another camera than yours): they stay with that night,
+    # in its Darks folder, and never go to (or replace) the library's Darks
+    mobs_darks = [f for f in darks if f.mobs]
+    darks = [f for f in darks if not f.mobs]
+    mobs_rows = [g for g in targets if any(x.mobs for x in g.frames)]
+    loose_md: dict = {}
+    for f in mobs_darks:
+        cands = [g for g in mobs_rows if g.night == f.night]
+        if not cands and f.night is not None:
+            cands = [g for g in mobs_rows if g.night in (f.night - timedelta(days=1), f.night + timedelta(days=1))]
+        if cands:
+            for g in cands:
+                g.frames.append(f)
+        else:
+            loose_md.setdefault(f.night, []).append(f)
+    for g in mobs_rows:
+        nd = g.count("dark")
+        if nd:
+            g.checks.append(("MOBS darks with it",
+                             f"Its {nof(nd, 'MicroObservatory dark')} {'goes' if nd == 1 else 'go'} with this night "
+                             "(its Darks folder), not to your library's Darks."))
+    for night, fl in sorted(loose_md.items(), key=lambda x: x[0] or date.min):
+        nm = (night_name(night, plan.style) if night else "Undated") + " MOBS"
+        plan.groups.append(Group(kind="flats", label="MOBS darks with no lights", night=night, frames=fl,
+                                 folder=os.path.join(plan.library, "Unsorted", nm, "Darks"),
+                                 note="No MicroObservatory lights for these darks here: kept in Unsorted."))
     # darks: one set per exposure; bias: one set
     by_exp: dict = {}
     for f in darks:
@@ -1504,11 +1593,24 @@ def _dark_checks(plan: Plan, exclude: set | None = None) -> None:
         if g.kind != "target":
             continue
         g.dark_checks = []
+        lights = [f for f in g.frames if f.kind == "light"]
+        if any(f.mobs for f in lights):               # a MicroObservatory night: only its own darks can calibrate it
+            own = [f for f in g.frames if f.kind == "dark"]
+            exps = sorted({round(f.exptime, 3) for f in lights if f.exptime is not None})
+            e = " and ".join(f"{x:g} s" for x in exps) or "its"
+            if own:
+                g.dark_checks.append((f"✔ its own darks", f"✔ The {e} lights calibrate with the "
+                                      f"{nof(len(own), 'MicroObservatory dark')} delivered with them."))
+            else:
+                g.dark_checks.append(("⚠ no MOBS darks", f"⚠ No MicroObservatory darks came with the {e} lights, "
+                                      "and your own darks are from another camera. Ask for the night's darks "
+                                      "before reducing it."))
+            continue
         combos = {}
-        for f in g.frames:
+        for f in lights:
             if f.exptime is not None:
                 combos.setdefault((round(f.exptime, 3), f.gain, f.offset, f.binning), f)
-        if g.frames and not combos:
+        if lights and not combos:
             g.dark_checks.append(("darks not checked", "Its lights have no exposure time in the header (EXPTIME), so "
                                                         "the darks could not be checked."))
         for (exp, gain, offset, binning), lf in sorted(combos.items(), key=lambda x: x[0][0]):
@@ -1617,7 +1719,7 @@ def old_set(folder: str, g: "Group", step=None, cancel=None) -> list[str]:
         names = sorted(os.listdir(folder))
     except OSError:
         return []
-    by_name = {os.path.normcase(g.names.get(f.path) or safe_name(os.path.basename(f.path))): f for f in g.frames}
+    by_name = {os.path.normcase(g.names.get(f.path) or safe_name(_library_name(f.path))): f for f in g.frames}
     old_fits, derived, same = [], [], 0
     pairs = [n for n in names if os.path.normcase(n) in by_name and n.lower().endswith(FITS_EXT)]
     k = 0
@@ -1672,13 +1774,23 @@ def describe_old_set(paths: list[str]) -> str:
     fits = [p for p in paths if os.path.isfile(p)]
     dirs = [os.path.basename(p) for p in paths if os.path.isdir(p)]
     when = ""
-    try:
-        ts = sorted(os.path.getmtime(p) for p in fits)
-        if ts:
-            d = datetime.fromtimestamp(ts[len(ts) // 2])
-            when = f" from {d.day} {MON[d.month - 1]} {d.year}"
-    except OSError:
-        pass
+    d = None
+    if fits:                                          # the night the set was shot (its frames' DATE-OBS, as the
+        try:                                          # table's Night column says), else the files' date
+            mid = sorted(fits)[len(fits) // 2]
+            t, _date_only = fitsinfo.date_obs_info(fitsinfo.read_header(mid))
+            if t is not None:
+                d = night_of(t, None)
+        except (OSError, ValueError, OverflowError):
+            d = None
+        if d is None:
+            try:
+                ts = sorted(os.path.getmtime(p) for p in fits)
+                d = datetime.fromtimestamp(ts[len(ts) // 2]).date()
+            except (OSError, ValueError, OverflowError):
+                d = None
+    if d is not None:
+        when = f" shot {d.day} {MON[d.month - 1]} {d.year}"
     if not fits and not dirs:
         return "the old set (already gone)"
     s = nof(len(fits), "frame") + when if fits else "no frames"
@@ -1694,8 +1806,8 @@ def _name_files(plan: Plan) -> None:
     for g in plan.groups:
         used: dict = {}
         for f in g.frames + g.flats:
-            sub = "" if g.kind == "precal" else SUBFOLDER.get(f.kind, "")
-            name = safe_name(os.path.basename(f.path))
+            sub = _sub(g, f)
+            name = safe_name(_library_name(f.path))
             key = (sub, name.lower())
             if key in used and used[key] != f.path:
                 stem, ext = os.path.splitext(name)
@@ -1713,6 +1825,22 @@ def _name_files(plan: Plan) -> None:
 
 
 SUBFOLDER = {"light": "Lights", "flat": "Flats", "darkflat": "Flats"}
+
+
+def _sub(g: "Group", f: Frame) -> str:
+    """The subfolder of g's folder f goes to: Lights / Flats, and a MOBS night's own darks to its Darks folder (a
+    MicroObservatory camera's darks never go to the library's Darks, which hold your own camera's)."""
+    if g.kind == "precal":
+        return ""
+    if g.kind == "target" and f.kind == "dark":
+        return "Darks"
+    return SUBFOLDER.get(f.kind, "")
+
+
+def _library_name(path: str) -> str:
+    """A frame's file name in the library: a .FITS.gz is stored unpacked (WASP-43…FITS), as SHOBS-P reads it."""
+    name = os.path.basename(path)
+    return name[:-3] if fitsinfo.is_gz(name) else name
 
 
 # ---- copying and verifying ------------------------------------------------------------------------------------------
@@ -1764,9 +1892,9 @@ def fixed_bytes(src: str, new_obj: str, old_obj: str, cancel=None) -> tuple[byte
     must come through byte for byte: proven here, so a fixed copy is as safe as a plain one."""
     if cancel is not None and cancel.is_set():
         raise Cancelled()
-    with open(src, "rb") as fh:
+    with fitsinfo.open_frame(src) as fh:
         data = fh.read()
-    if os.path.getsize(src) != len(data):
+    if not fitsinfo.is_gz(src) and os.path.getsize(src) != len(data):
         raise OSError("the original changed while it was read")
     why = verify_fits(data)
     if why:
@@ -1813,6 +1941,8 @@ def copy_verified(src: str, dst: str, cancel=None, fix: tuple[str, str] | None =
     the fixed bytes (its pixel data proven identical to the original's)."""
     if fix:
         return _copy_fixed(src, dst, fix, cancel)
+    if fitsinfo.is_gz(src):
+        return _copy_unpacked(src, dst, cancel)
     part = dst + ".part"
     try:
         if os.path.exists(dst):
@@ -1856,6 +1986,73 @@ def copy_verified(src: str, dst: str, cancel=None, fix: tuple[str, str] | None =
         _rm(part)
         raise
     except Exception as exc:                          # any trouble with this one file: it failed, the run goes on
+        _rm(part)
+        return "failed", str(exc) or type(exc).__name__
+
+
+def _gz_sha256(src: str, cancel=None) -> tuple[str, int]:
+    """SHA-256 and length of a .gz file's unpacked bytes (gzip checks its own CRC-32 and length at the end)."""
+    h = hashlib.sha256()
+    n = 0
+    with gzip.open(src, "rb") as fh:
+        while True:
+            if cancel is not None and cancel.is_set():
+                raise Cancelled()
+            b = fh.read(CHUNK)
+            if not b:
+                break
+            h.update(b)
+            n += len(b)
+    return h.hexdigest(), n
+
+
+def _copy_unpacked(src: str, dst: str, cancel=None) -> tuple[str, str]:
+    """A .FITS.gz (MicroObservatory) goes to the library unpacked, and the copy is proven against the original's
+    unpacked bytes: gzip's own CRC-32 and length check on the way in, then the copy read back and compared by
+    SHA-256 with a second, separate unpacking of the original, then decoded as FITS."""
+    part = dst + ".part"
+    try:
+        if os.path.exists(dst):
+            if os.path.samefile(src, dst):
+                return "failed", "the source and the library are the same file"
+            want, n = _gz_sha256(src, cancel)
+            if os.path.getsize(dst) == n and sha256_file(dst, cancel) == want:
+                return "already", ""
+            return "failed", "a different file with this name is already there (left as it is)"
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        h = hashlib.sha256()
+        with gzip.open(src, "rb") as fi, open(part, "wb") as fo:
+            while True:
+                if cancel is not None and cancel.is_set():
+                    raise Cancelled()
+                b = fi.read(CHUNK)
+                if not b:
+                    break
+                h.update(b)
+                fo.write(b)
+            fo.flush()
+            os.fsync(fo.fileno())
+        with open(part, "rb") as fh:
+            back = fh.read()
+        again, _n = _gz_sha256(src, cancel)
+        if hashlib.sha256(back).hexdigest() != h.hexdigest() or again != h.hexdigest():
+            raise OSError("the copy read back differs from the original unpacked (checksum)")
+        why = verify_fits(back)
+        if why:
+            raise OSError(why)
+        if os.path.exists(dst):
+            raise OSError("a file with this name appeared in the library meanwhile (left as it is)")
+        os.replace(part, dst)
+        try:
+            st = os.stat(src)
+            os.utime(dst, (st.st_atime, st.st_mtime))
+        except OSError:
+            pass
+        return "copied", ""
+    except Cancelled:
+        _rm(part)
+        raise
+    except Exception as exc:                          # a damaged .gz (EOFError, BadGzipFile) fails this one file
         _rm(part)
         return "failed", str(exc) or type(exc).__name__
 
@@ -2004,9 +2201,9 @@ class Result:
 
 
 def _dest_for(g: Group, f: Frame, staging: bool) -> str:
-    sub = "" if g.kind == "precal" else SUBFOLDER.get(f.kind, "")
+    sub = _sub(g, f)
     base = os.path.join(g.folder, STAGING) if staging else g.folder
-    return os.path.join(base, sub, g.names.get(f.path) or safe_name(os.path.basename(f.path)))
+    return os.path.join(base, sub, g.names.get(f.path) or safe_name(_library_name(f.path)))
 
 
 def run(plan: Plan, step=None, cancel=None, replace: set | None = None, group_done=None) -> Result:

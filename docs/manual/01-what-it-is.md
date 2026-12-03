@@ -73,6 +73,11 @@ New in 1.0.0 (M6, the other programs read your library; chapter 12):
   marks cloud-hit (it keeps them unless you press the button). **SHOBS-FLUX** shows the verdict as a plain note.
 - Nothing is written into SHOBS-DATA's files by the other programs, and each still works fully without SHOBS-DATA.
 - **Credits and sources** (sidebar) and a **new-version check** at start, like the other SHOBS programs (chapter 13).
+- **MicroObservatory deliveries** (Exoplanet Watch's zip of `.FITS.gz` frames): pick the zip with **Zip…** (or its
+  unzipped folder). Frames go to the library unpacked and proven, to a `<night> MOBS` night folder with the night's own
+  darks beside them; your library's Darks are never touched (chapter 4). Then check the night on the Quality check
+  page before reducing it: the poor delivered nights are what started SHOBS-DATA.
+- Every time SHOBS-DATA shows is your computer's clock time.
 
 ## How it was built
 

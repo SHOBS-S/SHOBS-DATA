@@ -298,9 +298,9 @@ def test_flux_profile_linear_limit(tmp_path):
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(sp.dumps(doc))
     v, words = qc.flux_linear_limit(h)
-    assert v == 60931 and key["camera_id"] in words
+    assert v == 60931 and "ZWO ASI2600MC" in words and key["camera_id"] not in words
     r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
-    assert "60,931, SHOBS-FLUX profile" in dict(r["checks"])["Target brightness"]
+    assert "60,931, SHOBS-FLUX's profile of" in dict(r["checks"])["Target brightness"]
 
 
 # ---- the window ----------------------------------------------------------------------------------------------------

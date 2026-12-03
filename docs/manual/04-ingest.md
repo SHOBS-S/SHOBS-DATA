@@ -7,6 +7,27 @@ On the **Ingest** page, click **Browse…** beside **Source** and pick where the
 up as a drive, for example `D:\`), a camera's capture folder, or any folder of frames. SHOBS-DATA reads it straight
 away. To read it again (after plugging the drive back in, say), click **Scan**.
 
+**A MicroObservatory delivery** (the zip Exoplanet Watch sends, its frames gzipped as `.FITS.gz`, with a `darks`
+folder): click **Zip…** and pick the zip itself, or pick its unzipped folder with **Browse…**. This is what SHOBS-DATA
+was first thought of for: a delivered night is worth checking before anyone spends an evening reducing it.
+
+- A zip is unpacked into SHOBS-DATA's own working folder to be read (only its FITS files, never anywhere outside that
+  folder); the zip itself is never changed, and it is never offered for deleting. The working copy goes when the
+  copy is done (or at the next zip).
+- Each frame goes to the library **unpacked** (`…WASP-43200207074839.FITS`), as SHOBS-P reads it, and is proven
+  against the original's unpacked bytes (see *What "verified" means*).
+- MicroObservatory frames name no frame type, so the darks are found by their name (*Dark-C-…*) or the Opaque filter;
+  everything else is a light. Their time (DATE-OBS, written in Arizona time with its offset) and the site's
+  longitude (written west-positive) are read the way MicroObservatory means them, so the night is right.
+- The night folder is `<night> MOBS`, for example `Exoplanet\WASP-43\6Feb20 MOBS`, never a folder of your own frames.
+- The night's **darks stay with it**, in its own `Darks` folder: they are another camera's, so they never go to (or
+  replace) your library's Darks. The row says so (*Its 2 MicroObservatory darks go with this night (its Darks folder),
+  not to your library's Darks.*), and its dark check is *✔ its own darks*, or *⚠ no MOBS darks* when none came.
+- The Work guess is Exoplanet (it came through Exoplanet Watch), as for any planet survey's star (*WASP-43*,
+  *HAT-P-32*, *TOI-2046*, …); change it as for any target.
+
+Then check it on the **Quality check** page (chapter 11) before you reduce it.
+
 While it reads, the busy bar at the lower left says *Reading headers: 120 of 506…*, then *Reading the library: target
 12 of 41…*, for a target new to the library *Guessing the kind of work for BL Cam…*, and when darks or bias of the
 same names are already in the library, *Comparing the darks with the library: 12 of 50…*. **Cancel** calls the scan
@@ -172,7 +193,11 @@ order they were taken, by name and by place (the plate solution, else RA/DEC):
 2. **The night's first run under the last session's name.** Moved only onto a target in your library under another
    name at its place, when your library's own target of that name is more than 1° away and nothing else was shot
    there that night. Without the library to say so, a carried name cannot be told from a real target (a comet moves
-   from night to night), so it is left as named.
+   from night to night), so it is left as named. When it sits more than 1° from every place its name has (its own
+   runs later that night, else your library's folder of it) and on no known target, it gets a ⚠: *⚠ 3 lights named
+   HAT-P-23 b at the start of the night were shot 51.0° from where HAT-P-23 b is shot later that night (or your
+   library has it), with no known target there: the ASIAIR may have kept the last session's target name (or it is a
+   second field or a mosaic of HAT-P-23 b). They stay under HAT-P-23 b: check them.*
 
 Nothing else moves: lights of the right name, going back to a target after a carried run or after a long pause, two
 names shot at one place, a target revisited later in the night, a meridian flip, dithering, a comet whose library
@@ -182,7 +207,8 @@ get a ⚠ to check them (*⚠ 6 lights named A were shot at HD 219134 b's place,
 they stay under A: check them.*). A folder's lights' OBJECT counts as another name for that folder (a folder *Vega
 field* whose lights say *Alpha Lyr*) only when no other folder has that name.
 
-**Name fixes…** (beside Cancel) lists each group: its frames and times, the name on them, where they point, how far that
+**Name fixes…** (beside Cancel) lists each group: its frames and times (your computer's clock, as on the ASIAIR's
+file names), the name on them, where they point, how far that
 is from each target, and where they are filed (with *OBJECT left as shot* where it is). Untick a group to file it by its name instead; **OK** reads the source
 again so its flats and darks follow. The button is greyed (*No name fixes in this scan*) when every light points where
 its name says.

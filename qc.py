@@ -127,6 +127,20 @@ def linear_typed(v):
     return n if 100 <= n <= 10_000_000 else None
 
 
+def camera_words(header: dict) -> str:
+    """The frames' camera in words for a message ('ZWO ASI2600MC Air at gain 100, offset 50, bin 1'), never the
+    profile's internal key."""
+    if fitsinfo.is_mobs(header):
+        return "the MicroObservatory camera"
+    inst = str(header.get("INSTRUME") or "").strip() or "this camera"
+    bits = []
+    for k, w in (("GAIN", "gain"), ("OFFSET", "offset"), ("XBINNING", "bin")):
+        v = fitsinfo.num(header, k)
+        if v is not None:
+            bits.append(f"{w} {v:g}")
+    return inst + (" at " + ", ".join(bits) if bits else "")
+
+
 def flux_linear_limit(header: dict) -> tuple[float | None, str]:
     """The linear limit from SHOBS-FLUX's camera profile for this frame's camera, gain, offset and binning:
     (ADU, words) or (None, why not)."""
@@ -138,7 +152,7 @@ def flux_linear_limit(header: dict) -> tuple[float | None, str]:
         settings.log(f"quality check: no camera profile: {exc!r}")
         return None, "the SHOBS-FLUX camera profile could not be read"
     if not prof:
-        return None, f"SHOBS-FLUX has no camera profile for {key['camera_id']}"
+        return None, f"SHOBS-FLUX has no camera profile for {camera_words(header)}"
     v = None
     for ch in (None, "G"):
         v, _rec = sp.camera_value(prof, "linear_limit_adu", ch)
@@ -147,10 +161,10 @@ def flux_linear_limit(header: dict) -> tuple[float | None, str]:
     try:
         v = float(v)
     except (TypeError, ValueError):
-        return None, f"the SHOBS-FLUX profile {key['camera_id']} has no linear limit yet"
+        return None, f"the SHOBS-FLUX profile for {camera_words(header)} has no linear limit yet"
     if not math.isfinite(v) or v <= 0:
-        return None, f"the SHOBS-FLUX profile {key['camera_id']} has no linear limit yet"
-    return v, f"SHOBS-FLUX profile {key['camera_id']}"
+        return None, f"the SHOBS-FLUX profile for {camera_words(header)} has no linear limit yet"
+    return v, f"SHOBS-FLUX's profile of {camera_words(header)}"
 
 
 # ---- where is the target -------------------------------------------------------------------------------------------

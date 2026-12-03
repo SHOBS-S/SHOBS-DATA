@@ -529,6 +529,11 @@ class Jobs:
         self.cancel = threading.Event()
         cancel = self.cancel
         tok = self.app.busy_bar.begin(label + "…")
+        try:                                          # the bar's words take over from a plain leftover line (3 Dec
+            if style.kind_of(self.app.status_var.get()) == "ok":   # shots: 'X goes to …' sat beside 'Copying …')
+                self.app.set_status("")
+        except (AttributeError, tk.TclError):
+            pass
 
         def step(text):
             self.q.put(("words", tok, str(text).rstrip(".…") + "…"))
@@ -998,6 +1003,10 @@ class IngestPage:
         self.browse_button = ttk.Button(row, text="Browse…", command=self.browse)
         self.browse_button.pack(side=tk.LEFT)
         app.gates.add(self.browse_button, lambda: "Wait for the running job to finish." if app.jobs.busy else "")
+        self.zip_button = ttk.Button(row, text="Zip…", command=self.browse_zip)
+        self.zip_button.pack(side=tk.LEFT, padx=(px(f, 6), 0))
+        app.gates.add(self.zip_button, lambda: "Wait for the running job to finish." if app.jobs.busy else "",
+                      "A zip of frames, such as a MicroObservatory (Exoplanet Watch) delivery")
         self.scan_button = ttk.Button(row, text="Scan", command=self.scan)
         self.scan_button.pack(side=tk.LEFT, padx=(px(f, 6), 0))
         app.gates.add(self.scan_button, self.scan_why, "Read the frames' headers again")
@@ -1097,11 +1106,18 @@ class IngestPage:
         src = self.source.get().strip()
         if not src:
             return "Pick the source first (Browse…)."
-        there = self.app.probe.is_dir(src)
-        if there is None:
-            return "Looking for that folder…"
-        if not there:
-            return "That source folder is not there (is the drive or camera plugged in?)."
+        if src.lower().endswith(".zip"):              # a MicroObservatory delivery, read straight from its zip
+            there = self.app.probe.value(("zip", src), lambda: os.path.isfile(src))
+            if there is None:
+                return "Looking for that zip…"
+            if not there:
+                return "That zip is not there."
+        else:
+            there = self.app.probe.is_dir(src)
+            if there is None:
+                return "Looking for that folder…"
+            if not there:
+                return "That source folder is not there (is the drive or camera plugged in?)."
         why = self.app.probe.problem(src, self.app.prefs["library"])
         return "Looking for that folder…" if why is None else why
 
@@ -1112,6 +1128,16 @@ class IngestPage:
         if p:
             self.source.set(os.path.normpath(p))
             self.app.probe.now(self.source.get())
+            self.scan()
+
+    def browse_zip(self):
+        start = self.source.get().strip()
+        start = os.path.dirname(start) if start.lower().endswith(".zip") else start
+        p = filedialog.askopenfilename(parent=self.app, title="Choose a zip of frames (a MicroObservatory delivery)",
+                                       filetypes=[("Zip files", "*.zip"), ("All files", "*.*")],
+                                       initialdir=start if start and os.path.isdir(start) else os.path.expanduser("~"))
+        if p:
+            self.source.set(os.path.normpath(p))
             self.scan()
 
     def scan(self, keep_choices: bool = False):
@@ -1611,6 +1637,11 @@ class IngestPage:
         except tk.TclError:
             pass
         self.app.refresh_history()
+        if self.plan.unzipped:                        # a zip: its frames were read from SHOBS-DATA's own unpacked copy;
+            ingest.clear_unzipped()                   # the zip itself is the original and is never offered for deleting
+            if res.files_ok:
+                self.app.set_status(self.app.status_var.get() + "  The zip is kept as it is.")
+            return
         if res.verified_sources and not res.cancelled:
             self.offer_delete(res)
 

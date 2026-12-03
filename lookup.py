@@ -25,6 +25,16 @@ _PLANET_PREFIX = re.compile(
 _LETTER = re.compile(r"[\d)]\s*[b-h]$", re.I)
 
 
+# planet-survey names that only ever name planet hosts, even without the planet's letter (MicroObservatory frames say
+# OBJECT = 'WASP-43', the star): the general catalogs (HD, HIP, TYC, GJ, BD…) are left out, they name any star
+_HOST_PREFIX = re.compile(r"^(wasp|hat-?p|hats|toi|kelt|tres|xo|qatar|corot|k2|kepler|koi|ngts|wts|kps|mascara)"
+                          r"[\s\-_]*\d+[\d.]*$", re.I)
+
+
+def looks_like_host(name: str) -> bool:
+    return bool(_HOST_PREFIX.match((name or "").strip()))
+
+
 def looks_like_planet(name: str) -> bool:
     n = (name or "").strip()
     if not n:
@@ -74,6 +84,8 @@ def guess_work(name: str, ask_vsx=in_vsx) -> tuple[str, str]:
         return "Discovery", "no OBJECT name in the frames"
     if looks_like_planet(n):
         return "Exoplanet", "planet-style name"
+    if looks_like_host(n):
+        return "Exoplanet", "a planet survey's star"
     cached = _cache().get(n.lower())
     if cached in WORKS:
         return cached, "known from an earlier lookup"

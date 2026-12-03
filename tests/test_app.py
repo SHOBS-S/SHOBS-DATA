@@ -361,3 +361,30 @@ def test_settings_first_run_page_has_no_flats_box(app, tmp_path):
     sp.refresh()
     app.update()
     assert not sp._fbox_shown
+
+
+def test_a_plain_leftover_status_gives_way_to_a_job_but_a_warning_stays(app):
+    """3 Dec 2026 shots: 'X goes to …' sat on the status bar beside the busy bar's 'Copying …' words."""
+    import threading
+    gate = threading.Event()
+    app.set_status("HD219134 goes to W:\\Variables\\HD219134\\2Dec26.")
+    app.jobs.run(lambda step, cancel: gate.wait(5), lambda r, e: None, "Copying and verifying")
+    assert app.status_var.get() == ""
+    gate.set()
+    for _ in range(50):
+        app.update()
+        if not app.jobs.busy:
+            break
+        import time
+        time.sleep(0.05)
+    app.set_status("⚠ 2 files are cut short on the source.")
+    gate.clear()
+    app.jobs.run(lambda step, cancel: gate.wait(5), lambda r, e: None, "Copying and verifying")
+    assert app.status_var.get().startswith("⚠")
+    gate.set()
+    for _ in range(50):
+        app.update()
+        if not app.jobs.busy:
+            break
+        import time
+        time.sleep(0.05)

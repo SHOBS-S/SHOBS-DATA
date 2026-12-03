@@ -2,7 +2,8 @@
 
 Darks and bias serve every night and every kind of work, so they live at the top of your library: **Darks\<exposure>**
 (e.g. `Darks\120 Sec`) and **Bias**. They come in with whatever night you shot them, and are sorted by their header
-(IMAGETYP), not by the night.
+(IMAGETYP), not by the night. A MicroObservatory delivery's darks are the exception: they are another camera's, so they
+stay with their night (`<night> MOBS\Darks`) and never replace your sets (chapter 4).
 
 Each folder holds **one set**. When you bring in a new set, it **replaces** the old one, because two sets in one folder
 (different dates, temperatures or gains) would be stacked together by SHOBS-P.
@@ -17,7 +18,7 @@ A new set with **fewer** frames than the old one is asked about first, so a stra
 say) never replaces a good set unasked:
 
 > **Replace with a smaller set?**
-> • Darks (120 s, gain 100, -10 °C): 30 new frames would replace 51 frames from 6 Oct 2026, with SHOBS-P masters in
+> • Darks (120 s, gain 100, -10 °C): 30 new frames would replace 51 frames shot 6 Oct 2026, with SHOBS-P masters in
 > W:\Darks\120 Sec. The new set is smaller than the old one.
 >
 > A smaller set is asked about first, so a stray frame or two never replaces a good set. Replace: the new set is
@@ -43,7 +44,7 @@ The Recycle Bin is Windows'; you can restore the old set from there. If the set 
 asks before deleting it for good; say **No** and the set is moved aside instead (say **Yes** and it is gone). Where there is no Recycle Bin (a
 network or removable drive, Linux, a Mac), the old set is moved into a `_Replaced <date-time>` folder beside it; delete
 that folder yourself when you are happy with the new set. The note after copying says where the old set went, for
-example *Darks (120 s, …): replaced 51 frames from 6 Oct 2026, with SHOBS-P masters. The old set is in the Recycle
+example *Darks (120 s, …): replaced 51 frames shot 6 Oct 2026, with SHOBS-P masters. The old set is in the Recycle
 Bin (unless Windows asked to delete it for good and you said Yes).*
 
 Bringing in the **same** set again (the frames already in the folder, identical) replaces nothing, so SHOBS-P's masters

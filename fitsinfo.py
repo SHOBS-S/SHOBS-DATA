@@ -5,9 +5,10 @@ as Python str / int / float / bool). It raises BadFits when the file is not FITS
 damaged file). data_bytes(header) is the size the primary data must have, from BITPIX and NAXISn."""
 from __future__ import annotations
 
+import gzip
 import os
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 BLOCK = 2880
 MAX_HEADER_BLOCKS = 200          # 576,000 bytes of header: far past any camera's
@@ -85,21 +86,49 @@ def read_header(path: str) -> dict:
     return read_header_info(path)[0]
 
 
+GZ_EXT = (".fit.gz", ".fits.gz", ".fts.gz")      # MicroObservatory delivers its frames gzipped (.FITS.gz)
+
+
+def is_gz(path: str) -> bool:
+    return path.lower().endswith(GZ_EXT)
+
+
+def open_frame(path: str):
+    """A frame's bytes as they are in FITS: a .FITS.gz is read through gzip (its FITS bytes, unpacked)."""
+    return gzip.open(path, "rb") if is_gz(path) else open(path, "rb")
+
+
+def gz_size(path: str) -> int:
+    """The unpacked size of a .gz file from its trailer (ISIZE: the size modulo 4 GiB, far past any MOBS frame)."""
+    with open(path, "rb") as fh:
+        fh.seek(-4, os.SEEK_END)
+        return int.from_bytes(fh.read(4), "little")
+
+
 def read_header_info(path: str) -> tuple[dict, int]:
     """(the header's cards, the header's length in bytes)."""
-    with open(path, "rb") as fh:
-        data = b""
-        while True:
-            chunk = fh.read(BLOCK * 4)
-            if not chunk:
-                break
-            data += chunk
-            if b"END     " in data or len(data) >= BLOCK * MAX_HEADER_BLOCKS:
-                try:
-                    return parse_header_bytes(data)
-                except BadFits:
-                    if len(data) >= BLOCK * MAX_HEADER_BLOCKS:
-                        raise
+    try:
+        with open_frame(path) as fh:
+            return _read_header_from(fh)
+    except (EOFError, gzip.BadGzipFile, OSError) as exc:
+        if is_gz(path):
+            raise BadFits(f"the .gz file can't be unpacked ({exc.__class__.__name__})") from None
+        raise
+
+
+def _read_header_from(fh) -> tuple[dict, int]:
+    data = b""
+    while True:
+        chunk = fh.read(BLOCK * 4)
+        if not chunk:
+            break
+        data += chunk
+        if b"END     " in data or len(data) >= BLOCK * MAX_HEADER_BLOCKS:
+            try:
+                return parse_header_bytes(data)
+            except BadFits:
+                if len(data) >= BLOCK * MAX_HEADER_BLOCKS:
+                    raise
     return parse_header_bytes(data)
 
 
@@ -127,6 +156,10 @@ KINDS = ("light", "flat", "darkflat", "dark", "bias")
 def frame_kind(h: dict, name: str = "") -> str | None:
     """light / flat / darkflat / dark / bias from IMAGETYP (or the file name's prefix when there is none)."""
     t = str(h.get("IMAGETYP") or h.get("FRAMETYP") or h.get("FRAME") or "").strip().lower()
+    if not t and is_mobs(h, name):                    # MicroObservatory writes no frame type: its darks are named
+        dark = "dark" in os.path.basename(name).lower() or "dark" in str(h.get("OBJECT") or "").lower() \
+            or str(h.get("FILTER") or "").strip().lower() == "opaque"   # Dark-C-…, shot through the Opaque filter
+        return "dark" if dark else "light"
     if not t:
         t = os.path.basename(name).lower()
     if "flat" in t:
@@ -168,8 +201,19 @@ def sexagesimal(text) -> float | None:
     return sign * (vals[0] + vals[1] / 60 + (vals[2] / 3600 if len(vals) > 2 else 0))
 
 
+def is_mobs(h: dict, name: str = "") -> bool:
+    """A MicroObservatory frame (Harvard-Smithsonian's robotic telescopes, as Exoplanet Watch delivers them)."""
+    words = " ".join(str(h.get(k) or "") for k in ("CREATOR", "ORIGIN", "REFERENC", "OBSERVAT")).lower()
+    return "microobservatory" in words or os.path.basename(name).upper().startswith("MOBS_")
+
+
 def longitude(h: dict) -> float | None:
-    """The site longitude in degrees (east positive): SITELONG / LONG-OBS / OBSGEO-L, as a number or 'dd mm ss'."""
+    """The site longitude in degrees (east positive): SITELONG / LONG-OBS / OBSGEO-L, as a number or 'dd mm ss'.
+    MicroObservatory's LONGITUD is west-positive (110.88 at Whipple, Arizona), so it is turned round."""
+    if is_mobs(h):
+        v = num(h, "LONGITUD")
+        if v is not None and 0 < v < 180:
+            return -v
     for k in ("SITELONG", "LONG-OBS", "OBSGEO-L"):
         v = num(h, k)
         if v is None and h.get(k) is not None:
@@ -179,10 +223,17 @@ def longitude(h: dict) -> float | None:
     return None
 
 
+_OFFSET = re.compile(r"(?<=\d)([+-])(\d\d):?(\d\d)$")
+
+
 def _parse_when(v: str) -> datetime | None:
     v = v.strip().replace("Z", "")
-    if len(v) > 19 and v[-6] in "+-" and v[-3] == ":":     # '+00:00': FITS times are UTC
-        v = v[:-6]
+    shift = timedelta(0)
+    m = _OFFSET.search(v) if len(v) > 19 else None
+    if m:                                             # '+00:00', or a local time with its offset: MicroObservatory
+        sign = 1 if m.group(1) == "+" else -1         # writes '2020-02-07T00:48:39.949-0700' (local time, LT)
+        shift = sign * timedelta(hours=int(m.group(2)), minutes=int(m.group(3)))
+        v = v[:m.start()]
     if "T" not in v and " " in v:
         v = v.replace(" ", "T", 1)
     if "." in v:
@@ -190,7 +241,7 @@ def _parse_when(v: str) -> datetime | None:
         v = head + "." + (frac + "000000")[:6]
     for fmt in ("%Y-%m-%dT%H:%M:%S.%f", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d"):
         try:
-            return datetime.strptime(v, fmt).replace(tzinfo=timezone.utc)
+            return datetime.strptime(v, fmt).replace(tzinfo=timezone.utc) - shift
         except ValueError:
             continue
     return None
