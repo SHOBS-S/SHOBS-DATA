@@ -1158,23 +1158,25 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
                 offs.append(_sep_deg(ra, dec, pos[0], pos[1]) * 60.0)
         extra = ""
         if offs:
+            # the table cell stays short enough for its column; the whole story goes in the Notes
             d = float(np.median(offs))
-            extra = (f"; the headers' pointing is {d:.1f}′ from {target} (where the telescope was sent, not proof of "
-                     "where the frames landed)")
+            extra = f"; the headers point {d:.1f}′ from {target}"
             half = _half_field_arcmin(frames[0]["header"])
             if half is not None:
                 short, diag = half
                 if d > diag:
-                    extra += f", farther than the frame reaches ({diag:.0f}′ from its centre to a corner)"
-                    notes.append(f"The target may be off the frames: the headers' pointing is {d:.1f}′ from {target}, "
-                                 f"farther than the frame reaches ({diag:.0f}′). Look at a frame before reducing.")
+                    extra += ", beyond the frame: see Notes"
+                    notes.append(f"The target may be off the frames: the headers' pointing is {d:.1f}′ from {target} "
+                                 f"(where the telescope was sent, not proof of where the frames landed), farther than "
+                                 f"the frame reaches ({diag:.0f}′ from its centre to a corner). Look at a frame before "
+                                 "reducing.")
                 elif d > short * 0.8:
-                    extra += (f", near or past an edge (the frame reaches {short:.0f}′ from its centre to its nearer "
-                              "edges): look at a frame before reducing")
+                    extra += ", near the frame's edge: see Notes"
                     notes.append(f"The target may sit near or past the frames' edge: the headers' pointing is {d:.1f}′ "
-                                 f"from {target}, and the frame reaches {short:.0f}′ from its centre to its nearer "
-                                 "edges. Look at a frame before reducing.")
-        chk.append(["Target on the frame", "Not judged: the frames carry no sky position (WCS)" + extra])
+                                 f"from {target} (where the telescope was sent, not proof of where the frames landed), "
+                                 f"and the frame reaches {short:.0f}′ from its centre to its nearer edges. Look at a "
+                                 "frame before reducing.")
+        chk.append(["Target on the frame", "Not judged: no sky position (WCS)" + extra])
     else:
         noff = sum(off)
         words = (f"All {nj} judged frames" if nj > 1 else "The 1 judged frame") if nj < n else \

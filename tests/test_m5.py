@@ -884,3 +884,23 @@ def test_check3_n8_a_misshapen_results_file(tmp_path):
     (f / qc.RESULT_NAME).write_text(json.dumps({"format": qc.FORMAT, "format_version": 1, "verdict": "ok",
                                                 "checks": "oops", "frames": []}))
     assert qc.read(str(f))["problem"] == "its results file can't be read"
+
+
+def test_shots_no_wcs_target_line_stays_short_and_notes_carry_the_rest(tmp_path):
+    """1.0.0 shots: the 'Target on the frame' cell of a no-WCS night was cut off by its column (21.2′ WASP-43 MOBS
+    night); the cell now stays short and points to the Notes, which keep the whole story."""
+    folder, paths = night(tmp_path, n=20)
+    ra, dec = qc.coords_from_name("2MASS J02481220+5052548")
+    for p in paths:
+        with fits.open(p, mode="update") as hd:
+            for k in ("CTYPE1", "CTYPE2", "CRVAL1", "CRVAL2"):
+                del hd[0].header[k]
+            hd[0].header["RA"] = ra
+            hd[0].header["DEC"] = dec + 2.5 / 60          # 2.5′ off: past 0.8 of the 2.7′ half-height, inside the corner
+    r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
+    cell = dict(r["checks"])["Target on the frame"]
+    assert cell == "Not judged: no sky position (WCS); the headers point 2.5′ from 2MASS J02481220+5052548, near the " \
+                   "frame's edge: see Notes", cell
+    assert len(cell) < 125                            # a long J-name; WASP-43 comes to ~100
+    assert any("near or past the frames' edge" in n and "not proof of where the frames landed" in n
+               for n in r["notes"]), r["notes"]
