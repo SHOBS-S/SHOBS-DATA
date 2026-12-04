@@ -407,3 +407,12 @@ def test_a_plain_leftover_status_gives_way_to_a_job_but_a_warning_stays(app):
             break
         import time
         time.sleep(0.05)
+
+
+def test_shots_catalogue_lights_column_fits_a_merged_count(app):
+    """1.0.0 shots: '107 + 4 × 180 s' (lights plus a merged extra folder) was cut off in the Catalogue's Lights column."""
+    import tkinter.font as tkfont
+    import style
+    tree = app.catalogue_page.tree
+    need = tkfont.Font(font=style.font(10)).measure("999 + 9 × 180 s") + 8
+    assert int(tree.column("lights", "width")) >= need

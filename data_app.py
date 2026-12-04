@@ -1835,7 +1835,7 @@ class CataloguePage:
         self.tree = ttk.Treeview(tf, columns=CAT_COLS, show="tree headings", selectmode="browse", height=12)
         self.tree.heading("#0", text="")
         self.tree.column("#0", width=px(f, 24), stretch=False)
-        widths = {"first": 150, "work": 72, "lights": 84, "flats": 44, "source": 100, "results": 170,
+        widths = {"first": 150, "work": 72, "lights": 128, "flats": 44, "source": 100, "results": 170,
                   "sent": 150, "series": 120, "size": 56}
         for c in CAT_COLS:
             self.tree.heading(c, text=CAT_HEADS[c])
