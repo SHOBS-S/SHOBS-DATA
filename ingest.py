@@ -662,13 +662,20 @@ def _pid_running(pid: int) -> bool:
         return False
     if sys.platform == "win32":
         import ctypes
-        k32 = ctypes.windll.kernel32
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.restype = wintypes.HANDLE          # a 64-bit handle, never cut to an int
+        k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        k32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+        k32.CloseHandle.argtypes = (wintypes.HANDLE,)
         h = k32.OpenProcess(0x1000, False, pid)        # PROCESS_QUERY_LIMITED_INFORMATION: look, never act
         if not h:
-            return False
+            return ctypes.get_last_error() == 5       # access denied: it is there (anything else: not running)
         try:
-            code = ctypes.c_ulong()
-            return bool(k32.GetExitCodeProcess(h, ctypes.byref(code))) and code.value == 259   # STILL_ACTIVE
+            code = wintypes.DWORD()
+            if not k32.GetExitCodeProcess(h, ctypes.byref(code)):
+                return True                           # can't tell: keep its folder
+            return code.value == 259                  # STILL_ACTIVE
         finally:
             k32.CloseHandle(h)
     try:

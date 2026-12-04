@@ -66,6 +66,9 @@ def s1_environment():
     say(f"  Python {sys.version.split()[0]} ({sys.executable})")
     say(f"  NumPy {numpy.__version__}, SciPy {scipy.__version__}, Astropy {astropy.__version__}, Tk {tkinter.TkVersion}")
     check("data folder points at the test folder", settings.data_dir().startswith(TMP))
+    import ingest
+    check("this computer can tell a running SHOBS-DATA window (its zip working copy is never removed)",
+          ingest._pid_running(os.getpid()) and not ingest._pid_running(0))
 
 
 def s2_names():
