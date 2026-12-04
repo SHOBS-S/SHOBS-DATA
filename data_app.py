@@ -554,6 +554,12 @@ class Jobs:
                 if kind == "words":
                     self.app.busy_bar.words(a, b)
                     continue
+                if kind == "call":                     # a worker's small update for the window, run here
+                    try:
+                        a()
+                    except Exception:
+                        self.app.report_callback_exception(*sys.exc_info())
+                    continue
                 done, tok = a
                 self.active -= 1
                 self.app.busy_bar.end(tok)
@@ -568,6 +574,10 @@ class Jobs:
             self.app.after(60, self._poll)
         except tk.TclError:
             pass
+
+    def later(self, fn):
+        """From a worker thread: run fn() on the main thread at the next poll."""
+        self.q.put(("call", fn, None))
 
     def wait(self, timeout: float = 60.0) -> bool:
         """Tests: pump the event loop until no job is running."""
@@ -869,6 +879,12 @@ class SettingsPage:
 
 
 # ---- Ingest ---------------------------------------------------------------------------------------------------------
+def axis_num(v: float) -> str:
+    """A strip's range number: whole numbers with thousands commas from 1,000 up (65,535 ADU, never 6.554e+04);
+    four significant figures below."""
+    return f"{v:,.0f}" if abs(v) >= 1000 else f"{v:,.4g}"
+
+
 TICK_ON, TICK_OFF = "☑", "☐"
 COLS = ("copy", "night", "target", "work", "lights", "flats", "darks", "bias", "checks", "dest", "state")
 HEADS = {"copy": "Copy", "night": "Night", "target": "Target", "work": "Work", "lights": "Lights", "flats": "Flats",
@@ -3335,10 +3351,24 @@ class QualityPage:
                 try:
                     qc.write(r["folder"], res, r["library"])
                     done.append((r, res, ""))
+                    self.app.jobs.later(lambda r=r, res=res: self._night_checked(r, res))
                 except OSError as exc:
                     done.append((r, res, f"the results could not be saved: {exc}"))
             return done, total, cancel.is_set()
         self.app.jobs.run(work, self.done, "Checking")
+
+    def _night_checked(self, r: dict, res: dict):
+        """Shots 1.0.0: a night's verdict shows in the list as soon as it is saved, not only when the whole run ends."""
+        self._results[qc.result_path(r["folder"], r["library"])] = res
+        for i, row in self.items.items():
+            if row["folder"] == r["folder"]:
+                try:
+                    vals = list(self.tree.item(i, "values"))
+                    vals[2] = qc.VERDICT_WORDS[res["verdict"]]
+                    self.tree.item(i, values=vals, tags=(res["verdict"],))
+                except (tk.TclError, IndexError, KeyError):
+                    pass
+                break
 
     def done(self, got, exc):
         self.running = False
@@ -3525,7 +3555,7 @@ class QualityPage:
             a2, b2 = (a if lo is not None else a - pad), b + pad
             Y = lambda val: bot - 3 - (val - a2) / (b2 - a2) * (sh - 6)
             c.create_text(px(c, 4), bot - px(c, 4), anchor="sw", fill=style.HINT, font=style.font(8),
-                          text=f"{a:,.4g} to {b:,.4g} {unit}".strip())
+                          text=f"{axis_num(a)} to {axis_num(b)} {unit}".strip())
             if line:
                 c.create_line(x0, Y(line), x1, Y(line), fill=line_col, dash=(4, 3))
             pts, prev = [], None

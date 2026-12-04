@@ -904,3 +904,48 @@ def test_shots_no_wcs_target_line_stays_short_and_notes_carry_the_rest(tmp_path)
     assert len(cell) < 125                            # a long J-name; WASP-43 comes to ~100
     assert any("near or past the frames' edge" in n and "not proof of where the frames landed" in n
                for n in r["notes"]), r["notes"]
+
+
+def test_shots_axis_numbers_are_plain():
+    import data_app
+    assert data_app.axis_num(65535.0) == "65,535" and data_app.axis_num(60931.4) == "60,931"
+    assert data_app.axis_num(578.6) == "578.6" and data_app.axis_num(1.668) == "1.668" and data_app.axis_num(0) == "0"
+
+
+@needs_display
+def test_shots_each_night_shows_its_verdict_as_soon_as_it_is_saved(app, tmp_path, monkeypatch):
+    """1.0.0 shots: during a 3-night run the finished nights still read 'Not checked' until the whole run ended."""
+    import shutil
+    import threading
+    import time
+    lib, folder = _library_with_nights(tmp_path)
+    shutil.copytree(folder, os.path.join(lib, "Variables", "S034", "2Dec26"))
+    app.prefs["library"] = lib
+    settings.save(app.prefs)
+    import data_app
+    app.show_page(data_app.QUALITY_PAGE)
+    assert app.jobs.wait(60)
+    q = app.quality_page
+    assert len(q.items) == 2
+    gate, calls, real = threading.Event(), [], qc.check
+
+    def slow(*a, **k):
+        calls.append(1)
+        if len(calls) == 2:
+            gate.wait(30)                             # the second night waits until the test has looked
+        return real(*a, **k)
+    monkeypatch.setattr(qc, "check", slow)
+    q.toggle(list(q.items))
+    q.run_button.invoke()
+    t0, seen = time.time(), []
+    while time.time() - t0 < 60:
+        app.update()
+        seen = [q.tree.set(i, "quality") for i in q.items]
+        if any(w != "Not checked" for w in seen):
+            break
+        time.sleep(0.05)
+    assert app.jobs.busy, "the run should still be going"
+    assert sorted(seen) == ["Not checked", "✖ Don't bother"], seen
+    gate.set()
+    assert app.jobs.wait(120)
+    assert [q.tree.set(i, "quality") for i in q.items] == ["✖ Don't bother"] * 2
