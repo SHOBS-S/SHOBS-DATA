@@ -522,15 +522,18 @@ class Jobs:
     def busy(self) -> bool:
         return self.active > 0
 
-    def run(self, work, done, label: str):
-        """work(step, cancel) runs in a thread; done(result, exc) runs here."""
+    def run(self, work, done, label: str, clear_status: bool = False):
+        """work(step, cancel) runs in a thread; done(result, exc) runs here. clear_status: a job the user started
+        that takes over the page (scan, copy, delete) clears a plain leftover line; a background read never does,
+        or it would wipe the answer a job just gave (shots 1.0.0: 'Checked 3 nights' vanished)."""
         self.active += 1
         self.label = label
         self.cancel = threading.Event()
         cancel = self.cancel
         tok = self.app.busy_bar.begin(label + "…")
         try:                                          # the bar's words take over from a plain leftover line (3 Dec
-            if style.kind_of(self.app.status_var.get()) == "ok":   # shots: 'X goes to …' sat beside 'Copying …')
+            if clear_status and style.kind_of(self.app.status_var.get()) == "ok":   # shots: 'X goes to …' sat
+                # beside 'Copying …')
                 self.app.set_status("")
         except (AttributeError, tk.TclError):
             pass
@@ -1182,7 +1185,7 @@ class IngestPage:
         keep = set(self.keep_names)
         self.app.jobs.run(lambda step, cancel: ingest.scan(src, lib, style_, step, ask_vsx=ask_vsx, cancel=cancel,
                                                            keep_names=keep, flat_focus=focus_tol),
-                          self.scanned_done, f"Scanning {src}")
+                          self.scanned_done, f"Scanning {src}", clear_status=True)
 
     def scanned_done(self, plan, exc):
         if exc is not None:
@@ -1569,7 +1572,7 @@ class IngestPage:
         self.fill()
         self._tick()
         self.app.jobs.run(lambda step, cancel: ingest.run(plan, step, cancel, replace=replace), self.done,
-                          "Copying and verifying")
+                          "Copying and verifying", clear_status=True)
 
     def _tick(self):
         if not self.running:
@@ -1701,7 +1704,7 @@ class IngestPage:
         paths, dests, sizes = list(res.verified_sources), dict(res.dests), dict(res.sizes)
         self.app.jobs.run(lambda step, cancel: ingest.delete_originals(paths, dests, step, cancel, sizes=sizes),
                           self.deleted,
-                          "Deleting the originals")
+                          "Deleting the originals", clear_status=True)
 
     def deleted(self, got, exc):
         if exc is not None:
@@ -3355,7 +3358,7 @@ class QualityPage:
                 except OSError as exc:
                     done.append((r, res, f"the results could not be saved: {exc}"))
             return done, total, cancel.is_set()
-        self.app.jobs.run(work, self.done, "Checking")
+        self.app.jobs.run(work, self.done, "Checking", clear_status=True)
 
     def _night_checked(self, r: dict, res: dict):
         """Shots 1.0.0: a night's verdict shows in the list as soon as it is saved, not only when the whole run ends."""

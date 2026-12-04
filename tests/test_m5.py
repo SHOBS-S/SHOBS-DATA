@@ -952,4 +952,6 @@ def test_shots_each_night_shows_its_verdict_as_soon_as_it_is_saved(app, tmp_path
     assert "Don't bother" in q.head.get()                      # the right side has the new answer while it runs
     gate.set()
     assert app.jobs.wait(120)
+    app.update()
     assert [q.tree.set(i, "quality") for i in q.items] == ["✖ Don't bother"] * 2
+    assert app.status_var.get().startswith("Checked 2 nights."), app.status_var.get()   # not wiped by the re-read

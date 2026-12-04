@@ -387,7 +387,10 @@ def test_a_plain_leftover_status_gives_way_to_a_job_but_a_warning_stays(app):
     import threading
     gate = threading.Event()
     app.set_status("HD219134 goes to W:\\Variables\\HD219134\\2Dec26.")
-    app.jobs.run(lambda step, cancel: gate.wait(5), lambda r, e: None, "Copying and verifying")
+    app.jobs.run(lambda step, cancel: None, lambda r, e: None, "Reading the quality results")   # background read
+    assert app.status_var.get().startswith("HD219134 goes")      # 1.0.0 shots: a background read keeps the line
+    assert app.jobs.wait(10)
+    app.jobs.run(lambda step, cancel: gate.wait(5), lambda r, e: None, "Copying and verifying", clear_status=True)
     assert app.status_var.get() == ""
     gate.set()
     for _ in range(50):
@@ -398,7 +401,7 @@ def test_a_plain_leftover_status_gives_way_to_a_job_but_a_warning_stays(app):
         time.sleep(0.05)
     app.set_status("⚠ 2 files are cut short on the source.")
     gate.clear()
-    app.jobs.run(lambda step, cancel: gate.wait(5), lambda r, e: None, "Copying and verifying")
+    app.jobs.run(lambda step, cancel: gate.wait(5), lambda r, e: None, "Copying and verifying", clear_status=True)
     assert app.status_var.get().startswith("⚠")
     gate.set()
     for _ in range(50):
