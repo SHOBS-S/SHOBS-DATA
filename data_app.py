@@ -3362,10 +3362,13 @@ class QualityPage:
         self._results[qc.result_path(r["folder"], r["library"])] = res
         for i, row in self.items.items():
             if row["folder"] == r["folder"]:
+                row["result"] = res
                 try:
                     vals = list(self.tree.item(i, "values"))
                     vals[2] = qc.VERDICT_WORDS[res["verdict"]]
                     self.tree.item(i, values=vals, tags=(res["verdict"],))
+                    if i in self.tree.selection():       # the right side shows the new answer too
+                        self.show_detail()
                 except (tk.TclError, IndexError, KeyError):
                     pass
                 break

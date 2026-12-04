@@ -946,6 +946,10 @@ def test_shots_each_night_shows_its_verdict_as_soon_as_it_is_saved(app, tmp_path
         time.sleep(0.05)
     assert app.jobs.busy, "the run should still be going"
     assert sorted(seen) == ["Not checked", "✖ Don't bother"], seen
+    first = next(i for i in q.items if q.tree.set(i, "quality") != "Not checked")
+    q.tree.selection_set([first])
+    app.update()
+    assert "Don't bother" in q.head.get()                      # the right side has the new answer while it runs
     gate.set()
     assert app.jobs.wait(120)
     assert [q.tree.set(i, "quality") for i in q.items] == ["✖ Don't bother"] * 2
