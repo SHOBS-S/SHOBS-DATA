@@ -3786,8 +3786,8 @@ class App(tk.Tk):
         self.credits_button = ttk.Button(side, text="Credits and sources", style="Step.TButton",
                                          command=self.show_credits)   # 1.0.0: like SHOBS-P's and FLUX's
         self.credits_button.pack(side=tk.BOTTOM, fill=tk.X, padx=px(self, 10), pady=(0, px(self, 4)))
-        ttk.Label(side, textvariable=self.library_var, style="SideHint.TLabel", justify=tk.LEFT).pack(
-            side=tk.BOTTOM, anchor="w", padx=px(self, 16))
+        self.library_label = ttk.Label(side, textvariable=self.library_var, style="SideHint.TLabel", justify=tk.LEFT)
+        self.library_label.pack(side=tk.BOTTOM, anchor="w", padx=px(self, 16))
 
         right = ttk.Frame(outer)
         right.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
@@ -3906,7 +3906,9 @@ class App(tk.Tk):
         self.subtitle_var.set(CreditsPage.subtitle)
         for b in self.step_buttons:
             b.configure(style="Step.TButton")
-        self.credits_button.configure(style="StepOn.TButton")
+        # shots 1.0.0: lit like a page but not bold, so the sidebar keeps its width (bold widened it and every
+        # page jumped sideways)
+        self.credits_button.configure(style="StepOnPlain.TButton")
 
     def check_for_update(self):
         """Ask, in the background, whether a newer release is out (once a day at most; never downloads anything)."""

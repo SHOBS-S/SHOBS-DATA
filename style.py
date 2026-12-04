@@ -166,6 +166,11 @@ def setup(root) -> ttk.Style:
                  font=font(10, "bold"), borderwidth=0)
     st.map("StepOn.TButton", **button_map(STEP_ACTIVE, STEP_ACTIVE, "#ffffff", mix(STEP_ACTIVE, "#000000", 0.35),
                                           mix(STEP, SIDE, 0.5), "#7f93a3"))
+    # the same, in plain type: for a long sidebar button whose bold words would widen the sidebar
+    st.configure("StepOnPlain.TButton", anchor="w", padding=(s(12), s(8)), background=STEP_ACTIVE,
+                 foreground="#ffffff", borderwidth=0)
+    st.map("StepOnPlain.TButton", **button_map(STEP_ACTIVE, STEP_ACTIVE, "#ffffff", mix(STEP_ACTIVE, "#000000", 0.35),
+                                              mix(STEP, SIDE, 0.5), "#7f93a3"))
     for key, m in MODE_COLORS.items():
         st.configure(f"Mode{key}.TLabel", background=m["light"], foreground="#ffffff", font=font(9, "bold"),
                      padding=(s(8), s(2)))

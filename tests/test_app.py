@@ -439,3 +439,17 @@ def test_shots_catalogue_series_column_gets_the_room(app):
     """1.0.0 shots: the bold group row's 'X.cvseries (35 of 37) +4 more' was cut off; Sent had room to spare."""
     tree = app.catalogue_page.tree
     assert int(tree.column("series", "width")) > int(tree.column("sent", "width"))
+
+
+def test_shots_sidebar_keeps_its_width_on_credits(app):
+    """1.0.0 shots: picking Credits and sources made the sidebar wider (its bold words), so the page jumped."""
+    import data_app
+    side = app.step_buttons[0].master
+    app.prefs["library"] = "W:\\"
+    app.show_page(data_app.SETTINGS_PAGE)
+    app.update()
+    w1 = side.winfo_width()
+    app.show_credits()
+    app.update()
+    assert side.winfo_width() == w1
+    assert str(app.credits_button.cget("style")) == "StepOnPlain.TButton"       # lit, still shown as picked

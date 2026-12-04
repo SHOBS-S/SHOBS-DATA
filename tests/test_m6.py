@@ -216,7 +216,7 @@ def test_credits_and_new_version(tmp_path):
     try:
         a.show_credits()
         assert a.title_var.get() == "Credits and sources"
-        assert a.credits_button.cget("style") == "StepOn.TButton"
+        assert a.credits_button.cget("style") == "StepOnPlain.TButton"
         out = str(tmp_path / "c.txt")
         a.credits_page.save_text(out)
         assert "How to cite: Armbrust" in open(out, encoding="utf-8").read()
