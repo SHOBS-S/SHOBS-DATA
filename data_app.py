@@ -214,7 +214,8 @@ def keep_columns(tree: ttk.Treeview, holder, vsb: ttk.Scrollbar) -> ttk.Scrollba
     columns now keep their designed width and stretch columns at least 70 % of theirs; a sideways scrollbar shows only
     while the window is too narrow for them all, so a big screen looks as before. The table, its up-down bar and the
     sideways bar sit on a grid, so neither bar is ever squeezed out (check 2, S-a)."""
-    for c in ("#0",) + tuple(tree["columns"]):
+    shown = (("#0",) if "tree" in str(tree.cget("show")) else ()) + tuple(tree["columns"])
+    for c in shown:
         w = int(tree.column(c, "width"))
         tree.column(c, minwidth=int(w * 0.7) if tree.column(c, "stretch") else w)
     hsb = ttk.Scrollbar(holder, orient=tk.HORIZONTAL, command=tree.xview)
@@ -239,6 +240,27 @@ def keep_columns(tree: ttk.Treeview, holder, vsb: ttk.Scrollbar) -> ttk.Scrollba
         except tk.TclError:
             pass
     tree.configure(xscrollcommand=follow)
+
+    def fit(e):
+        """Check 3 S1: ttk shrinks stretch columns only on a resize from a wider layout, so a window opened narrow kept
+        them at full width (and a needless sideways bar); take any excess off the stretch columns, down to their
+        floor. Nothing changes while the columns fit."""
+        try:
+            widths = {c: int(tree.column(c, "width")) for c in shown}
+            border = max(0, tree.winfo_reqwidth() - sum(widths.values()))
+            excess = sum(widths.values()) - (e.width - border)
+            if excess <= 0:
+                return
+            give = {c: widths[c] - int(tree.column(c, "minwidth")) for c in shown
+                    if tree.column(c, "stretch") and widths[c] > int(tree.column(c, "minwidth"))}
+            room = sum(give.values())
+            if not room:
+                return
+            for c, g in give.items():
+                tree.column(c, width=widths[c] - min(g, round(excess * g / room)))
+        except (tk.TclError, ValueError):
+            pass
+    tree.bind("<Configure>", fit, add="+")
     return hsb
 
 
@@ -3081,8 +3103,10 @@ class QualityPage:
         self.checks.pack(fill=tk.BOTH, expand=True)
         # check 2: ttk's stretch left Result wider than a pane narrowed before its first layout (1366x768), so it is set
         # to fill the table exactly; its cell tip shows any line still cut off
-        self.checks.bind("<Configure>", lambda e: self.checks.column(
-            "result", width=max(px(f, 120), e.width - int(self.checks.column("check", "width")) - px(f, 4))), add="+")
+        self.checks.bind("<Configure>", lambda e: self._fit_result(e.width), add="+")
+        # (dragging the Check/Result separator refits Result to the table when the mouse is let go)
+        self.checks.bind("<ButtonRelease-1>", lambda _e: self.checks.after_idle(
+            lambda: self._fit_result(self.checks.winfo_width())), add="+")
         self.cell_tip = Tip(self.checks, self._cell_words)
         self.checks.bind("<Motion>", self._cell_at, add="+")
         self._cell = ""
@@ -3412,12 +3436,25 @@ class QualityPage:
             return done, total, cancel.is_set()
         self.app.jobs.run(work, self.done, "Checking", clear_status=True)
 
+    def _fit_result(self, width: int):
+        """The checks table's Result column fills the table exactly (its own border measured, at any scaling)."""
+        try:
+            cols = ("check", "result")
+            border = max(0, self.checks.winfo_reqwidth() - sum(int(self.checks.column(c, "width")) for c in cols))
+            want = max(px(self.frame, 120), width - int(self.checks.column("check", "width")) - border)
+            if int(self.checks.column("result", "width")) != want:
+                self.checks.column("result", width=want)
+        except (tk.TclError, AttributeError):
+            pass
+
     def _fit_list(self, e):
         """The list pane's width: its natural width on a big page, at most half a narrow one (never narrower than the
         Show/Add/Take-off row). The Night column is set to fill it exactly (check 2 M1: ttk's stretch alone left the
         columns wider than a pane narrowed before its first layout)."""
         try:
             if self._left_natural is None:              # exactly the width it always had, measured once
+                if self._left.winfo_reqwidth() <= self._top.winfo_reqwidth():
+                    return                              # (not laid out yet: wait for the next Configure)
                 self._left_natural = self._left.winfo_reqwidth()
                 self._night_design = int(self.tree.column("night", "width"))
                 self._tree_border = self.tree.winfo_reqwidth() - sum(
@@ -3990,7 +4027,12 @@ class App(tk.Tk):
         self.library_var.set(f"Library\n{lib}" if lib else "")
         try:    # wrap at the width the rest of the sidebar sets (its title, page buttons), never wider
             side = self._library_label.master             # (labels and buttons know their size at once)
-            room = max(w.winfo_reqwidth() + 2 * int(str(w.pack_info().get("padx", 0)).split()[0])
+            def pads(w):
+                p = w.pack_info().get("padx", 0)
+                p = p if isinstance(p, (tuple, list)) else str(p).split()
+                p = list(p) if len(p) > 1 else [p[0], p[0]]
+                return int(p[0]) + int(p[1])
+            room = max(w.winfo_reqwidth() + pads(w)
                        for w in side.winfo_children() if w is not self._library_label and w.winfo_manager() == "pack")
             # (less the label's own few pixels of padding round its text)
             self._library_label.configure(wraplength=max(px(self, 80), room - 2 * px(self, 16) - px(self, 6)))

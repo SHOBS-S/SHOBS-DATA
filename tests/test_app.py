@@ -504,7 +504,7 @@ def test_fable_check2_tables_start_right_on_a_small_screen(tmp_path, monkeypatch
         synth.library(lib)
         a.prefs["library"] = lib
         a.show_page(data_app.PAGES.index("Catalogue") if page == "catalogue" else 0)
-        a.jobs.wait(30)
+        assert a.jobs.wait(30)
         for _ in range(4):
             a.update()
         p = a.catalogue_page if page == "catalogue" else a.ingest_page
@@ -549,3 +549,60 @@ def test_check2_a_long_library_path_never_widens_the_sidebar(app, tmp_path):
     for _ in range(3):
         app.update()
     assert side.winfo_reqwidth() == short
+
+
+def _cols(tree):
+    return (("#0",) if "tree" in str(tree.cget("show")) else ()) + tuple(tree["columns"])
+
+
+@pytest.mark.parametrize("page", ["catalogue", "ingest"])
+def test_check3_opened_narrow_the_stretch_columns_give_way_before_any_bar(tmp_path, monkeypatch, page):
+    """Fable check 3 S1: opened straight onto a window where the columns fit at their floor but not at full width,
+    the stretch columns give way and no sideways bar shows (ttk alone kept them full width and showed a bar)."""
+    monkeypatch.setenv("SHOBS_DATA_HOME", str(tmp_path / "home"))
+    a = data_app.App(testing=True)
+    try:
+        lib = str(tmp_path / "W")
+        synth.library(lib)
+        a.prefs["library"] = lib
+        p = a.catalogue_page if page == "catalogue" else a.ingest_page
+        t = p.tree
+        design = sum(int(t.column(c, "width")) for c in _cols(t))
+        floor = sum(int(t.column(c, "minwidth")) for c in _cols(t))
+        a.geometry(f"{style.px(a, 1120)}x{style.px(a, 688)}")
+        a.show_page(data_app.PAGES.index("Catalogue") if page == "catalogue" else 0)
+        assert a.jobs.wait(30)
+        for _ in range(4):
+            a.update()
+        # widen the window so the table sits half way between its floor and its full width
+        a.geometry(f"{a.winfo_width() + (floor + design) // 2 - t.winfo_width()}x{a.winfo_height()}")
+        for _ in range(4):
+            a.update()
+        assert floor < t.winfo_width() < design
+        assert t.xview() == (0.0, 1.0), t.xview()
+        assert p.hsb.winfo_manager() == ""
+        assert sum(int(t.column(c, "width")) for c in _cols(t)) < design
+    finally:
+        try:
+            a.destroy()
+        except tk.TclError:
+            pass
+
+
+def test_check3_window_is_never_smaller_than_1024_wide_where_the_screen_allows(app):
+    """Fable check 2 S-d: the window can't be dragged narrower than 1024 (scaled), or its own width if less."""
+    assert app.minsize()[0] == min(app.winfo_width(), style.px(app, 1024)), (app.minsize(), app.winfo_width())
+
+
+def test_check3_quality_list_narrow_then_wide_gets_its_width_back(app):
+    q = app.quality_page
+    app.show_page(data_app.QUALITY_PAGE)
+    app.geometry(f"{style.px(app, 1120)}x{style.px(app, 688)}")
+    for _ in range(4):
+        app.update()
+    assert int(q.tree.column("night", "width")) < style.px(app, 300)
+    app.geometry(f"{style.px(app, 2400)}x{style.px(app, 900)}")
+    for _ in range(4):
+        app.update()
+    assert int(q.tree.column("night", "width")) == style.px(app, 300)
+    assert q.tree.xview() == (0.0, 1.0) and q.checks.xview() == (0.0, 1.0)
