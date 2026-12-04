@@ -210,6 +210,7 @@ def test_credits_and_new_version(tmp_path):
     import settings as st
     assert st.load()["check_updates"] is True
     assert "SHOBS-DATA: Shiloh Hill Observatory Data Ingest and Library, version 1.0.0" in cr.citation_text("1.0.0")
+    assert cr.citation_text("1.0.1").endswith(", version 1.0.1, Zenodo, doi:10.5281/zenodo.24841136 (all versions)")   # 1.0.1
     for name in ("SIMBAD", "Astropy", "NumPy", "SciPy", "AAVSO VSX"):
         assert name in cr.credits_text()
     a = data_app.App(testing=True)

@@ -13,16 +13,17 @@ SHOBS-DATA uses, with the citation each asks for. **Save credits as text…** wr
 The page shows the citation for the version you have, for example:
 
 *Armbrust, J. W., and Shiloh Hill Observatory, SHOBS-DATA: Shiloh Hill Observatory Data Ingest and Library, version
-1.0.0, https://github.com/SHOBS-S/SHOBS-DATA*
+1.0.1, Zenodo, doi:10.5281/zenodo.24841136 (all versions)*
 
-Once Zenodo has archived a release, the citation gives its DOI instead of the web address. `CITATION.cff` in the
-program folder has the same details for citation tools.
+That DOI is Zenodo's *concept* DOI: it stands for every version of SHOBS-DATA and always opens the newest, so it is the
+one to cite. Each release also has its own DOI on its Zenodo page (1.0.0's is 10.5281/zenodo.24841137) if you need
+to name the exact version you used. `CITATION.cff` in the program folder has the same details for citation tools.
 
 ## New versions
 
 At start, a few seconds after the window opens, SHOBS-DATA asks GitHub whether a newer release is out, at most once a
 day. Nothing about you is sent, and it never downloads or installs anything. When there is one, a link on the right of
-the status strip says so, for example **SHOBS-DATA 1.0.1 is available — click for details** (with room on the strip,
+the status strip says so, for example **SHOBS-DATA 1.0.2 is available — click for details** (with room on the strip,
 it names the release's main new feature instead). When the release lists what it brings, clicking the link opens a
 **New version** window with that list and **Open release page**; otherwise it opens the release page itself, where
 the zip and this manual are. Install it the way you installed this one: your library and settings are kept.

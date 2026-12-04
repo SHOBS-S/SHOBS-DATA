@@ -1,12 +1,12 @@
-# SHOBS-DATA User's Manual (version 1.0.0)
+# SHOBS-DATA User's Manual (version 1.0.1)
 
 **Shiloh Hill Observatory Data Ingest and Library (SHOBS-DATA)**
 *Brings each night's frames into your library, every copy proven against its original.*
 
-> 1.0.0 edition, December 2026: the first release. Six milestones: M6 (SHOBS-P and SHOBS-FLUX read your library and
+> 1.0.1 edition, December 2026: the citation now gives SHOBS-DATA's Zenodo DOI (chapter 13). 1.0.0 was the first release. Six milestones: M6 (SHOBS-P and SHOBS-FLUX read your library and
 > the quality check), M5 (the quality check of a night's frames before you reduce them), M4 (the ledger of where each
 > night's results went), M3 (the catalogue of every night in your library), M2 (fixing what the capture got wrong) and
-> M1 (verified ingest). Written for SHOBS-DATA 1.0.0 and checked against the program.
+> M1 (verified ingest). Written for SHOBS-DATA 1.0.1 and checked against the program.
 > Each chapter is its own file in this folder; this page is the table of contents.
 
 ## Part 1: Getting started
