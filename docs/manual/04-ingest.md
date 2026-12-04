@@ -26,6 +26,8 @@ was first thought of for: a delivered night is worth checking before anyone spen
   everything else is a light. Their time (DATE-OBS, written in Arizona time with its offset) and the site's
   longitude (written west-positive) are read the way MicroObservatory means them, so the night is right.
 - The night folder is `<night> MOBS`, for example `Exoplanet\WASP-43\6Feb20 MOBS`, never a folder of your own frames.
+  If your own lights of the same target and night are in the same source, they get a row of their own (your
+  folder, your flats); changing either row's Work moves both.
 - The night's **darks stay with it**, in its own `Darks` folder: they are another camera's, so they never go to (or
   replace) your library's Darks. A note under the table says so (*Its 2 MicroObservatory darks go with this night (its Darks folder),
   not to your library's Darks.*), and its dark check is *✔ its own darks*, or *⚠ no MOBS darks* when none came.

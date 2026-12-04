@@ -251,7 +251,7 @@ _OFFSET = re.compile(r"(?<=\d)\s?([+-])(\d\d)(?::?(\d\d))?$")   # '-0700', '-07:
 def _parse_when(v: str) -> datetime | None:
     v = v.strip().replace("Z", "")
     shift = timedelta(0)
-    m = _OFFSET.search(v) if len(v) > 19 and ":" in v else None
+    m = _OFFSET.search(v) if len(v) > 16 and re.search(r"[T ]\d\d:\d\d", v) else None
     if m:                                             # '+00:00', or a local time with its offset: MicroObservatory
         sign = 1 if m.group(1) == "+" else -1         # writes '2020-02-07T00:48:39.949-0700' (local time, LT)
         hh, mm = int(m.group(2)), int(m.group(3) or 0)

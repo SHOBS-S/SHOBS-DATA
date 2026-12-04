@@ -88,18 +88,20 @@ def test_s2_same_frame_reads_gz(home):
 
 
 # ---- S3 / S4 / S5 / N8: the zip's working copy ------------------------------------------------------------------
-def test_s3_s4_corrupt_zip_says_so_and_leaves_nothing(delivery, tmp_path):  # noqa: F811
+def test_s3_damaged_zip_says_so_and_leaves_nothing(delivery, tmp_path):  # noqa: F811
     src, lib, lights, darks = delivery
     z = str(tmp_path / "bad.zip")
+    name = os.path.basename(lights[0][0])
     with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zf:
-        for p, _b in lights:
-            zf.write(p, os.path.basename(p))
+        zf.write(lights[0][0], name)
     data = bytearray(open(z, "rb").read())
-    for k in range(60, 400):                                              # damage the first entry's deflate stream
+    first = 30 + len(name.encode())                                       # the first entry's packed data starts here
+    for k in range(first + 20, first + 200):                              # its data damaged, its header left whole
         data[k] ^= 0x5A
     open(z, "wb").write(bytes(data))
     plan = ingest.scan(z, lib, ask_vsx=lambda n: None)
-    assert any(n.startswith("✖ The zip could not be unpacked") for n in plan.notes) or plan.groups
+    assert any(n.startswith("✖ The zip could not be unpacked") for n in plan.notes)
+    assert not plan.groups
     assert not os.path.exists(ingest._unzip_base())
 
 
@@ -179,14 +181,71 @@ def test_n8_each_window_has_its_own_working_copy(home, monkeypatch):
     a = ingest._unzip_base()
     monkeypatch.setattr(ingest.os, "getpid", lambda: 999999)
     assert ingest._unzip_base() != a
-    other = os.path.join(os.path.dirname(a), "424242")
-    os.makedirs(other)
+    top = os.path.dirname(a)
+    live, dead = os.path.join(top, "1111"), os.path.join(top, "2222")
+    os.makedirs(live)
+    os.makedirs(dead)
+    old = os.path.getmtime(live) - 3 * 86400                              # both left days ago
+    os.utime(live, (old, old))
+    os.utime(dead, (old, old))
+    monkeypatch.setattr(ingest, "_pid_running", lambda pid: pid == 1111)
     ingest.clear_stale_unzipped()
-    assert os.path.isdir(other)                                           # another window's recent copy stays
-    old = os.path.getmtime(other) - 13 * 3600
-    os.utime(other, (old, old))
-    ingest.clear_stale_unzipped()
-    assert not os.path.exists(other)                                      # one left by a crash goes
+    assert os.path.isdir(live)                                            # another open window's copy stays
+    assert not os.path.exists(dead)                                       # one left by a crash goes
+
+
+def test_n8_pid_running_answers_for_this_process():
+    assert ingest._pid_running(os.getpid())
+    assert not ingest._pid_running(0)
+
+
+def test_n8_leftovers_of_a_failed_clear_are_never_read(delivery, tmp_path, monkeypatch):  # noqa: F811
+    src, lib, lights, darks = delivery
+    z = str(tmp_path / "d.zip")
+    with zipfile.ZipFile(z, "w") as zf:
+        zf.write(lights[0][0], os.path.basename(lights[0][0]))
+    stuck = os.path.join(ingest._unzip_base(), "d")
+    os.makedirs(stuck)
+    open(os.path.join(stuck, "left.FITS.gz"), "wb").close()
+    monkeypatch.setattr(ingest, "clear_unzipped", lambda: None)            # Windows held a file open
+    out = ingest.unzip_source(z)
+    assert out != stuck and os.listdir(out) == [os.path.basename(lights[0][0])]
+
+
+def test_s3_copy_error_and_app_start_exit_clear_the_working_copy(delivery, tmp_path, monkeypatch):  # noqa: F811
+    import data_app
+    calls = []
+
+    class Fake:
+        def mainloop(self):
+            calls.append("loop")
+    monkeypatch.setattr(data_app, "App", Fake)
+    monkeypatch.setattr(data_app.ingest, "clear_stale_unzipped", lambda: calls.append("clear"))
+    data_app.main()
+    assert calls == ["clear", "loop", "clear"]
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY") and os.name != "nt", reason="needs a display")
+def test_s3_copy_stopped_by_an_error_clears_the_working_copy(delivery, tmp_path):  # noqa: F811
+    import tkinter as tk
+    import data_app
+    src, lib, lights, darks = delivery
+    z = str(tmp_path / "d.zip")
+    with zipfile.ZipFile(z, "w") as zf:
+        zf.write(lights[0][0], os.path.basename(lights[0][0]))
+    app = data_app.App(testing=True)
+    try:
+        ip = app.ingest_page
+        ip.plan = ingest.scan(z, lib, ask_vsx=lambda n: None)
+        assert os.path.isdir(ip.plan.unzipped)
+        ip.done(None, RuntimeError("disk gone"))
+        assert not os.path.exists(ip.plan.unzipped)
+        assert app.status_var.get().startswith("✖ Copying stopped")
+    finally:
+        try:
+            app.destroy()
+        except tk.TclError:
+            pass
 
 
 # ---- S6: X.FITS beside X.FITS.gz goes in once -------------------------------------------------------------------
@@ -274,11 +333,17 @@ def test_n7_mobs_and_own_lights_split(delivery):  # noqa: F811
 
 
 # ---- N6: the self-test's link check tests something on every system ---------------------------------------------
-def test_n6_link_check_is_not_always_true():
+def test_n6_link_check_is_not_always_true(monkeypatch, tmp_path):
     import inspect
+    import catalogue
     import selftest
-    src = inspect.getsource(selftest)
-    assert 'or sys.platform == "darwin"' not in src
+    assert 'or sys.platform == "darwin"' not in inspect.getsource(selftest)
+    f = tmp_path / "a.fit"
+    f.write_bytes(b"x")
+    monkeypatch.setattr(catalogue.sys, "platform", "darwin")
+    assert catalogue.reveal_command(str(f)) == ["open", "-R", str(f)]
+    monkeypatch.setattr(catalogue.sys, "platform", "linux")
+    assert catalogue.reveal_command(str(f)) == ["xdg-open", str(tmp_path)]
 
 
 # ---- S7: a zip source is never offered for deleting (the window's own path) -------------------------------------
@@ -320,3 +385,59 @@ def test_s7_zip_ingest_in_the_window_never_offers_delete(delivery, tmp_path):  #
             app.destroy()
         except tk.TclError:
             pass
+
+
+# ---- check 2 (Fable, 3 Dec 2026) --------------------------------------------------------------------------------
+def test_c2_old_set_with_no_site_is_dated_by_the_source_site(home, monkeypatch):
+    monkeypatch.setenv("TZ", "Asia/Tokyo")
+    import time
+    if hasattr(time, "tzset"):
+        time.tzset()
+    try:
+        d = home / "Darks"
+        ps = [synth.frame(str(d / f"D_{i}.fit"), "dark", datetime(2026, 9, 15, 3, i), extra=None, seed=i)
+              for i in range(3)]
+        from astropy.io import fits
+        for p in ps:                                                      # darks as the ASIAIR writes them: no site
+            with fits.open(p, mode="update") as hd:
+                del hd[0].header["SITELONG"]
+        assert ingest.describe_old_set(ps, -81.94) == "3 frames shot 14 Sep 2026"
+    finally:
+        monkeypatch.delenv("TZ")
+        if hasattr(time, "tzset"):
+            time.tzset()
+
+
+def test_c2_catalogue_reads_offsets_as_ingest_does():
+    import catalogue
+    t, off = catalogue.obs_time({"DATE-OBS": "2020-02-07T00:48:39.949-07"})
+    assert t == datetime(2020, 2, 7, 7, 48, 39, 949000, tzinfo=timezone.utc) and off == -7.0
+    assert catalogue.obs_time({"DATE-OBS": "2020-02-07T00:48:39-1500"}) == (None, None)
+    assert fitsinfo._parse_when("2026-11-29T03:04-07") == datetime(2026, 11, 29, 10, 4, tzinfo=timezone.utc)
+
+
+def test_c2_work_change_moves_the_mobs_twin_row_too(delivery):  # noqa: F811
+    src, lib, lights, darks = delivery
+    for i in range(2):
+        synth.frame(os.path.join(src, "own", f"Light_WASP-43_{i}.fit"), "light",
+                    datetime(2020, 2, 7, 7, 50 + i), "WASP-43", 155.252183, -9.907223, seed=30 + i)
+    plan = ingest.scan(src, lib, ask_vsx=lambda n: None)
+    a, b = [g for g in plan.groups if g.kind == "target"]
+    plan.set_work(a, "Variables")
+    assert a.work == b.work == "Variables"
+    assert os.path.dirname(a.folder) == os.path.dirname(b.folder)
+
+
+def test_c2_same_named_compare_can_be_called_off(delivery):  # noqa: F811
+    import threading
+    src, lib, lights, darks = delivery
+    p, raw = lights[0]
+    with open(p[:-3], "wb") as fh:
+        fh.write(raw)
+    stop = threading.Event()
+
+    def step(text):
+        if text.startswith("Comparing same-named"):
+            stop.set()
+    plan = ingest.scan(src, lib, step=step, cancel=stop, ask_vsx=lambda n: None)
+    assert "Scan called off." in plan.notes and not plan.groups

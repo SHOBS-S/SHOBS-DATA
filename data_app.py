@@ -1527,7 +1527,7 @@ class IngestPage:
             lines = []
             for g in asked:
                 lines.append(f"• {g.label}: {ingest.nof(len(g.frames), 'new frame')} would replace "
-                             f"{ingest.describe_old_set(g.old_set)} in {g.folder}. The new set is smaller than the "
+                             f"{ingest.describe_old_set(g.old_set, ingest.group_site(g, self.plan))} in {g.folder}. The new set is smaller than the "
                              "old one.")
             text = ("\n".join(lines) + "\n\nA smaller set is asked about first, so a stray frame or two never "
                     "replaces a good set. Replace: the new set is copied and verified first; only then does the old set "
@@ -2665,6 +2665,7 @@ class CataloguePage:
         typed = self.note.get("1.0", tk.END).strip() if same and self.note_pending() else None
         if not same and self.night is not None and not self.keep_or_lose_note():
             return
+        picked = {r.key for r in self.ledger_sel()} if same else None   # a read landing keeps the rows you picked
         self.night = n
         self.night_frame.tkraise()
         span = catalogue.night_head(n.night, [n]).split(" · ")[0].replace("Night of ", "night of ")
@@ -2788,7 +2789,7 @@ class CataloguePage:
             self.rename_button.configure(text=f"Rename {o.name} to {catalogue.fixed_name(o.name)}…")
         else:
             self.rename_button.configure(text="Rename Ouput to Output…")
-        self.fill_ledger()
+        self.fill_ledger(picked)
         self.app.set_status((f"{n.target}, {n.night_label}: {n.all_lights} lights, {n.n_flats} flats; "
                              + ("reduced. " if n.reduced else "not reduced yet. ")
                              + (self.ledger_status(n) if n.reduced or n.ledger or n.ledger_problem else "")).strip())

@@ -209,7 +209,7 @@ def _listdir(p: str) -> list:
         return []
 
 
-_OFFSET_RX = re.compile(r"([+-])(\d{2}):?(\d{2})$")
+_OFFSET_RX = re.compile(r"(?<=\d)\s?([+-])(\d{2})(?::?(\d{2}))?$")   # as fitsinfo: '-0700', '-07:00', '-07
 
 
 def obs_time(h: dict) -> tuple[datetime | None, float | None]:
@@ -217,9 +217,12 @@ def obs_time(h: dict) -> tuple[datetime | None, float | None]:
     with its offset ('2026-10-23T23:45:36.129-0700'): that is honoured (and the night is then the offset's local
     date), where fitsinfo would read it as UTC. A zero offset is UTC."""
     v = str(h.get("DATE-OBS") or h.get("DATE_OBS") or "").strip()
-    m = _OFFSET_RX.search(v)
-    if m and "T" in v:
-        hours = (1 if m[1] == "+" else -1) * (int(m[2]) + int(m[3]) / 60)
+    m = _OFFSET_RX.search(v) if re.search(r"T\d\d:\d\d", v) else None
+    if m:
+        hh, mm = int(m[2]), int(m[3] or 0)
+        if hh > 14 or mm > 59:                        # no real offset: undated, as at ingest
+            return None, None
+        hours = (1 if m[1] == "+" else -1) * (hh + mm / 60)
         base = fitsinfo._parse_when(v[:m.start()])
         if base is not None:
             from datetime import timedelta

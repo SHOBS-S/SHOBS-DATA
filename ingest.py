@@ -399,6 +399,7 @@ class Plan:
     total_bytes: int = 0
     fixes: list = field(default_factory=list)            # M2: NameFix, the lights filed by pointing
     flat_focus: float = FLAT_FOCUS_STEPS                 # M2: flats go with lights within this many focuser steps
+    site: float | None = None                            # the source's site longitude (its lights' SITELONG)
     cut_short: list = field(default_factory=list)        # M2: (path, why) cut short on the source: stay there
     unzipped: str = ""                                    # a .zip source (MOBS): the working folder it was unpacked to
 
@@ -468,12 +469,14 @@ class Plan:
         not used: the target gets its own folder under the new Work)."""
         if g.kind != "target" or work not in WORK_DIRS:
             return
-        g.work = work
-        g.work_why = "your choice"
-        if g.existing is not None and g.existing.work != work:
-            g.existing = None
-            g.target_name = safe_name(g.label)
-        self._place(g)
+        for t in [g] + [x for x in self.groups if x is not g and x.kind == "target" and x.night == g.night
+                        and row_key(x.label) == row_key(g.label)]:   # its MicroObservatory twin row goes with it
+            t.work = work
+            t.work_why = "your choice"
+            if t.existing is not None and t.existing.work != work:
+                t.existing = None
+                t.target_name = safe_name(t.label)
+            self._place(t)
 
     def _place(self, g: Group) -> None:
         if g.kind != "target":
@@ -599,6 +602,10 @@ def unzip_source(zpath: str, cancel=None) -> str:
     base = _unzip_base()
     clear_unzipped()
     out = os.path.join(base, safe_name(os.path.splitext(os.path.basename(zpath))[0]))
+    k = 2
+    while os.path.exists(out):                        # a file Windows held open survived the clear: never mix its
+        out = os.path.join(base, safe_name(os.path.splitext(os.path.basename(zpath))[0]) + f" ({k})")   # leftovers in
+        k += 1
     with zipfile.ZipFile(zpath) as z:
         todo = []
         for info in z.infolist():
@@ -649,9 +656,34 @@ def clear_unzipped() -> None:
     shutil.rmtree(_unzip_base(), ignore_errors=True)
 
 
-def clear_stale_unzipped(hours: float = 12.0) -> None:
-    """At start and exit: this window's copy, and any other window's copy left more than `hours` ago (a crash or a
-    power cut), removed. A copy in use by another open window is recent and stays."""
+def _pid_running(pid: int) -> bool:
+    """A process with this id is running now (Windows: asked without touching it; elsewhere: signal 0)."""
+    if pid <= 0:
+        return False
+    if sys.platform == "win32":
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        h = k32.OpenProcess(0x1000, False, pid)        # PROCESS_QUERY_LIMITED_INFORMATION: look, never act
+        if not h:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            return bool(k32.GetExitCodeProcess(h, ctypes.byref(code))) and code.value == 259   # STILL_ACTIVE
+        finally:
+            k32.CloseHandle(h)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True                                   # there, but someone else's
+    return True
+
+
+def clear_stale_unzipped(days: float = 7.0) -> None:
+    """At start and exit: this window's copy, and any copy whose SHOBS-DATA window is no longer running (a crash or a
+    power cut) removed. Another open window's copy stays however old it is (unless it is a week old: a reused
+    process id)."""
     clear_unzipped()
     top = os.path.join(settings.data_dir(), UNZIP_DIR)
     try:
@@ -662,7 +694,10 @@ def clear_stale_unzipped(hours: float = 12.0) -> None:
     for n in names:
         p = os.path.join(top, n)
         try:
-            if now - os.path.getmtime(p) > hours * 3600:
+            if os.path.islink(p):
+                continue
+            alive = n.isdigit() and _pid_running(int(n))
+            if not alive or now - os.path.getmtime(p) > days * 86400:
                 shutil.rmtree(p, ignore_errors=True)
         except OSError:
             pass
@@ -735,10 +770,17 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
     lons = [round(f.sitelong, 2) for f in frames if f.sitelong is not None]
     if lons:
         site = max(set(lons), key=lons.count)
+        plan.site = site
         for f in frames:
             if f.sitelong is None and not f.date_only:
                 f.night = night_of(f.when, site)
-    frames = _drop_same_exposures(plan, frames)
+    try:
+        frames = _drop_same_exposures(plan, frames, step, cancel)
+    except Cancelled:
+        plan.notes.append("Scan called off.")
+        if plan.unzipped:
+            clear_unzipped()
+        return plan
     plan.total_bytes = sum(f.size for f in frames)
     plan.targets = library_targets(library, step, cancel) if library else []
     if cancel is not None and cancel.is_set():
@@ -1213,7 +1255,8 @@ def _same_frame(a: str, b: str, sample: int = 1 << 20) -> bool:
 def _old_copies_note(plan: Plan, step=None, cancel=None) -> None:
     """A light now filed by its pointing may already be in the library under its old name (ingested before M2, or
     with the fix unticked): that copy stays where it is, so a ⚠ says so (it would join that target's reduction)."""
-    by_label = {(g.night, row_key(g.label)): g for g in plan.groups if g.kind == "target"}
+    by_label = {(g.night, row_key(g.label), any(x.mobs for x in g.frames)): g
+                for g in plan.groups if g.kind == "target"}
     found: dict = {}
     todo = sum(1 for g in plan.groups for f in g.frames if f.fixed_from)
     k = 0
@@ -1226,7 +1269,7 @@ def _old_copies_note(plan: Plan, step=None, cancel=None) -> None:
             k += 1
             if step and (k % 10 == 0 or k == todo):
                 step(f"Looking for earlier copies under the old name: {k} of {todo}")
-            old = by_label.get((g.night, row_key(f.fixed_from)))
+            old = by_label.get((g.night, row_key(f.fixed_from), f.mobs))
             folder = old.folder if old else ""
             if not folder:
                 t = match_target(f.fixed_from, None, None, plan.targets)
@@ -1276,7 +1319,7 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
     bias = [f for f in frames if f.kind == "bias"]
     undated = [f for f in lights + flats if f.night is None]
     if undated:
-        plan.notes.append(f"⚠ {nof(len(undated), 'frame')} with no DATE-OBS {'goes' if len(undated) == 1 else 'go'} "
+        plan.notes.append(f"⚠ {nof(len(undated), 'frame')} with no DATE-OBS (or one that can't be read) {'goes' if len(undated) == 1 else 'go'} "
                           "to an Undated night folder.")
     # lights: one row per (night, target); a target is its OBJECT name, else its pointing
     rows: dict[tuple, Group] = {}
@@ -1296,6 +1339,8 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
             g.frames = [f for f in g.frames if not f.mobs]
             m = Group(kind="target", label=g.label, night=g.night)
             m.frames = theirs
+            if any(f.fixed_from for f in theirs):     # a name fix that moved some of its frames: said on both rows
+                m.checks = list(g.checks)
             rows[key + ("mobs",)] = m
     looked: dict[str, tuple[str, str]] = {}
     for g in rows.values():
@@ -1860,7 +1905,7 @@ def replaces_quietly(g: Group) -> bool:
     return len(g.frames) >= old_count(g)
 
 
-def describe_old_set(paths: list[str]) -> str:
+def describe_old_set(paths: list[str], sitelong: float | None = None) -> str:
     """'51 darks from 6 Oct 2026, with SHOBS-P masters' for the replacement question."""
     fits = [p for p in paths if os.path.isfile(p)]
     dirs = [os.path.basename(p) for p in paths if os.path.isdir(p)]
@@ -1875,7 +1920,8 @@ def describe_old_set(paths: list[str]) -> str:
                 h = fitsinfo.read_header(p)
                 t, _date_only = fitsinfo.date_obs_info(h)
                 if t is not None:
-                    d = night_of(t, fitsinfo.longitude(h, p))   # the site's longitude, as the Night column
+                    lon = fitsinfo.longitude(h, p)
+                    d = night_of(t, lon if lon is not None else sitelong)   # the site, as the Night column
                     break
             except Exception:                         # BadFits, OSError, a header that won't parse: try the next
                 continue
@@ -1920,16 +1966,27 @@ def _name_files(plan: Plan) -> None:
                           "frame going to the same folder: both are kept, the second as \"name (2).fit\".")
 
 
-def _drop_same_exposures(plan: Plan, frames: list) -> list:
+def group_site(g: Group, plan: Plan | None = None) -> float | None:
+    """The site longitude a dark/bias group's frames were dated with (their own, or the source's lights')."""
+    for f in g.frames:
+        if f.sitelong is not None:
+            return f.sitelong
+    return plan.site if plan is not None else None
+
+
+def _drop_same_exposures(plan: Plan, frames: list, step=None, cancel=None) -> list:
     """X.FITS beside X.FITS.gz (a delivery partly unpacked already) is one exposure: only one copy goes in, the
     unpacked one, with a note. Same-named frames with other content are all kept (named apart later)."""
     by: dict = {}
     for f in frames:
         by.setdefault((os.path.normcase(os.path.dirname(f.path)), _library_name(f.path).lower()), []).append(f)
     gone: list = []
-    for fl in by.values():
-        if len(fl) < 2:
-            continue
+    pairs = [fl for fl in by.values() if len(fl) > 1]
+    for i, fl in enumerate(pairs):
+        if cancel is not None and cancel.is_set():
+            raise Cancelled()
+        if step:
+            step(f"Comparing same-named frames: {i + 1} of {len(pairs)}")
         fl = sorted(fl, key=lambda f: fitsinfo.is_gz(f.path))      # the unpacked one first
         keep: list = []
         for f in fl:
@@ -2460,7 +2517,7 @@ def _finish_group(plan: Plan, g: Group, res: Result, step, placed: list) -> None
         g.verified = 0
         return
     step(f"Replacing the old {g.kind} set in {g.folder}")
-    desc = describe_old_set(g.old_set)
+    desc = describe_old_set(g.old_set, group_site(g, plan))
     stage = os.path.join(g.folder, STAGING)
     # nothing in the folder may be overwritten unless it is the same file (old_set holds every different one)
     for name in os.listdir(stage):
