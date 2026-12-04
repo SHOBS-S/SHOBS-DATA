@@ -416,3 +416,17 @@ def test_shots_catalogue_lights_column_fits_a_merged_count(app):
     tree = app.catalogue_page.tree
     need = tkfont.Font(font=style.font(10)).measure("999 + 9 × 180 s") + 8
     assert int(tree.column("lights", "width")) >= need
+
+
+def test_shots_long_status_line_wraps_and_from_column_fits_a_camera(app):
+    """1.0.0 shots: a target's series line ran off the status bar; 'ZWO ASI2600MC Air' was cut off in From."""
+    import tkinter.font as tkfont
+    import style
+    app.geometry("1000x700")
+    app.set_status("Series: " + "x" * 600)
+    app.update()
+    wl = int(str(app.status_label.cget("wraplength")) or 0)
+    assert 0 < wl <= app.status_label.winfo_width()
+    assert app.status_label.winfo_reqheight() > tkfont.Font(font=style.font(10)).metrics("linespace") * 1.5
+    tree = app.catalogue_page.tree
+    assert int(tree.column("source", "width")) >= tkfont.Font(font=style.font(10)).measure("ZWO ASI2600MC Air") + 8

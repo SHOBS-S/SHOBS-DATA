@@ -1835,7 +1835,7 @@ class CataloguePage:
         self.tree = ttk.Treeview(tf, columns=CAT_COLS, show="tree headings", selectmode="browse", height=12)
         self.tree.heading("#0", text="")
         self.tree.column("#0", width=px(f, 24), stretch=False)
-        widths = {"first": 150, "work": 72, "lights": 128, "flats": 44, "source": 100, "results": 170,
+        widths = {"first": 150, "work": 72, "lights": 128, "flats": 44, "source": 150, "results": 170,
                   "sent": 150, "series": 120, "size": 56}
         for c in CAT_COLS:
             self.tree.heading(c, text=CAT_HEADS[c])
@@ -3722,8 +3722,12 @@ class App(tk.Tk):
         self.update_label = ttk.Label(row, textvariable=self.update_var, style="StatusLink.TLabel", cursor="hand2")
         self.update_label.pack(side=tk.RIGHT, anchor="e", padx=(px(self, 10), 0))
         self.update_label.bind("<Button-1>", lambda _e: self.open_update())
-        self.status_label = ttk.Label(row, textvariable=self.status_var, style="Status.TLabel", anchor="w")
+        self.status_label = ttk.Label(row, textvariable=self.status_var, style="Status.TLabel", anchor="w",
+                                      justify=tk.LEFT)
         self.status_label.pack(side=tk.LEFT, anchor="w", fill=tk.X, expand=True)
+        # shots 1.0.0: a long line (a target's series line) ran off the window: wrap it to the bar's width instead
+        self.status_label.bind("<Configure>", lambda e: self.status_label.configure(
+            wraplength=max(px(self, 200), e.width - px(self, 4))), add="+")
 
         outer = ttk.Frame(self)
         outer.pack(fill=tk.BOTH, expand=True)
