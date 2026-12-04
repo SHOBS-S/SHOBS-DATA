@@ -58,3 +58,9 @@ more beyond the list above, plus two that share a file:
 04-checks.png is the same picture as 04-ingest-ready.png (one file, 04-ingest-ready.png, shown in chapter 4), and
 07-settings-qc.png the same as 07-settings.png (the Settings page shows the Flats box and the Quality check section
 together).
+
+1.0.0 reshoot (4 Dec 2026, on 294ac18, John's PC, 2884 x 1731): the Quality check page changed after the 3 Dec shots
+(Refresh beside Show, the ☐ Check tick-all heading, no night picked for you), so 17 11-quality, 18 11-running and 22
+11-quality-mobs were shot again: 11-running is Check again on the three 2Dec26/1Dec26 nights (busy bar "frame 5 of
+111"), 11-quality has 2Dec26 · HD219134 selected and three unchecked nights ticked (Run checks (3 nights)),
+11-quality-mobs is WASP-43 on the scratch Library2. The other 17 shots are unchanged.
