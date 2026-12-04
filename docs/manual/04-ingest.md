@@ -11,6 +11,8 @@ away. To read it again (after plugging the drive back in, say), click **Scan**.
 folder): click **Zip…** and pick the zip itself, or pick its unzipped folder with **Browse…**. This is what SHOBS-DATA
 was first thought of for: a delivered night is worth checking before anyone spends an evening reducing it.
 
+![A MicroObservatory delivery, scanned](images/04-mobs.png)
+
 - A zip is unpacked into SHOBS-DATA's own working folder to be read (only its FITS files, never anywhere outside that
   folder); the zip itself is never changed, and it is never offered for deleting. The working copy goes when the
   copy is done, when a scan is called off or fails, at the next scan, and when SHOBS-DATA closes. It is unpacked
@@ -71,6 +73,8 @@ a flat set goes with two targets it is copied to both, and the line adds how man
 
 Each row is one thing to put away:
 
+![The Ingest page after a scan](images/04-ingest-ready.png)
+
 | Row | What it is |
 |---|---|
 | A **target** (e.g. *HD 219134 b → HD219134*) | One target's lights from one night. An arrow means the target was found in your library under that folder's name. |
@@ -105,6 +109,8 @@ Every row starts ticked. Untick a row to leave its frames on the source, untouch
 offered for deleting, and they show again the next time you scan. Click a row's box to tick or untick it. For
 several rows, select them (click, then **Ctrl**-click or **Shift**-click) and press **Space**. Space unticks them all
 when the first one was ticked, and ticks them all when it was not.
+
+![A night with one row unticked](images/04-ticks.png)
 
 - Every box stands alone: it is only the row it is on. A **target**'s box is its lights; each **flat set**'s box is
   that set. Unticking a target leaves its flat sets ticked (untick them too if you want them left), and a flat set
@@ -144,6 +150,8 @@ not answer, so this is only a guess*.
 
 **To change it,** click the target's **Work** cell and pick from the list. The **Goes to** folder changes with it. If
 you move a target that was found in your library to another Work, it gets a new folder of its own there.
+
+![A target's Work drop-down](images/04-work-dropdown.png)
 
 ### Flats
 
@@ -221,6 +229,8 @@ is from each target, and where they are filed (with *OBJECT left as shot* where 
 again so its flats and darks follow. The button is greyed (*No name fixes in this scan*) when every light points where
 its name says.
 
+![The Name fixes window](images/04-name-fixes.png)
+
 A fixed light's **library copy** gets the new OBJECT, and its old name, exactly as shot, is kept in the header as
 **ORIGOBJ**; every other header card and all the pixel data are proven unchanged (see *What "verified" means*). A
 frame that carries a **CHECKSUM** card (written by some programs, not the ASIAIR), or a name too long to keep whole
@@ -262,6 +272,8 @@ astrometric or photometric calibration of a raw frame does not count.
 The button says how many files will be copied, for example **Copy and verify (506 files)**. It is greyed, with the
 reason on hover, while there is nothing to copy or the library has no room:
 *Not enough room in the library: it needs 21.4 GB and 12.0 GB is free.*
+
+![Copying and verifying](images/04-copying.png)
 
 Two different frames that would get the same name in one folder (two capture runs both numbering from 0001) are both
 kept: the second becomes *name (2).fit*, and a note under the table says so (*…: both are kept, the second as

@@ -6,6 +6,8 @@ The **Credits and sources** button at the bottom of the sidebar opens a page lis
 SHOBS-DATA uses, with the citation each asks for. **Save credits as text…** writes the whole page to a text file;
 **Back** returns to the page you were on.
 
+![The Credits and sources page](images/13-credits.png)
+
 ## How to cite SHOBS-DATA
 
 The page shows the citation for the version you have, for example:

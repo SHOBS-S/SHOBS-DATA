@@ -47,3 +47,14 @@ anew, which the release session does anyway), plus one new shot:
 20. 13-credits.png: the Credits and sources page (Check for new versions ticked)
  The release screenshot
 session shoots every shot above once, on 1.0.0, so nothing is shot twice.
+
+1.0.0 release shots (3 Dec 2026, John's PC, 2884 x 1731), in images/ and linked from chapters 3-7, 10, 11 and 13. Two
+more beyond the list above, plus two that share a file:
+
+21. 04-mobs.png: the Ingest page with a MicroObservatory delivery scanned (Zip…, the '<night> MOBS' row)
+22. 11-quality-mobs.png: the Quality check page on a MOBS night with no plate solution (WASP-43, pointing beyond the
+    frame: the cell says "see Notes")
+
+04-checks.png is the same picture as 04-ingest-ready.png (one file, 04-ingest-ready.png, shown in chapter 4), and
+07-settings-qc.png the same as 07-settings.png (the Settings page shows the Flats box and the Quality check section
+together).

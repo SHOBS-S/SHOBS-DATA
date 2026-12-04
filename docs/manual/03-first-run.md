@@ -1,19 +1,22 @@
 # 3. The first run: your library
 
-The first time SHOBS-DATA starts it opens on the **Welcome** page. **Ingest** and **Catalogue** are greyed in the
-sidebar until you have chosen a library: there is nowhere to put frames yet. (**Quality check** stays greyed until
-the version that brings it, M5.)
+The first time SHOBS-DATA starts it opens on the **Welcome** page. **Ingest**, **Quality check** and **Catalogue** are
+greyed in the sidebar until you have chosen a library: there is nowhere to put frames yet.
 
 ## Choose the library folder
 
 Your **library** is the folder SHOBS-DATA copies every night's frames into. It can be any drive or folder; SHOBS-DATA
 never assumes one. At Shiloh Hill it is the whole data drive, `W:\`.
 
+![The Welcome page on a fresh start](images/03-welcome.png)
+
 1. Click **Browse…** beside **Library folder** and pick the folder (or type its path).
 2. The line under it says what SHOBS-DATA found there, for example *Found Exoplanet, Variables and Discovery here.
    New nights go into them; nothing already here is moved or renamed.*
 3. Choose how night folders are named (below).
 4. Click **Use this library**. It is greyed, with the reason on hover, until the folder exists.
+
+![The Welcome page with W:\ chosen](images/03-welcome-filled.png)
 
 SHOBS-DATA then opens the **Ingest** page.
 

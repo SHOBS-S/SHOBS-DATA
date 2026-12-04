@@ -14,6 +14,8 @@ A new set with **at least as many frames** as the old one replaces it when you p
 question: the row's **State** says *Replaces the old set* beforehand, and the notes after copying say what was replaced
 and where the old set went.
 
+![Replace with a smaller set?](images/05-replace-question.png)
+
 A new set with **fewer** frames than the old one is asked about first, so a stray frame or two (a single test dark,
 say) never replaces a good set unasked:
 

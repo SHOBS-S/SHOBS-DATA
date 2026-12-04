@@ -2,6 +2,8 @@
 
 When copying has finished and at least one copy verified, SHOBS-DATA asks:
 
+![The Delete the originals question](images/06-delete-question.png)
+
 > **Delete the originals from E:\  (ASISSD)?**
 > These 506 files were copied to the library and verified, so their originals in E:\  (ASISSD) are no longer
 > needed. Deleting them frees 21.4 GB.

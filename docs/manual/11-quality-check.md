@@ -27,6 +27,8 @@ The Catalogue shows nothing about quality. Verdicts are seen only on this page.
    before Stop keep their results.
 4. Each finished night shows its verdict in the list. Click a night to see its details on the right.
 
+![Run checks running](images/11-running.png)
+
 A checked night keeps its verdict. To check it again, after changing a limit in Settings say, select it and press
 **Check again**. **Run checks** is greyed when nothing ticked is still unchecked, and says so when you hover over it.
 
@@ -51,6 +53,8 @@ file of SHOBS-DATA's own is simply replaced when the night is checked.
 ## A night's details
 
 The right side shows the selected night:
+
+![A checked night: 2Dec26 · HD219134, ⚠ Marginal](images/11-quality.png)
 
 - **The verdict and one sentence**: for example, *Cloud came and went: 108 of 210 frames lost 0.5 mag or more of
   starlight (mostly 19:25–19:44, 20:17–20:29, 20:33–20:48). Worth reducing; expect larger error bars than on a clear
@@ -142,6 +146,8 @@ pixel is used as it is. The peak is compared with the **linear limit**: by defau
 SHOBS-FLUX's camera profile for the frames' camera, gain, offset and binning, else the number you typed in Settings.
 When the target can't be placed (no J-coordinates and no answer from SIMBAD, or frames with no plate solution), these
 checks say *Not judged* and why. That is never a fault of the night.
+
+![A MicroObservatory night with no plate solution (WASP-43)](images/11-quality-mobs.png)
 
 **Star size and shape.** The half-flux radius of the brightest unsaturated stars, and their elongation (long ÷ short
 axis). Frames whose stars grow past the Settings share are noted (focus drift, dew or seeing). Stretched stars are

@@ -6,6 +6,8 @@
 log page). It is greyed until there has been an ingest. Clicking it again brings the same window forward; **Close** or
 Escape closes it, and it follows a new ingest while it is open.
 
+![The Ingest history window](images/07-log.png)
+
 Every ingest is listed, newest first: **When**, **Source**, **Files**, **Verified**, **Failed** (✖ when any did),
 **Originals deleted** and how long it **Took**. Click one to see its rows underneath: each target night, dark set and
 bias set, how many verified, its state and its folder, then each **Name fix** (how many lights, the name on them,
@@ -32,6 +34,8 @@ every file by name. It is appended to, never rewritten.
 - **Quality check** (not shown on the first-run Welcome page): the limits the quality check uses (chapter 11). A
   change takes effect the next time you press **Run checks** or **Check again**; nights already checked keep their
   verdict until you check them again.
+
+![The Settings page](images/07-settings.png)
 
   | Setting | Default | What it does |
   |---|---|---|
