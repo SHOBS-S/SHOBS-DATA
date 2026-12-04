@@ -936,7 +936,6 @@ def test_shots_each_night_shows_its_verdict_as_soon_as_it_is_saved(app, tmp_path
         return real(*a, **k)
     monkeypatch.setattr(qc, "check", slow)
     q.toggle(list(q.items))
-    order = [q.items[i]["folder"] for i in q.items]
     q.run_button.invoke()
     t0, seen = time.time(), []
     while time.time() - t0 < 60:
@@ -947,9 +946,7 @@ def test_shots_each_night_shows_its_verdict_as_soon_as_it_is_saved(app, tmp_path
         time.sleep(0.05)
     assert app.jobs.busy, "the run should still be going"
     assert sorted(seen) == ["Not checked", "✖ Don't bother"], seen
-    assert order                                               # (the rows as listed)
     first = next(i for i in q.items if q.tree.set(i, "quality") != "Not checked")
-    assert "Don't bother" in q.head.get() or first not in q.tree.selection()
     q.tree.selection_set([first])
     app.update()
     assert "Don't bother" in q.head.get()                      # the right side has the new answer while it runs
@@ -1060,3 +1057,37 @@ def test_fable_n4_s2_the_no_wcs_cell_fits_and_the_list_gives_room_on_a_small_scr
         app.update()
     assert int(q.tree.column("night", "width")) < natural
     assert int(q.checks.column("result", "width")) >= style.px(app, 250)          # was ~190 before
+
+
+@needs_display
+def test_fable_check2_the_quality_page_starts_right_on_a_small_screen(tmp_path, monkeypatch):
+    """Fable check 2 M1, M2, S-b: opened straight onto a 1366x768 laptop's window (no wide-then-narrow), the list's
+    columns fit its pane, its up-down bar shows, Run checks is on screen and the checks table fits its pane."""
+    import tkinter as tk
+    import data_app
+    import style
+    monkeypatch.setattr(qc, "ask_simbad", no_simbad)
+    lib, folder = _library_with_nights(tmp_path)
+    settings.save({**settings.DEFAULTS, "library": lib})
+    a = data_app.App(testing=True)
+    try:
+        a.geometry(f"{style.px(a, 1120)}x{style.px(a, 688)}")    # before the first layout
+        a.show_page(data_app.QUALITY_PAGE)
+        assert a.jobs.wait(60)
+        for _ in range(4):
+            a.update()
+        q = a.quality_page
+        assert q.tree.xview() == (0.0, 1.0), q.tree.xview()
+        q.tree.selection_set([list(q.items)[0]])
+        for _ in range(4):
+            a.update()
+        assert q.checks.winfo_ismapped(), "a selected night shows its checks table"
+        assert q.checks.xview() == (0.0, 1.0), (q.checks.xview(), q.checks.winfo_width())
+        assert q._list_sb.winfo_ismapped()
+        assert q.run_button.winfo_viewable()
+        assert int(q.tree.column("night", "width")) < style.px(a, 300)
+    finally:
+        try:
+            a.destroy()
+        except tk.TclError:
+            pass

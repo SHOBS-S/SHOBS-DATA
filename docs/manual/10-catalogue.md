@@ -77,6 +77,9 @@ selected, **Show its folder** shows the star's folder. *HD219134*, *HD 219134* a
 
 ![The Catalogue, grouped by target](images/10-catalogue-target.png)
 
+On a small screen (a 1366 × 768 laptop) the columns keep their width and a scrollbar under the table lets you slide
+sideways, here and in a night's ledger.
+
 The columns:
 
 | Column | What it shows |

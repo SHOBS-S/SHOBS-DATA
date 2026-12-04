@@ -867,3 +867,21 @@ def test_enter_presses_the_green_button_in_the_real_dialog(app):
     cp.mark_sent()
     assert done == {"warn_shown": False}
     assert ledger.read(n.folder)[0]["ref"] == "WebObs 5"
+
+
+def test_fable_check2_ledger_scrolls_sideways_and_keeps_its_up_down_bar(app):
+    """Fable check 2: the ledger table had no test of its sideways bar."""
+    import style
+    cp = _show(app)
+    _open(app, cp, "TOI-4427 b")
+    lt = cp.ledger_tree
+    vsb = next(w for w in lt.master.winfo_children()
+               if w.winfo_class() == "TScrollbar" and str(w.cget("orient")) == "vertical")
+    app.geometry(f"{style.px(app, 2600)}x{style.px(app, 900)}")
+    for _ in range(4):
+        app.update()
+    assert cp.ledger_hsb.winfo_manager() == "" and vsb.winfo_ismapped()
+    lt.column("file", width=style.px(app, 4000), minwidth=style.px(app, 4000))   # wider than any window
+    for _ in range(4):
+        app.update()
+    assert cp.ledger_hsb.winfo_manager() == "grid" and cp.ledger_hsb.winfo_ismapped() and vsb.winfo_ismapped()

@@ -1182,9 +1182,9 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
             if not edge_note:
                 # Fable 1.0.0 S3: the caveat goes with every pointing, not only the edge warnings, so a close pointing
                 # never reads as proof the target is on the frames
-                notes.append(f"With no sky position (WCS) in the frames, the target's place on them can't be checked: the "
-                             f"headers' pointing is {d:.1f}′ from {target}, which is where the telescope was sent, "
-                             "not proof of where the frames landed.")
+                notes.append(f"With no plate solution (WCS) in the frames, the target's place on them can't be "
+                             f"checked: the headers' pointing is {d:.1f}′ from {target}, which is where the telescope "
+                             "was sent, not proof of where the frames landed.")
         chk.append(["Target on the frame", "Not judged: no sky position (WCS)" + extra])
     else:
         noff = sum(off)

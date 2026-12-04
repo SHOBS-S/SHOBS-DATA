@@ -475,7 +475,6 @@ def test_fable_s1_a_plain_line_stays_on_its_own_page(app):
 def test_fable_s1_add_folder_clears_an_old_refusal(app, tmp_path, monkeypatch):
     """Fable 1.0.0 S1: 'No light frames in X' stayed after a good folder was then added."""
     from tkinter import filedialog
-    import time
     good = tmp_path / "tester night"
     synth.frame(str(good / "Lights" / "a.fit"), "light", datetime(2026, 12, 3, 1, 0), "WASP-43", 160.4, -9.8)
     app.show_page(data_app.QUALITY_PAGE)
@@ -484,11 +483,38 @@ def test_fable_s1_add_folder_clears_an_old_refusal(app, tmp_path, monkeypatch):
     monkeypatch.setattr(filedialog, "askdirectory", lambda **k: str(good))
     app.quality_page.add_folder()
     assert not app.status_var.get().startswith("No light frames")
-    t0 = time.time()
-    while app.jobs.busy and time.time() - t0 < 30:
-        app.update()
-        time.sleep(0.05)
+    assert app.jobs.wait(30)
     assert not app.status_var.get().startswith("No light frames"), app.status_var.get()
+
+
+def _vsb(tree):
+    return next(w for w in tree.master.winfo_children()
+                if w.winfo_class() == "TScrollbar" and str(w.cget("orient")) == "vertical")
+
+
+@pytest.mark.parametrize("page", ["catalogue", "ingest"])
+def test_fable_check2_tables_start_right_on_a_small_screen(tmp_path, monkeypatch, page):
+    """Fable check 2 S-a: opened straight onto a 1366x768 laptop's window, the sideways bar shows AND the up-down bar
+    stays (it was squeezed out)."""
+    monkeypatch.setenv("SHOBS_DATA_HOME", str(tmp_path / "home"))
+    a = data_app.App(testing=True)
+    try:
+        a.geometry(f"{style.px(a, 1120)}x{style.px(a, 688)}")
+        lib = str(tmp_path / "W")
+        synth.library(lib)
+        a.prefs["library"] = lib
+        a.show_page(data_app.PAGES.index("Catalogue") if page == "catalogue" else 0)
+        a.jobs.wait(30)
+        for _ in range(4):
+            a.update()
+        p = a.catalogue_page if page == "catalogue" else a.ingest_page
+        assert p.hsb.winfo_manager() == "grid" and p.hsb.winfo_ismapped()
+        assert _vsb(p.tree).winfo_ismapped()
+    finally:
+        try:
+            a.destroy()
+        except tk.TclError:
+            pass
 
 
 @pytest.mark.parametrize("page", ["catalogue", "ingest"])
@@ -503,8 +529,23 @@ def test_fable_s2_columns_keep_their_width_and_scroll_on_a_small_screen(app, pag
     for _ in range(4):
         app.update()
     assert all(int(p.tree.column(c, "width")) >= designed[c] for c in designed)
-    assert p.hsb.winfo_ismapped()
+    assert p.hsb.winfo_ismapped() and _vsb(p.tree).winfo_ismapped()
     app.geometry(f"{style.px(app, 2400)}x{style.px(app, 800)}")
     for _ in range(4):
         app.update()
     assert not p.hsb.winfo_ismapped()
+
+
+def test_check2_a_long_library_path_never_widens_the_sidebar(app, tmp_path):
+    """Found by Fable check 2's start-narrow test: the sidebar's Library line took a long path's full width."""
+    side = app.step_buttons[0].master
+    app.prefs["library"] = "W:\\"
+    app.show_library()
+    for _ in range(3):
+        app.update()
+    short = side.winfo_reqwidth()
+    app.prefs["library"] = "D:\\Astronomy Data\\Shiloh Hill Observatory Library\\" + "x" * 60
+    app.show_library()
+    for _ in range(3):
+        app.update()
+    assert side.winfo_reqwidth() == short

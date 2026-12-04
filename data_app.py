@@ -209,22 +209,33 @@ class Probe:
 
 
 # ---- small parts ----------------------------------------------------------------------------------------------------
-def keep_columns(tree: ttk.Treeview, holder) -> ttk.Scrollbar:
-    """Fable 1.0.0 S2: on a small screen (1366x768) a table's columns were squeezed to slivers (Sent 20 px). Every
-    column now keeps at least its designed width (stretch columns only grow) and a sideways scrollbar shows only
-    while the window is too narrow for them all, so a big screen looks exactly as before."""
-    for c in tree["columns"]:
-        tree.column(c, minwidth=tree.column(c, "width"))
+def keep_columns(tree: ttk.Treeview, holder, vsb: ttk.Scrollbar) -> ttk.Scrollbar:
+    """Fable 1.0.0 S2: on a small screen (1366x768) a table's columns were squeezed to slivers (Sent 20 px). Fixed
+    columns now keep their designed width and stretch columns at least 70 % of theirs; a sideways scrollbar shows only
+    while the window is too narrow for them all, so a big screen looks as before. The table, its up-down bar and the
+    sideways bar sit on a grid, so neither bar is ever squeezed out (check 2, S-a)."""
+    for c in ("#0",) + tuple(tree["columns"]):
+        w = int(tree.column(c, "width"))
+        tree.column(c, minwidth=int(w * 0.7) if tree.column(c, "stretch") else w)
     hsb = ttk.Scrollbar(holder, orient=tk.HORIZONTAL, command=tree.xview)
+    tree.pack_forget()
+    vsb.pack_forget()
+    holder.grid_rowconfigure(0, weight=1)
+    holder.grid_columnconfigure(0, weight=1)
+    tree.grid(row=0, column=0, sticky="nsew")
+    vsb.grid(row=0, column=1, sticky="ns")
+    hsb.grid(row=1, column=0, sticky="ew")
+    hsb.grid_remove()
 
     def follow(first, last):
         hsb.set(first, last)
         need = float(first) > 0.0 or float(last) < 1.0
         try:
-            if need and not hsb.winfo_ismapped():
-                hsb.pack(side=tk.BOTTOM, fill=tk.X, before=tree)
-            elif not need and hsb.winfo_ismapped():
-                hsb.pack_forget()
+            shown = hsb.winfo_manager() == "grid"
+            if need and not shown:
+                hsb.grid()
+            elif not need and shown:
+                hsb.grid_remove()
         except tk.TclError:
             pass
     tree.configure(xscrollcommand=follow)
@@ -1063,7 +1074,7 @@ class IngestPage:
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         sb.pack(side=tk.LEFT, fill=tk.Y)
-        self.hsb = keep_columns(self.tree, tf)
+        self.hsb = keep_columns(self.tree, tf, sb)
         style.fit_headings(self.tree)
         style.HeadingTips(self.tree, {
             "work": "Exoplanet, Variables or Discovery: the folder a new target goes under. Click a target's Work "
@@ -1881,7 +1892,7 @@ class CataloguePage:
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         sb.pack(side=tk.LEFT, fill=tk.Y)
-        self.hsb = keep_columns(self.tree, tf)
+        self.hsb = keep_columns(self.tree, tf, sb)
         self.tree.tag_configure("group", background="#eef3f6", font=style.font(10, "bold"))
         self.tree.tag_configure("warn", foreground=style.WARN_FG)
         style.HeadingTips(self.tree, {
@@ -2365,7 +2376,7 @@ class CataloguePage:
         lt.configure(yscrollcommand=sb.set)
         lt.pack(side=tk.LEFT, fill=tk.X, expand=True)
         sb.pack(side=tk.LEFT, fill=tk.Y)
-        self.ledger_hsb = keep_columns(lt, tf)
+        self.ledger_hsb = keep_columns(lt, tf, sb)
         lt.tag_configure("pending", font=style.font(10, "bold"))
         lt.tag_configure("quiet", foreground=style.HINT)
         style.HeadingTips(lt, {
@@ -3005,8 +3016,10 @@ class QualityPage:
             self.tree.column(c, width=px(f, w), anchor="center" if c == "tick" else "w", stretch=c == "night")
         sb = ttk.Scrollbar(tf, orient=tk.VERTICAL, command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
-        self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        sb.pack(side=tk.LEFT, fill=tk.Y)
+        tf.grid_rowconfigure(0, weight=1)
+        tf.grid_columnconfigure(0, weight=1)
+        self.tree.grid(row=0, column=0, sticky="nsew")      # check 2 M2: the up-down bar is never squeezed out
+        sb.grid(row=0, column=1, sticky="ns")
         self._list_sb = sb
         self.tree.tag_configure("ok", foreground=style.OK)
         self.tree.tag_configure("marginal", foreground=style.WARN_FG)
@@ -3021,7 +3034,6 @@ class QualityPage:
         self.tree.bind("<space>", self.on_space)
         self.tree.bind("<<TreeviewSelect>>", lambda _e: (self.show_detail(), self.app.refresh_gates()))
         btns = ttk.Frame(left, style="Card.TFrame")
-        btns.pack(anchor="w", pady=(px(f, 10), 0))
         self.run_button = style.green_button(btns, "Run checks", self.run)
         self.run_button.pack(side=tk.LEFT)
         app.gates.add(self.run_button, self.run_why)
@@ -3035,15 +3047,15 @@ class QualityPage:
         self.hint = ttk.Label(left, text="Frames are only read, never moved or changed. Each night's results go in "
                                          f"one small file in its night folder ({qc.RESULT_NAME}).",
                               style="Hint.TLabel", wraplength=px(f, 480), justify=tk.LEFT)
-        self.hint.pack(anchor="w", pady=(px(f, 8), 0))
+        # check 2 S-b: the buttons and the hint go at the bottom first, so a short window (1366x768) shrinks the list,
+        # never pushes Run checks off the page
+        self.hint.pack(side=tk.BOTTOM, anchor="w", pady=(px(f, 8), 0), before=tf)
+        btns.pack(side=tk.BOTTOM, anchor="w", pady=(px(f, 10), 0), before=tf)
         # Fable 1.0.0 S2 (small screens): the list kept its full width and squeezed the right side's Result column to
         # a sliver on a 1366x768 screen; when the page is narrow the Night column gives up room, down to the width
         # of the Show/Add/Take-off row, so the list takes at most half the page. A big screen is unchanged.
         self._left, self._top = left, top
-        left.update_idletasks()
-        self._left_natural = left.winfo_reqwidth()      # exactly the width it always had
-        left.configure(width=self._left_natural)
-        left.pack_propagate(False)
+        self._left_natural = None                       # measured at the first layout (check 2: no update at build)
         body.bind("<Configure>", self._fit_list, add="+")
         # the selected night
         right = self.right = ttk.Frame(body, style="Card.TFrame")
@@ -3067,6 +3079,10 @@ class QualityPage:
         self.checks.column("check", width=px(f, 150), stretch=False)
         self.checks.column("result", width=px(f, 520), stretch=True)
         self.checks.pack(fill=tk.BOTH, expand=True)
+        # check 2: ttk's stretch left Result wider than a pane narrowed before its first layout (1366x768), so it is set
+        # to fill the table exactly; its cell tip shows any line still cut off
+        self.checks.bind("<Configure>", lambda e: self.checks.column(
+            "result", width=max(px(f, 120), e.width - int(self.checks.column("check", "width")) - px(f, 4))), add="+")
         self.cell_tip = Tip(self.checks, self._cell_words)
         self.checks.bind("<Motion>", self._cell_at, add="+")
         self._cell = ""
@@ -3398,13 +3414,27 @@ class QualityPage:
 
     def _fit_list(self, e):
         """The list pane's width: its natural width on a big page, at most half a narrow one (never narrower than the
-        Show/Add/Take-off row). Set on the pane itself; the Night column stretches to fill it."""
+        Show/Add/Take-off row). The Night column is set to fill it exactly (check 2 M1: ttk's stretch alone left the
+        columns wider than a pane narrowed before its first layout)."""
         try:
+            if self._left_natural is None:              # exactly the width it always had, measured once
+                self._left_natural = self._left.winfo_reqwidth()
+                self._night_design = int(self.tree.column("night", "width"))
+                self._tree_border = self.tree.winfo_reqwidth() - sum(
+                    int(self.tree.column(c, "width")) for c in ("tick", "night", "quality"))
+                self._left.configure(width=self._left_natural)
+                self._left.pack_propagate(False)
             w = min(self._left_natural, max(self._top.winfo_reqwidth(), int(e.width * 0.5)))
+            if w >= self._left_natural:
+                night = self._night_design
+            else:
+                others = sum(int(self.tree.column(c, "width")) for c in ("tick", "quality"))
+                night = max(px(self.frame, 60), w - others - self._list_sb.winfo_reqwidth() - self._tree_border)
+            if int(self.tree.column("night", "width")) != night:
+                self.tree.column("night", width=night)
             if int(self._left.cget("width")) != w:
                 self._left.configure(width=w)
-                self.hint.configure(wraplength=min(px(self.frame, 480), w))
-            # (the hint's own wrap stays 480 on a big page, as before)
+                self.hint.configure(wraplength=min(px(self.frame, 480), w))   # 480 on a big page, as before
         except (tk.TclError, AttributeError):
             pass
 
@@ -3834,7 +3864,11 @@ class App(tk.Tk):
         self.credits_button = ttk.Button(side, text="Credits and sources", style="Step.TButton",
                                          command=self.show_credits)   # 1.0.0: like SHOBS-P's and FLUX's
         self.credits_button.pack(side=tk.BOTTOM, fill=tk.X, padx=px(self, 10), pady=(0, px(self, 4)))
-        ttk.Label(side, textvariable=self.library_var, style="SideHint.TLabel", justify=tk.LEFT).pack(side=tk.BOTTOM, anchor="w", padx=px(self, 16))
+        # check 2 (found by its test): a long library path widened the whole sidebar and squeezed every page; the line
+        # now wraps at the sidebar's width
+        self._library_label = ttk.Label(side, textvariable=self.library_var, style="SideHint.TLabel",
+                                        justify=tk.LEFT)
+        self._library_label.pack(side=tk.BOTTOM, anchor="w", padx=px(self, 16))
 
         right = ttk.Frame(outer)
         right.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
@@ -3921,7 +3955,8 @@ class App(tk.Tk):
             w = max(int(sw * 0.75), min(sw - 40, px(self, 1120)))
             h = max(int(sh * 0.78), min(sh - 80, px(self, 700)))
             self.geometry(f"{w}x{h}+{(sw - w) // 2}+{max(0, (sh - h) // 3)}")
-            self.minsize(min(w, px(self, 900)), min(h, px(self, 560)))
+            # check 2 S-d: 1024 wide at least, so the Quality check's Result column is never a sliver
+            self.minsize(min(w, px(self, 1024)), min(h, px(self, 560)))
         except tk.TclError:
             pass
 
@@ -3953,9 +3988,22 @@ class App(tk.Tk):
         """The sidebar's Library line: the library in use (shots session 1.0.0: it kept the old one after Save)."""
         lib = self.prefs.get("library") or ""
         self.library_var.set(f"Library\n{lib}" if lib else "")
+        try:    # wrap at the width the rest of the sidebar sets (its title, page buttons), never wider
+            side = self._library_label.master             # (labels and buttons know their size at once)
+            room = max(w.winfo_reqwidth() + 2 * int(str(w.pack_info().get("padx", 0)).split()[0])
+                       for w in side.winfo_children() if w is not self._library_label and w.winfo_manager() == "pack")
+            # (less the label's own few pixels of padding round its text)
+            self._library_label.configure(wraplength=max(px(self, 80), room - 2 * px(self, 16) - px(self, 6)))
+        except (tk.TclError, AttributeError, ValueError):
+            pass
 
     # ---- 1.0.0: Credits and sources, and the new-version note (as SHOBS-P and SHOBS-FLUX) ---------------------------
     def show_credits(self):
+        try:                                            # check 2: a plain line from a page does not follow you here
+            if style.kind_of(self.status_var.get()) == "ok":
+                self.set_status("")
+        except (AttributeError, tk.TclError):
+            pass
         self.credits_page.frame.tkraise()
         self.title_var.set(CreditsPage.title)
         self.subtitle_var.set(CreditsPage.subtitle)
