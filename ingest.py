@@ -670,7 +670,7 @@ def _pid_running(pid: int) -> bool:
         k32.CloseHandle.argtypes = (wintypes.HANDLE,)
         h = k32.OpenProcess(0x1000, False, pid)        # PROCESS_QUERY_LIMITED_INFORMATION: look, never act
         if not h:
-            return ctypes.get_last_error() == 5       # access denied: it is there (anything else: not running)
+            return ctypes.get_last_error() != 87      # only "no such process" is gone; access denied etc.: there
         try:
             code = wintypes.DWORD()
             if not k32.GetExitCodeProcess(h, ctypes.byref(code)):
@@ -680,33 +680,32 @@ def _pid_running(pid: int) -> bool:
             k32.CloseHandle(h)
     try:
         os.kill(pid, 0)
-    except ProcessLookupError:
+    except (ProcessLookupError, OverflowError, ValueError):
         return False
     except OSError:
         return True                                   # there, but someone else's
     return True
 
 
-def clear_stale_unzipped(days: float = 7.0) -> None:
+def clear_stale_unzipped() -> None:
     """At start and exit: this window's copy, and any copy whose SHOBS-DATA window is no longer running (a crash or a
-    power cut) removed. Another open window's copy stays however old it is (unless it is a week old: a reused
-    process id)."""
+    power cut) removed. Another open window's copy stays however old it is (a reused process id keeps a leftover only
+    until that id is free again)."""
     clear_unzipped()
     top = os.path.join(settings.data_dir(), UNZIP_DIR)
     try:
         names = os.listdir(top)
     except OSError:
         return
-    now = time.time()
     for n in names:
         p = os.path.join(top, n)
         try:
             if os.path.islink(p):
                 continue
-            alive = n.isdigit() and _pid_running(int(n))
-            if not alive or now - os.path.getmtime(p) > days * 86400:
+            pid = int(n) if n.isascii() and n.isdigit() and len(n) <= 10 else 0
+            if pid == os.getpid() or not _pid_running(pid):
                 shutil.rmtree(p, ignore_errors=True)
-        except OSError:
+        except (OSError, OverflowError, ValueError):
             pass
 
 
@@ -1992,7 +1991,7 @@ def _drop_same_exposures(plan: Plan, frames: list, step=None, cancel=None) -> li
     for i, fl in enumerate(pairs):
         if cancel is not None and cancel.is_set():
             raise Cancelled()
-        if step:
+        if step and (i % 10 == 0 or i == len(pairs) - 1):
             step(f"Comparing same-named frames: {i + 1} of {len(pairs)}")
         fl = sorted(fl, key=lambda f: fitsinfo.is_gz(f.path))      # the unpacked one first
         keep: list = []

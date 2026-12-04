@@ -217,7 +217,7 @@ def obs_time(h: dict) -> tuple[datetime | None, float | None]:
     with its offset ('2026-10-23T23:45:36.129-0700'): that is honoured (and the night is then the offset's local
     date), where fitsinfo would read it as UTC. A zero offset is UTC."""
     v = str(h.get("DATE-OBS") or h.get("DATE_OBS") or "").strip()
-    m = _OFFSET_RX.search(v) if re.search(r"T\d\d:\d\d", v) else None
+    m = _OFFSET_RX.search(v) if re.search(r"[T ]\d\d:\d\d", v) else None
     if m:
         hh, mm = int(m[2]), int(m[3] or 0)
         if hh > 14 or mm > 59:                        # no real offset: undated, as at ingest

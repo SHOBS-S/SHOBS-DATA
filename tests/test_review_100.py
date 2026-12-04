@@ -441,3 +441,29 @@ def test_c2_same_named_compare_can_be_called_off(delivery):  # noqa: F811
             stop.set()
     plan = ingest.scan(src, lib, step=step, cancel=stop, ask_vsx=lambda n: None)
     assert "Scan called off." in plan.notes and not plan.groups
+
+
+# ---- check 3 (Fable, 3 Dec 2026) --------------------------------------------------------------------------------
+def test_c3_odd_folder_names_never_stop_the_start(home):
+    top = os.path.join(os.path.dirname(ingest._unzip_base()))
+    for n in ("99999999999999999999", "²", "notes"):
+        os.makedirs(os.path.join(top, n))
+    ingest.clear_stale_unzipped()                                         # no exception
+    assert not any(os.path.exists(os.path.join(top, n)) for n in ("99999999999999999999", "²", "notes"))
+
+
+def test_c3_an_open_window_keeps_its_copy_however_old(home, monkeypatch):
+    top = os.path.dirname(ingest._unzip_base())
+    live = os.path.join(top, "1111")
+    os.makedirs(live)
+    old = os.path.getmtime(live) - 30 * 86400
+    os.utime(live, (old, old))
+    monkeypatch.setattr(ingest, "_pid_running", lambda pid: pid == 1111)
+    ingest.clear_stale_unzipped()
+    assert os.path.isdir(live)
+
+
+def test_c3_catalogue_space_form_keeps_its_offset():
+    import catalogue
+    t, off = catalogue.obs_time({"DATE-OBS": "2026-10-23 23:45:36 -0700"})
+    assert t == datetime(2026, 10, 24, 6, 45, 36, tzinfo=timezone.utc) and off == -7.0
