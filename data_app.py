@@ -2108,23 +2108,30 @@ class CataloguePage:
         if self.read_why():
             return
         self.stale = False
-        self.app.set_status("Reading the library…")
+        if not self.app.status_var.get().endswith("Reading the library again…"):
+            self.app.set_status("Reading the library…")   # check 6 N3: a rename's confirmation line stays
         self.app.jobs.run(lambda step, cancel: catalogue.read(lib, step, cancel), self.read_done, "Reading the library")
 
     def on_page(self) -> bool:
         return getattr(self.app, "page_index", None) == PAGES.index("Catalogue")
 
     def read_done(self, cat, exc):
-        if self.app.status_var.get() == "Reading the library…":
+        line = self.app.status_var.get()
+        if line == "Reading the library…":
             self.app.set_status("")                # Fable check 5 S2: the busy bar said it; no stale line after
+        elif line.endswith(" Reading the library again…"):
+            self.app.set_status(line[:-len(" Reading the library again…")])   # check 6 N3: keep the rename line
         try:
             self._read_done(cat, exc)
         finally:
             # check 5 S1: the Quality check list follows every outcome (a failed or called-off read too), so it
             # never shows a night that Refresh already let go
-            if getattr(self.app, "page_index", None) == QUALITY_PAGE and (exc is not None or cat is None
-                                                                          or self.cat is not cat):
-                self.app.quality_page.fill(load=False)
+            if getattr(self.app, "page_index", None) == QUALITY_PAGE:
+                q = self.app.quality_page
+                if exc is not None or cat is None or self.cat is not cat:
+                    q.fill(load=False)
+                if exc is not None:                # check 6 S1: the folders added by hand are still read (no row
+                    q.load_results([dict(folder=p, library=False) for p in q.outside()])   # 'Reading…' for ever)
 
     def _read_done(self, cat, exc):
         if exc is not None:
@@ -2141,8 +2148,8 @@ class CataloguePage:
         lib = self.app.prefs.get("library") or ""
         if catalogue.norm_path(cat.library) != catalogue.norm_path(lib):
             self.stale = True                      # the library changed while it was being read
-            if self.on_page():
-                self.read()
+            if self.on_page() or getattr(self.app, "page_index", None) == QUALITY_PAGE:
+                self.read()                        # check 6 N2: the Quality list needs the new library too
             return
         self.cat = cat
         written, self.written_in_read = self.written_in_read, set()
@@ -3193,6 +3200,7 @@ class QualityPage:
             self.load_results(rows)               # fresh answers from disk, away from the window
         show = self.show.get()
         self.ticked &= {r["folder"] for r in rows}        # ticks of nights that left the list go
+        self._keep &= {r["folder"] for r in rows}         # check 6 N1: so do kept nights (e.g. a new library)
         self.hidden_ticked = 0
         for r in rows:
             r["result"] = self.read_result(r["folder"], r["library"])

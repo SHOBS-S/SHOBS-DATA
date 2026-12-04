@@ -634,7 +634,10 @@ def _drive_dialog(app, steps):
         if not tops:
             app.after(50, act)
             return
-        steps(tops[-1], done)
+        w = tops[-1]                          # check 6 S4: no window manager here, so give the dialog the focus
+        w.focus_lastfor().focus_force()       # (else a generated key can go nowhere and wait_window never ends)
+        w.update()
+        steps(w, done)
     app.after(100, act)
     return done
 
@@ -683,7 +686,9 @@ def test_the_real_dialog(app):
         w.update()
         green = next(b for b in _widgets(w, ttk.Button) if b.cget("text") == "Mark sent")
         done["greyed"] = green.instate(["disabled"])
-        w.event_generate("<Escape>")
+        day.focus_force()                     # no window manager: focus follows the pointer, which may be
+        w.update()                            # off the dialog on a big virtual screen (the key went nowhere)
+        day.event_generate("<Escape>")        # the dialog's own Escape binding fires from any child
     lt = cp.ledger_tree
     lt.selection_set(lt.get_children()[0])
     app.update()

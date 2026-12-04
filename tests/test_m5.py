@@ -1268,7 +1268,7 @@ def test_check5_refresh_keep_and_layout(app, tmp_path, monkeypatch):
     first = list(q.items)[0]
     x0, y0, _w, h = q.tree.bbox(first, "#1")
     q.tree.event_generate("<ButtonPress-1>", x=8, y=8)
-    q._press_region = "heading"                                  # (the heading's own command needs a real release)
+    assert q._press_region == "heading"                          # check 6 N4: the press binding records it
     q.tree.event_generate("<ButtonRelease-1>", x=x0 + 5, y=y0 + h // 2)
     app.update()
     # (ttk may run the heading's tick-all on that release) the row is never toggled on top of it: all alike
@@ -1286,20 +1286,24 @@ def test_check5_refresh_keep_and_layout(app, tmp_path, monkeypatch):
     assert app.jobs.wait(120)
     app.update()
     assert want in q._keep and want in [r["folder"] for r in q.items.values()]
-    assert app.status_var.get() != "Reading the library…"
     q.refresh_list()
     assert app.jobs.wait(60)
     app.update()
     assert app.status_var.get() != "Reading the library…"
     assert want not in [r["folder"] for r in q.items.values()]
     q._keep.add(want)
-    gone = str(tmp_path / "W-moved")
-    shutil.move(lib, gone)
-    q.refresh_list()
-    assert app.jobs.wait(60)
-    app.update()
+    q.fill(load=False)
+    assert want in [r["folder"] for r in q.items.values()]       # check 6 S2: listed (kept) before the failed read
+    import catalogue
+
+    def unreadable(*_a, **_k):                                   # check 6 S2: a read that really fails
+        raise catalogue.NotThere("The library drive is not there")
+    with monkeypatch.context() as m:
+        m.setattr(data_app.catalogue, "read", unreadable)
+        q.refresh_list()
+        assert app.jobs.wait(60)
+        app.update()
     assert want not in [r["folder"] for r in q.items.values()] and "✖" in app.status_var.get()
-    shutil.move(gone, lib)
     # 'still reading': a pending row gives that reason, from the heading and from Run checks
     q.refresh_list()
     assert app.jobs.wait(60)
@@ -1315,3 +1319,67 @@ def test_check5_refresh_keep_and_layout(app, tmp_path, monkeypatch):
     q.tick_all()
     assert "Still reading" in app.status_var.get()
 
+
+
+@needs_display
+def test_check6_failed_read_house_style_and_take_off(app, tmp_path, monkeypatch):
+    """Fable check 6: S1 an added folder never sticks on 'Reading…' when the library can't be read; S3 Take off
+    the list forgets a kept night, and only the Quality list's headings darken when pressed; N1 kept nights
+    follow the list."""
+    import data_app
+    lib, folder = _library_with_nights(tmp_path)
+    app.prefs["library"] = lib
+    out = tmp_path / "tester" / "Lights"
+    star_frame(str(out / "a.fit"), datetime(2026, 12, 3, tzinfo=timezone.utc))
+    tester = str(tmp_path / "tester")
+    app.prefs["qc_outside"] = [tester]
+    settings.save(app.prefs)
+    app.show_page(data_app.QUALITY_PAGE)
+    assert app.jobs.wait(60)
+    for _ in range(3):
+        app.update()
+    q = app.quality_page
+    # S3: take off the list forgets a kept night
+    q.show.set("All nights")
+    q.fill(load=False)
+    q._keep.add(tester)
+    oid = next(i for i, r in q.items.items() if r["folder"] == tester)
+    q.tree.selection_set([oid])
+    app.update()
+    q.remove_button.invoke()
+    assert app.jobs.wait(30)
+    assert tester not in q._keep and app.prefs["qc_outside"] == []
+    # N1: a kept night not on the list any more is forgotten at the next fill
+    q._keep.add(str(tmp_path / "nowhere"))
+    q.fill(load=False)
+    assert str(tmp_path / "nowhere") not in q._keep
+    # S1: the library can't be read, a folder just added (its results never read): after Refresh its row is
+    # read, never left 'Reading…'
+    import catalogue
+    out2 = tmp_path / "tester2" / "Lights"
+    star_frame(str(out2 / "a.fit"), datetime(2026, 12, 3, tzinfo=timezone.utc))
+    app.prefs["qc_outside"] = [str(tmp_path / "tester2")]
+    settings.save(app.prefs)
+
+    def unreadable(*_a, **_k):
+        raise catalogue.NotThere("The library drive is not there")
+    with monkeypatch.context() as m:
+        m.setattr(data_app.catalogue, "read", unreadable)
+        q.refresh_list()
+        for _ in range(4):
+            assert app.jobs.wait(60)
+            app.update()
+    row = next(i for i, r in q.items.items() if r["folder"] == str(tmp_path / "tester2"))
+    assert q.tree.set(row, "quality") != "Reading…"
+    assert "✖" in app.status_var.get()
+    # S3: house style: the Quality list's heading darkens when pressed; ordinary list headings do not
+    from tkinter import ttk
+    st = ttk.Style(app)
+    lum = lambda c: sum(int(str(c)[i:i + 2], 16) for i in (1, 3, 5))
+    tick = {" ".join(str(x) for x in it[:-1]): str(it[-1]) for it in st.map("Tick.Treeview.Heading", "background")}
+    plain = {" ".join(str(x) for x in it[:-1]): str(it[-1]) for it in st.map("Treeview.Heading", "background")}
+    pressed = next(v for k, v in tick.items() if "pressed" in k)
+    hover = next(v for k, v in tick.items() if "active" in k)
+    assert lum(pressed) < lum(hover)
+    assert not any("pressed" in k for k in plain)
+    assert str(q.tree.cget("style")) == "Tick.Treeview"
