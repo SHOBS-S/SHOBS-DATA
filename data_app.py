@@ -3002,6 +3002,7 @@ class QualityPage:
         self.app = app
         self.items: dict = {}                 # iid → dict(folder, label, lights, target, library, result)
         self.ticked: set = set()              # folders ticked
+        self._keep: set = set()               # nights checked since the last Refresh: listed whatever Show says
         self.hidden_ticked = 0                # ticked nights the Show choice hides
         self.running = False
         self.stopped = False
@@ -3020,15 +3021,27 @@ class QualityPage:
         cb = ttk.Combobox(top, textvariable=self.show, values=self.SHOW, state="readonly", width=12)
         cb.pack(side=tk.LEFT, padx=(px(f, 6), px(f, 10)))
         cb.bind("<<ComboboxSelected>>", lambda _e: self.fill())
-        self.add_button = ttk.Button(top, text="Add a folder…", command=self.add_folder)
+        # John 4 Dec (1.0.0): nights just checked stay listed (with their results) until Refresh, even when Show
+        # would hide them ('Not checked' dropped a night the moment its verdict came in)
+        self.refresh_button = ttk.Button(top, text="Refresh", command=self.refresh_list)
+        self.refresh_button.pack(side=tk.LEFT)
+        app.gates.add(self.refresh_button, lambda: "Wait for the running job to finish." if app.jobs.busy else "",
+                      "List the nights again by Show (nights checked since the last Refresh stay listed until then) "
+                      "and read the library afresh")
+        # Add a folder… and Take off the list: on the Show row, or on a line of their own under it when the page is
+        # narrow (a 1366x768 laptop), so the list never takes the Result column's room for a long row of buttons
+        self._extra = extra = ttk.Frame(left, style="Card.TFrame")
+        self.add_button = ttk.Button(extra, text="Add a folder…", command=self.add_folder)
         self.add_button.pack(side=tk.LEFT)
         app.gates.add(self.add_button, lambda: "Wait for the running job to finish." if app.jobs.busy else "",
                       "Check a folder that is not in your library (a tester's night, outside data). Nothing is "
                       "written into it: its results are kept in SHOBS-DATA's own folder.")
-        self.remove_button = ttk.Button(top, text="Take off the list", command=self.remove_folder)
+        self.remove_button = ttk.Button(extra, text="Take off the list", command=self.remove_folder)
         self.remove_button.pack(side=tk.LEFT, padx=(px(f, 6), 0))
         app.gates.add(self.remove_button, self.remove_why, "Take an added folder off this list (the folder itself is "
                                                            "not touched; you are asked about its saved result)")
+        extra.pack(in_=top, side=tk.LEFT, padx=(px(f, 6), 0))
+        self._extra_below = False
         tf = ttk.Frame(left, style="Card.TFrame")
         tf.pack(fill=tk.BOTH, expand=True, pady=(px(f, 8), 0))
         self.tree = ttk.Treeview(tf, columns=("tick", "night", "quality"), show="headings", selectmode="extended",
@@ -3039,8 +3052,7 @@ class QualityPage:
         # John 4 Dec (1.0.0): the Check heading is a box that ticks every night shown, or unticks them all
         self.tree.heading("tick", text=f"{TICK_OFF} Check", command=self.tick_all)
         need = style.heading_width(self.tree, f"{TICK_ON} Check")
-        if int(self.tree.column("tick", "width")) < need:
-            self.tree.column("tick", width=need)
+        self.tree.column("tick", width=max(need, int(self.tree.column("tick", "width"))), minwidth=need)
         sb = ttk.Scrollbar(tf, orient=tk.VERTICAL, command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
         tf.grid_rowconfigure(0, weight=1)
@@ -3054,12 +3066,17 @@ class QualityPage:
         self.tree.tag_configure("none", foreground=style.HINT)
         style.HeadingTips(self.tree, {
             "tick": "Ticked nights are checked when you press Run checks. Click a box, or select rows (Ctrl or Shift "
-                    "for several) and press Space. Click this heading to tick every night shown; click it again to "
-                    "untick them.",
+                    "for several) and press Space; Ctrl+A selects them all. Click this heading to tick every night "
+                    "shown that is not checked yet; click it again to untick them.",
             "quality": "✔ worth reducing · ⚠ marginal · ✖ don't bother. A night keeps its verdict until you press "
                        "Check again."})
+        self._press_region = ""
+        self.tree.bind("<ButtonPress-1>", lambda e: setattr(
+            self, "_press_region", self.tree.identify_region(e.x, e.y)), add="+")
         self.tree.bind("<ButtonRelease-1>", self.on_click, add="+")
         self.tree.bind("<space>", self.on_space)
+        for k in ("<Control-a>", "<Control-A>"):
+            self.tree.bind(k, lambda _e: (self.tree.selection_set(list(self.items)), "break")[1])
         self.tree.bind("<<TreeviewSelect>>", lambda _e: (self.show_detail(), self.app.refresh_gates()))
         btns = ttk.Frame(left, style="Card.TFrame")
         self.run_button = style.green_button(btns, "Run checks", self.run)
@@ -3165,7 +3182,10 @@ class QualityPage:
         for r in rows:
             r["result"] = self.read_result(r["folder"], r["library"])
             checked = bool(r["result"]) and not r["result"].get("problem")
-            if (show == "Not checked" and checked) or (show == "Checked" and not checked):
+            if checked:
+                self.ticked.discard(r["folder"])      # a checked night is never left ticked (Check again is for it)
+            if ((show == "Not checked" and checked) or (show == "Checked" and not checked)) \
+                    and r["folder"] not in self._keep:
                 self.hidden_ticked += r["folder"] in self.ticked
                 continue
             if r["result"] is self.PENDING:
@@ -3183,9 +3203,7 @@ class QualityPage:
         keep = [i for i, r in self.items.items() if r["folder"] in sel]
         if keep:
             self.tree.selection_set(keep)
-        elif self.items and not self.tree.selection():
-            first = next(iter(self.items))
-            self.tree.selection_set([first])
+        # (John 4 Dec: no night is picked for you; the top night's details on their own said nothing)
         self.show_detail()
         self._sync_head()
         self.app.refresh_gates()
@@ -3237,8 +3255,8 @@ class QualityPage:
         return res
 
     def on_click(self, e):
-        if self.app.jobs.busy or self.tree.identify_region(e.x, e.y) != "cell":
-            return
+        if self.app.jobs.busy or self.tree.identify_region(e.x, e.y) != "cell" or self._press_region != "cell":
+            return                                  # (a press on the heading let go over a row is not a row click)
         iid = self.tree.identify_row(e.y)
         if iid in self.items and self.tree.identify_column(e.x) == "#1" and not (e.state & 0x0005):
             self.toggle([iid])
@@ -3258,17 +3276,45 @@ class QualityPage:
         self._sync_head()
         self.app.refresh_gates()
 
+    def refresh_list(self):
+        """Refresh: the nights checked since the last Refresh drop back under the Show filter; the library is read
+        afresh."""
+        if self.app.jobs.busy:
+            return
+        self._keep.clear()
+        cp = self.app.catalogue_page
+        if (self.app.prefs.get("library") or "") and not cp.read_why():
+            cp.read()                         # its read_done fills this list too (new nights, new results)
+        else:
+            self.fill(load=True)
+
+    def runnable(self, r: dict) -> bool:
+        """A night Run checks can take: not checked yet, its results read, not a file left as it is."""
+        return (r["result"] is not self.PENDING and not self.kept(r)
+                and not (r["result"] and not r["result"].get("problem")))
+
+    def tick_targets(self) -> list:
+        return [i for i, r in self.items.items() if self.runnable(r)]
+
     def all_shown_ticked(self) -> bool:
-        return bool(self.items) and all(r["folder"] in self.ticked for r in self.items.values())
+        t = self.tick_targets()
+        return bool(t) and all(self.items[i]["folder"] in self.ticked for i in t)
 
     def tick_all(self):
-        """The Check heading: every night shown (the Show filter's choice) ticked, or, when all are, unticked. Nights
-        the filter hides are left as they are."""
-        if not self.items or self.app.jobs.busy:
+        """The Check heading: every night shown (the Show filter's choice) that is not checked yet gets ticked, or,
+        when all are, unticked. Nights the filter hides are left as they are (check 4 S4: checked nights are never
+        ticked, which only led Run checks into 'checked already')."""
+        if self.app.jobs.busy:
+            self.app.set_status("Wait for the running job to finish.")
+            return
+        t = self.tick_targets()
+        if not t:
+            self.app.set_status("No night shown is waiting to be checked." if self.items else
+                                "No nights to tick.")
             return
         on = not self.all_shown_ticked()
-        for i, r in self.items.items():
-            (self.ticked.add if on else self.ticked.discard)(r["folder"])
+        for i in t:
+            (self.ticked.add if on else self.ticked.discard)(self.items[i]["folder"])
             self.tree.set(i, "tick", TICK_ON if on else TICK_OFF)
         self._sync_head()
         self.app.refresh_gates()
@@ -3381,6 +3427,8 @@ class QualityPage:
                 return "Its Lights folder is not there any more (is the drive connected?)."
             if not shown and self.hidden_ticked:
                 return "The ticked nights are hidden: set Show to All nights."
+            if shown and any(r["result"] is self.PENDING for r in shown):
+                return "Still reading the nights' results: wait a moment."
             if shown and all(self.kept(r) for r in shown):
                 return ("Its results file was written by a newer SHOBS-DATA (or another program), so it is left as "
                         "it is.")
@@ -3482,7 +3530,7 @@ class QualityPage:
         columns wider than a pane narrowed before its first layout)."""
         try:
             if self._left_natural is None:              # exactly the width it always had, measured once
-                if self._left.winfo_reqwidth() <= self._top.winfo_reqwidth():
+                if self._top.winfo_reqwidth() <= 1 or self._left.winfo_reqwidth() < self._top.winfo_reqwidth():
                     return                              # (not laid out yet: wait for the next Configure)
                 self._left_natural = self._left.winfo_reqwidth()
                 self._night_design = int(self.tree.column("night", "width"))
@@ -3490,7 +3538,19 @@ class QualityPage:
                     int(self.tree.column(c, "width")) for c in ("tick", "night", "quality"))
                 self._left.configure(width=self._left_natural)
                 self._left.pack_propagate(False)
-            w = min(self._left_natural, max(self._top.winfo_reqwidth(), int(e.width * 0.5)))
+            if not hasattr(self, "_top_full"):
+                self._top_full = self._top.winfo_reqwidth()                  # Show row with the two buttons on it
+                self._top_short = max(1, self._top_full - self._extra.winfo_reqwidth() - px(self.frame, 6))
+            half = int(e.width * 0.5)
+            below = half < self._top_full
+            if below != self._extra_below:
+                self._extra_below = below
+                self._extra.pack_forget()
+                if below:
+                    self._extra.pack(in_=self._left, after=self._top, anchor="w", pady=(px(self.frame, 6), 0))
+                else:
+                    self._extra.pack(in_=self._top, side=tk.LEFT, padx=(px(self.frame, 6), 0))
+            w = min(self._left_natural, max(self._top_short if below else self._top_full, half))
             if w >= self._left_natural:
                 night = self._night_design
             else:
@@ -3535,6 +3595,7 @@ class QualityPage:
                                                                else "not checked") + (f" ({err})" if err else ""))
         for r, res in ok:
             self.ticked.discard(r["folder"])
+            self._keep.add(r["folder"])                  # listed with its results until Refresh
             self._results[qc.result_path(r["folder"], r["library"])] = res
         words = ", ".join(f"{r['label']}: {qc.VERDICT_WORDS[res['verdict']]}" for r, res in ok[:3])
         words += "…" if len(ok) > 3 else ""

@@ -597,12 +597,16 @@ def test_check3_window_is_never_smaller_than_1024_wide_where_the_screen_allows(a
 def test_check3_quality_list_narrow_then_wide_gets_its_width_back(app):
     q = app.quality_page
     app.show_page(data_app.QUALITY_PAGE)
-    app.geometry(f"{style.px(app, 1120)}x{style.px(app, 688)}")
-    for _ in range(4):
-        app.update()
-    assert int(q.tree.column("night", "width")) < style.px(app, 300)
     app.geometry(f"{style.px(app, 2400)}x{style.px(app, 900)}")
     for _ in range(4):
         app.update()
-    assert int(q.tree.column("night", "width")) == style.px(app, 300)
+    wide = int(q.tree.column("night", "width"))
+    app.geometry(f"{style.px(app, 1120)}x{style.px(app, 688)}")
+    for _ in range(4):
+        app.update()
+    assert int(q.tree.column("night", "width")) < wide
+    app.geometry(f"{style.px(app, 2400)}x{style.px(app, 900)}")
+    for _ in range(4):
+        app.update()
+    assert int(q.tree.column("night", "width")) == wide
     assert q.tree.xview() == (0.0, 1.0) and q.checks.xview() == (0.0, 1.0)

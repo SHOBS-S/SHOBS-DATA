@@ -214,6 +214,10 @@ def setup(root) -> ttk.Style:
     st.configure("Treeview", rowheight=int(body.metrics("linespace") * 1.55) + 2, font=font(10),
                  background="#ffffff", fieldbackground="#ffffff")
     st.configure("Treeview.Heading", font=font(10, "bold"), padding=(s(4), s(5)))
+    # a heading that is a control (the Quality check's '☐ Check' box) darkens when pressed, as every button does;
+    # hover stays in the palette (clam's own hover is beige)
+    st.map("Treeview.Heading", background=[("pressed", mix(FRAME_BG, TEXT, 0.22)), ("active", mix(FRAME_BG, TEXT, 0.08))],
+           relief=[("pressed", "sunken")])
     st.map("Treeview", background=[("selected", "#cfe0ee")], foreground=[("selected", TEXT)])
     return st
 

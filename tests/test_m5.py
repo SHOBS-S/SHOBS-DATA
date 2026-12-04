@@ -362,10 +362,14 @@ def test_quality_page_runs_checks_and_shows_the_night(app, tmp_path):
     assert q.run_button.instate(["disabled"]) and "Check again" in q.run_why()
     q.tree.selection_set([iid])
     assert not q.again_button.instate(["disabled"])
-    # Show: Not checked hides it
+    # Show: Not checked keeps the night just checked listed until Refresh (John 4 Dec), then hides it
     q.show.set("Not checked")
     q.fill()
     assert app.jobs.wait(30)
+    assert len(q.items) == 1
+    q.refresh_list()
+    assert app.jobs.wait(30)
+    app.update()
     assert not q.items
 
 
@@ -1045,8 +1049,11 @@ def test_fable_n4_s2_the_no_wcs_cell_fits_and_the_list_gives_room_on_a_small_scr
     q = app.quality_page
     body = tkfont.Font(q.checks, font=style.font(10))
     cell = ("Not judged: no sky position (WCS); the headers point 21.2′ from WASP-43, beyond the frame: see Notes")
-    natural = style.px(app, 300)                                     # the designed width
-    app.geometry(f"{style.px(app, 1700)}x{style.px(app, 800)}")      # well under John's real window (2884 px at 150 %)
+    app.geometry(f"{style.px(app, 2600)}x{style.px(app, 900)}")
+    for _ in range(4):
+        app.update()
+    natural = int(q.tree.column("night", "width"))                  # its width on a big window
+    app.geometry(f"{style.px(app, 1920)}x{style.px(app, 800)}")      # John's window: 2884 px at 150 %
     for _ in range(4):
         app.update()
     assert int(q.checks.column("result", "width")) >= body.measure(cell), (q.checks.column("result", "width"),
@@ -1085,7 +1092,7 @@ def test_fable_check2_the_quality_page_starts_right_on_a_small_screen(tmp_path, 
         assert q.checks.xview() == (0.0, 1.0), (q.checks.xview(), q.checks.winfo_width())
         assert q._list_sb.winfo_ismapped()
         assert q.run_button.winfo_viewable()
-        assert int(q.tree.column("night", "width")) < style.px(a, 300)
+        assert int(q.tree.column("night", "width")) < q._night_design
     finally:
         try:
             a.destroy()
@@ -1121,15 +1128,106 @@ def test_john_the_check_heading_ticks_every_night_shown(app, tmp_path):
     q.tick_all()                                                   # all ticked: unticks them all
     assert not q.ticked and q.tree.heading("tick", "text") == f"{data_app.TICK_OFF} Check"
     # a night the Show filter hides keeps its tick
-    hidden = list(q.items.values())[0]["folder"]
+    rows = list(q.items.values())
+    done_night, hidden = rows[0]["folder"], rows[1]["folder"]
+    q._results[qc.result_path(done_night, True)] = {"verdict": "ok", "checks": [], "frames": []}
     q.ticked.add(hidden)
-    q._results[qc.result_path(hidden, True)] = {"verdict": "ok", "checks": [], "frames": []}
-    q.show.set("Not checked")
+    q.show.set("Checked")
     q.fill(load=False)
-    assert hidden not in [r["folder"] for r in q.items.values()] and len(q.items) == 3
-    q.tick_all()
-    q.tick_all()
-    assert q.ticked == {hidden}
+    assert [r["folder"] for r in q.items.values()] == [done_night]
+    q.tick_all()                                                   # nothing shown waits to be checked
+    assert q.ticked == {hidden} and "waiting to be checked" in app.status_var.get()
     # the heading is wide enough for its box and word
     import style
     assert int(q.tree.column("tick", "width")) >= style.heading_width(q.tree, f"{data_app.TICK_ON} Check")
+
+
+@needs_display
+def test_john_a_night_just_checked_stays_listed_until_refresh(app, tmp_path):
+    """John 4 Dec (1.0.0): with Show = Not checked, a night vanished the moment its verdict came in, so its results
+    never showed. It now stays listed and selected, with its results, until Refresh."""
+    import shutil
+    import data_app
+    lib, folder = _library_with_nights(tmp_path)
+    shutil.copytree(folder, os.path.join(lib, "Variables", "S034", "2Dec26"))
+    app.prefs["library"] = lib
+    settings.save(app.prefs)
+    app.show_page(data_app.QUALITY_PAGE)
+    assert app.jobs.wait(60)
+    app.update()
+    q = app.quality_page
+    q.show.set("Not checked")
+    q.fill(load=False)
+    assert len(q.items) == 2
+    first = list(q.items)[0]
+    want = q.items[first]["folder"]
+    q.toggle([first])
+    q.run_button.invoke()
+    assert app.jobs.wait(120)
+    app.update()
+    shown = {r["folder"]: i for i, r in q.items.items()}
+    assert want in shown, "the night just checked is still listed"
+    assert q.tree.selection() == (shown[want],)
+    assert q.tree.set(shown[want], "quality") != "Not checked"
+    words = qc.VERDICT_WORDS[q.items[shown[want]]["result"]["verdict"]]
+    assert words.split(" ", 1)[1] in q.head.get(), (words, q.head.get())     # the right side has its answer
+    q.show.set("Not checked")                                     # changing Show keeps it too (until Refresh)
+    q.fill(load=False)
+    assert want in [r["folder"] for r in q.items.values()]
+    assert str(q.refresh_button.cget("text")) == "Refresh" and not q.refresh_button.instate(["disabled"])
+    q.refresh_button.invoke()
+    assert app.jobs.wait(60)
+    app.update()
+    assert want not in [r["folder"] for r in q.items.values()]   # Refresh: Show applies again
+    assert len(q.items) == 1
+
+
+@needs_display
+def test_check4_the_heading_is_clicked_ticks_only_unchecked_nights_and_guards_a_job(app, tmp_path):
+    """Fable check 4: click the heading for real (event), tick only nights Run checks can take, say why a click
+    during a job does nothing, Ctrl+A selects every row, and no night is picked for you (John 4 Dec)."""
+    import shutil
+    import threading
+    import data_app
+    lib, folder = _library_with_nights(tmp_path)
+    for k in range(2):
+        shutil.copytree(folder, os.path.join(lib, "Variables", f"S1{k}", "2Dec26"))
+    app.prefs["library"] = lib
+    settings.save(app.prefs)
+    import style
+    app.geometry(f"{style.px(app, 1400)}x{style.px(app, 800)}")
+    app.show_page(data_app.QUALITY_PAGE)
+    assert app.jobs.wait(60)
+    for _ in range(3):
+        app.update()
+    q = app.quality_page
+    assert q.tree.selection() == () and q.head.get() == ""            # nothing picked for you
+    checked = list(q.items.values())[0]["folder"]
+    q._results[qc.result_path(checked, True)] = {"verdict": "ok", "checks": [], "frames": [], "summary": "x"}
+    q.fill(load=False)
+
+    def click_heading():
+        q.tree.event_generate("<ButtonPress-1>", x=8, y=8)
+        q.tree.event_generate("<ButtonRelease-1>", x=8, y=8)
+        app.update()
+    click_heading()
+    assert checked not in q.ticked and len(q.ticked) == 2              # the checked night is never ticked
+    assert q.tree.heading("tick", "text").startswith(data_app.TICK_ON)
+    assert "2 nights" in str(q.run_button.cget("text"))
+    click_heading()
+    assert not q.ticked
+    gate = threading.Event()
+    app.jobs.run(lambda step, cancel: gate.wait(10), lambda r, e: None, "Something")
+    click_heading()
+    assert not q.ticked and app.status_var.get() == "Wait for the running job to finish."
+    gate.set()
+    assert app.jobs.wait(20)
+    q.tree.focus_force()
+    app.update()
+    q.tree.event_generate("<Control-a>", when="now")
+    app.update()
+    assert set(q.tree.selection()) == set(q.items)
+    q.show.set("Checked")
+    q.fill(load=False)
+    click_heading()
+    assert not q.ticked and "waiting to be checked" in app.status_var.get()

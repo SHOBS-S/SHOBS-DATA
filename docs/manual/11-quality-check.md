@@ -21,13 +21,16 @@ The Catalogue shows nothing about quality. Verdicts are seen only on this page.
 1. Open **Quality check** in the sidebar. The list holds every night in your library that has lights, newest first,
    with its verdict, or *Not checked*. **Show** narrows it to *Not checked* or *Checked* nights.
 2. **Tick** the nights to check: click a night's box, or select rows (Ctrl or Shift for several) and press Space.
-   To tick every night the list shows, click the **☐ Check** heading (it turns to ☑ when all shown are ticked);
-   click it again to untick them all. Nights that **Show** hides are left as they are.
+   **Ctrl+A** selects every row. To tick every night the list shows that is not checked yet, click the **☐ Check**
+   heading (it turns to ☑ when they are all ticked); click it again to untick them all. Nights that **Show** hides
+   are left as they are, and a checked night is never ticked (use **Check again** for it).
 3. Press **Run checks (N nights)**. It checks the ticked nights that are not checked yet. The busy bar at the lower
    left counts the frames ("Checking 2Dec26 · HD219134: frame 61 of 210…"). **Stop** ends it after the current frame;
    the status line then says *Stopped after N of M nights*. A night stopped part-way is not saved; nights finished
    before Stop keep their results.
-4. Each finished night shows its verdict in the list. Click a night to see its details on the right.
+4. Each finished night shows its verdict in the list. Click a night to see its details on the right (no night is picked for you). Nights checked
+   in a run stay in the list, the last one selected, even when **Show** is set to *Not checked*; **Refresh** (beside
+   Show) lists the nights by Show again and reads the library afresh.
 
 ![Run checks running](images/11-running.png)
 
