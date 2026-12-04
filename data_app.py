@@ -861,6 +861,7 @@ class SettingsPage:
             self.app.ingest_page.reset("Settings changed: scan the source again.")
         if new_library:
             self.app.catalogue_page.library_changed()
+        self.app.show_library()
         self.app.refresh_steps()
         if first:
             self.app.show_page(0)
@@ -3849,11 +3850,15 @@ class App(tk.Tk):
         for k, b in enumerate(self.step_buttons):
             b.configure(style="StepOn.TButton" if k == i else "Step.TButton")
         self.credits_button.configure(style="Step.TButton")
-        lib = self.prefs.get("library") or ""
-        self.library_var.set(f"Library\n{lib}" if lib else "")
+        self.show_library()
         page.refresh()
         self.refresh_gates()
 
+
+    def show_library(self):
+        """The sidebar's Library line: the library in use (shots session 1.0.0: it kept the old one after Save)."""
+        lib = self.prefs.get("library") or ""
+        self.library_var.set(f"Library\n{lib}" if lib else "")
 
     # ---- 1.0.0: Credits and sources, and the new-version note (as SHOBS-P and SHOBS-FLUX) ---------------------------
     def show_credits(self):

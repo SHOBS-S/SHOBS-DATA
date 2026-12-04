@@ -355,6 +355,25 @@ def test_settings_flat_focus_window_saved_and_used(app, tmp_path):
     assert ip.plan.flat_focus == 1250                     # the scan uses the setting
 
 
+def test_shots_sidebar_library_line_follows_save(app, tmp_path):
+    """1.0.0 shots: after Save with a new library the sidebar's Library line kept the old one."""
+    a, b = str(tmp_path / "A"), str(tmp_path / "B")
+    for d in (a, b):
+        synth.library(d)
+    app.prefs["library"] = a
+    sp = app.settings_page
+    app.show_page(data_app.SETTINGS_PAGE)
+    app.update()
+    assert app.library_var.get() == "Library\n" + os.path.normpath(a)
+    sp.library.set(b)
+    app.probe.now(b)
+    app.update()
+    sp.save()
+    app.update()
+    assert app.prefs["library"] == os.path.normpath(b)
+    assert app.library_var.get() == "Library\n" + os.path.normpath(b)
+
+
 def test_settings_first_run_page_has_no_flats_box(app, tmp_path):
     app.prefs["library"] = ""
     sp = app.settings_page
