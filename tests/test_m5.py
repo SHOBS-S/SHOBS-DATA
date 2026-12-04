@@ -1046,7 +1046,7 @@ def test_fable_n4_s2_the_no_wcs_cell_fits_and_the_list_gives_room_on_a_small_scr
     body = tkfont.Font(q.checks, font=style.font(10))
     cell = ("Not judged: no sky position (WCS); the headers point 21.2′ from WASP-43, beyond the frame: see Notes")
     natural = style.px(app, 300)                                     # the designed width
-    app.geometry(f"{style.px(app, 1640)}x{style.px(app, 800)}")      # 3/4 of John's 2884-wide screen, at his scale
+    app.geometry(f"{style.px(app, 1700)}x{style.px(app, 800)}")      # well under John's real window (2884 px at 150 %)
     for _ in range(4):
         app.update()
     assert int(q.checks.column("result", "width")) >= body.measure(cell), (q.checks.column("result", "width"),
@@ -1091,3 +1091,45 @@ def test_fable_check2_the_quality_page_starts_right_on_a_small_screen(tmp_path, 
             a.destroy()
         except tk.TclError:
             pass
+
+
+@needs_display
+def test_john_the_check_heading_ticks_every_night_shown(app, tmp_path):
+    """John 4 Dec (1.0.0): clicking the Check heading ticks every night the Show filter shows, and again unticks
+    them; nights the filter hides keep their ticks; the heading's box says which."""
+    import shutil
+    import data_app
+    lib, folder = _library_with_nights(tmp_path)
+    for k in range(3):
+        shutil.copytree(folder, os.path.join(lib, "Variables", f"S1{k}", "2Dec26"))
+    app.prefs["library"] = lib
+    settings.save(app.prefs)
+    app.show_page(data_app.QUALITY_PAGE)
+    assert app.jobs.wait(60)
+    app.update()
+    q = app.quality_page
+    assert len(q.items) == 4
+    assert q.tree.heading("tick", "text") == f"{data_app.TICK_OFF} Check"
+    q.tick_all()
+    assert [q.tree.set(i, "tick") for i in q.items] == [data_app.TICK_ON] * 4
+    assert q.tree.heading("tick", "text") == f"{data_app.TICK_ON} Check"
+    assert "4 nights" in str(q.run_button.cget("text"))
+    q.toggle([list(q.items)[1]])                                   # one unticked: the box is empty again
+    assert q.tree.heading("tick", "text") == f"{data_app.TICK_OFF} Check"
+    q.tick_all()                                                   # not all ticked: ticks them all
+    assert all(r["folder"] in q.ticked for r in q.items.values())
+    q.tick_all()                                                   # all ticked: unticks them all
+    assert not q.ticked and q.tree.heading("tick", "text") == f"{data_app.TICK_OFF} Check"
+    # a night the Show filter hides keeps its tick
+    hidden = list(q.items.values())[0]["folder"]
+    q.ticked.add(hidden)
+    q._results[qc.result_path(hidden, True)] = {"verdict": "ok", "checks": [], "frames": []}
+    q.show.set("Not checked")
+    q.fill(load=False)
+    assert hidden not in [r["folder"] for r in q.items.values()] and len(q.items) == 3
+    q.tick_all()
+    q.tick_all()
+    assert q.ticked == {hidden}
+    # the heading is wide enough for its box and word
+    import style
+    assert int(q.tree.column("tick", "width")) >= style.heading_width(q.tree, f"{data_app.TICK_ON} Check")

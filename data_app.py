@@ -3036,6 +3036,11 @@ class QualityPage:
         for c, w, t in (("tick", 62, "Check"), ("night", 300, "Night · target"), ("quality", 150, "Quality")):
             self.tree.heading(c, text=t)
             self.tree.column(c, width=px(f, w), anchor="center" if c == "tick" else "w", stretch=c == "night")
+        # John 4 Dec (1.0.0): the Check heading is a box that ticks every night shown, or unticks them all
+        self.tree.heading("tick", text=f"{TICK_OFF} Check", command=self.tick_all)
+        need = style.heading_width(self.tree, f"{TICK_ON} Check")
+        if int(self.tree.column("tick", "width")) < need:
+            self.tree.column("tick", width=need)
         sb = ttk.Scrollbar(tf, orient=tk.VERTICAL, command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
         tf.grid_rowconfigure(0, weight=1)
@@ -3049,7 +3054,8 @@ class QualityPage:
         self.tree.tag_configure("none", foreground=style.HINT)
         style.HeadingTips(self.tree, {
             "tick": "Ticked nights are checked when you press Run checks. Click a box, or select rows (Ctrl or Shift "
-                    "for several) and press Space.",
+                    "for several) and press Space. Click this heading to tick every night shown; click it again to "
+                    "untick them.",
             "quality": "✔ worth reducing · ⚠ marginal · ✖ don't bother. A night keeps its verdict until you press "
                        "Check again."})
         self.tree.bind("<ButtonRelease-1>", self.on_click, add="+")
@@ -3181,6 +3187,7 @@ class QualityPage:
             first = next(iter(self.items))
             self.tree.selection_set([first])
         self.show_detail()
+        self._sync_head()
         self.app.refresh_gates()
 
     PENDING = {"problem": "…"}
@@ -3248,7 +3255,29 @@ class QualityPage:
         for i in iids:
             (self.ticked.add if on else self.ticked.discard)(self.items[i]["folder"])
             self.tree.set(i, "tick", TICK_ON if on else TICK_OFF)
+        self._sync_head()
         self.app.refresh_gates()
+
+    def all_shown_ticked(self) -> bool:
+        return bool(self.items) and all(r["folder"] in self.ticked for r in self.items.values())
+
+    def tick_all(self):
+        """The Check heading: every night shown (the Show filter's choice) ticked, or, when all are, unticked. Nights
+        the filter hides are left as they are."""
+        if not self.items or self.app.jobs.busy:
+            return
+        on = not self.all_shown_ticked()
+        for i, r in self.items.items():
+            (self.ticked.add if on else self.ticked.discard)(r["folder"])
+            self.tree.set(i, "tick", TICK_ON if on else TICK_OFF)
+        self._sync_head()
+        self.app.refresh_gates()
+
+    def _sync_head(self):
+        try:
+            self.tree.heading("tick", text=f"{TICK_ON if self.all_shown_ticked() else TICK_OFF} Check")
+        except tk.TclError:
+            pass
 
     def add_folder(self):
         p = filedialog.askdirectory(parent=self.app, title="Choose a night's folder to check")
