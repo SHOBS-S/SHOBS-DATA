@@ -13,7 +13,13 @@ was first thought of for: a delivered night is worth checking before anyone spen
 
 - A zip is unpacked into SHOBS-DATA's own working folder to be read (only its FITS files, never anywhere outside that
   folder); the zip itself is never changed, and it is never offered for deleting. The working copy goes when the
-  copy is done (or at the next zip).
+  copy is done, when a scan is called off or fails, at the next scan, and when SHOBS-DATA closes. It is unpacked
+  only when the drive holding SHOBS-DATA's own folder has room for it (else *✖ The zip could not be unpacked (… not
+  enough room …)*). Two entries in the zip that would land on one name (differing only in capitals or a slash)
+  both arrive, the second as *name (2)*.
+- A frame both unpacked and gzipped in one folder (`X.FITS` beside `X.FITS.gz`, a delivery partly unpacked
+  already) is one exposure: only one copy goes in, with a note under the table. Same-named files with different
+  pictures are both kept.
 - Each frame goes to the library **unpacked** (`…WASP-43200207074839.FITS`), as SHOBS-P reads it, and is proven
   against the original's unpacked bytes (see *What "verified" means*).
 - MicroObservatory frames name no frame type, so the darks are found by their name (*Dark-C-…*) or the Opaque filter;

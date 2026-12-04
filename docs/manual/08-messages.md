@@ -101,7 +101,8 @@ only to tell you off afterwards.
 | *…: N lights named … were shot here, more than 1° from the … lights just before (the ASIAIR kept the last target's name), so they are filed with … (OBJECT fixed in the library copy, the old name kept as ORIGOBJ).* | The same, on the target's row. |
 | ⚠ *N lights named … at the start of the night were shot …° from where … is shot later that night (or your library has it), with no known target there: …* | Chapter 4, *The checks*: the night's first lights may carry the last session's name. Check them before reducing. |
 | *The zip was unpacked into SHOBS-DATA's working folder to be read; the zip itself is never changed or deleted.* | A MicroObservatory zip (chapter 4). After the copy the status line adds *The zip is kept as it is.* |
-| ✖ *The zip could not be unpacked (…).* | The zip is damaged or not a zip. Download it again. |
+| ✖ *The zip could not be unpacked (…).* | The zip is damaged or not a zip: download it again. With *not enough room to unpack it in …*: free space on that drive (the zip needs about its own size again). |
+| *N frames are the same exposure as another file of the same name beside them (e.g. X.FITS and X.FITS.gz), so only one copy goes in: …* | A delivery partly unpacked already. Nothing to do. |
 | *Its N MicroObservatory darks go with this night (its Darks folder), not to your library's Darks.* · *✔ The 60 s lights calibrate with the N MicroObservatory darks delivered with them.* | A MOBS night keeps its own darks (chapter 4). |
 | ⚠ *No MicroObservatory darks came with the 60 s lights, and your own darks are from another camera. Ask for the night's darks before reducing it.* | The delivery had no darks folder. |
 | *…: N lights named … were shot here, the night's first lights, still under the last session's name; your library has … elsewhere, so they are filed with …* | The night started under the last session's name on a target your library knows (chapter 4). |

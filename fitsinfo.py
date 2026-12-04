@@ -6,6 +6,7 @@ damaged file). data_bytes(header) is the size the primary data must have, from B
 from __future__ import annotations
 
 import gzip
+import zlib
 import os
 import re
 from datetime import datetime, timedelta, timezone
@@ -103,6 +104,22 @@ def gz_size(path: str) -> int:
     with open(path, "rb") as fh:
         fh.seek(-4, os.SEEK_END)
         return int.from_bytes(fh.read(4), "little")
+
+
+def gz_length(path: str) -> int:
+    """The unpacked length of a .gz file counted by reading it through (for when the trailer can't be trusted: a
+    file of several gzip members, or zero padding after the end). A damaged stream counts what came out of it."""
+    n = 0
+    try:
+        with gzip.open(path, "rb") as fh:
+            while True:
+                b = fh.read(1 << 20)
+                if not b:
+                    break
+                n += len(b)
+    except (EOFError, OSError, zlib.error):
+        pass
+    return n
 
 
 def read_header_info(path: str) -> tuple[dict, int]:
@@ -207,13 +224,18 @@ def is_mobs(h: dict, name: str = "") -> bool:
     return "microobservatory" in words or os.path.basename(name).upper().startswith("MOBS_")
 
 
-def longitude(h: dict) -> float | None:
+def longitude(h: dict, name: str = "") -> float | None:
     """The site longitude in degrees (east positive): SITELONG / LONG-OBS / OBSGEO-L, as a number or 'dd mm ss'.
-    MicroObservatory's LONGITUD is west-positive (110.88 at Whipple, Arizona), so it is turned round."""
-    if is_mobs(h):
+    MicroObservatory's LONGITUD is west-positive (110.88 at Whipple, Arizona), so it is turned round; one already
+    written negative is taken as east-positive (both MOBS sites are west), and 'dd mm ss' is read too."""
+    if is_mobs(h, name):
         v = num(h, "LONGITUD")
+        if v is None and h.get("LONGITUD") is not None:
+            v = sexagesimal(h.get("LONGITUD"))
         if v is not None and 0 < v < 180:
             return -v
+        if v is not None and -180 < v < 0:
+            return v
     for k in ("SITELONG", "LONG-OBS", "OBSGEO-L"):
         v = num(h, k)
         if v is None and h.get(k) is not None:
@@ -223,16 +245,19 @@ def longitude(h: dict) -> float | None:
     return None
 
 
-_OFFSET = re.compile(r"(?<=\d)([+-])(\d\d):?(\d\d)$")
+_OFFSET = re.compile(r"(?<=\d)\s?([+-])(\d\d)(?::?(\d\d))?$")   # '-0700', '-07:00', '-07', ' -0700'
 
 
 def _parse_when(v: str) -> datetime | None:
     v = v.strip().replace("Z", "")
     shift = timedelta(0)
-    m = _OFFSET.search(v) if len(v) > 19 else None
+    m = _OFFSET.search(v) if len(v) > 19 and ":" in v else None
     if m:                                             # '+00:00', or a local time with its offset: MicroObservatory
         sign = 1 if m.group(1) == "+" else -1         # writes '2020-02-07T00:48:39.949-0700' (local time, LT)
-        shift = sign * timedelta(hours=int(m.group(2)), minutes=int(m.group(3)))
+        hh, mm = int(m.group(2)), int(m.group(3) or 0)
+        if hh > 14 or mm > 59:                        # no real offset: the time can't be trusted
+            return None
+        shift = sign * timedelta(hours=hh, minutes=mm)
         v = v[:m.start()]
     if "T" not in v and " " in v:
         v = v.replace(" ", "T", 1)

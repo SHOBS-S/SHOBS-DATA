@@ -246,7 +246,7 @@ def _light_info(path: str, in_lights_dir: bool = False) -> dict | None:
         else:
             return None
     when, offset = obs_time(h)
-    lon = fitsinfo.longitude(h)
+    lon = fitsinfo.longitude(h, path)
     if offset is not None and lon is None:
         lon = offset * 15.0                           # the offset as a 'longitude': its local date is the night
     ra, dec = fitsinfo.ra_dec(h)

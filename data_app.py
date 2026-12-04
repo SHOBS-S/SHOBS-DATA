@@ -1106,13 +1106,15 @@ class IngestPage:
         src = self.source.get().strip()
         if not src:
             return "Pick the source first (Browse…)."
+        kind = None
         if src.lower().endswith(".zip"):              # a MicroObservatory delivery, read straight from its zip
-            there = self.app.probe.value(("zip", src), lambda: os.path.isfile(src))
-            if there is None:
+            kind = self.app.probe.value(("zip", src), lambda: "file" if os.path.isfile(src)
+                                        else "dir" if os.path.isdir(src) else "")
+            if kind is None:
                 return "Looking for that zip…"
-            if not there:
+            if not kind:
                 return "That zip is not there."
-        else:
+        if kind != "file":                            # a folder (one whose name happens to end in .zip too)
             there = self.app.probe.is_dir(src)
             if there is None:
                 return "Looking for that folder…"
@@ -1572,6 +1574,8 @@ class IngestPage:
         self.running = False
         if exc is not None:
             self.stopped = True                          # the plan was trimmed by the ticks: only a new scan may copy
+            if self.plan is not None and self.plan.unzipped:
+                ingest.clear_unzipped()                  # a new scan unpacks the zip again
             self.app.set_status(f"✖ Copying stopped: {exc}. Details are in {settings.log_path()}. Scan again "
                                 "before copying more.")
             self.app.refresh_gates()
@@ -4074,8 +4078,12 @@ class CreditsPage:
 
 
 def main():
+    ingest.clear_stale_unzipped()                       # a zip's working copy left by a crash or a power cut
     app = App()
-    app.mainloop()
+    try:
+        app.mainloop()
+    finally:
+        ingest.clear_stale_unzipped()                   # this window's working copy never outlives it
 
 
 if __name__ == "__main__":

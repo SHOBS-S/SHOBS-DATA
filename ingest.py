@@ -31,6 +31,7 @@ import shutil
 import sys
 import threading
 import zipfile
+import zlib
 import time
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
@@ -216,7 +217,7 @@ def frame_from_header(path: str, h: dict, size: int) -> Frame | None:
     when, dated = fitsinfo.date_obs_info(h)          # dated: a date with no time at all: that date is the night
     ra, dec = fitsinfo.ra_dec(h)
     b = fitsinfo.num(h, "XBINNING", "CCDXBIN")
-    lon = fitsinfo.longitude(h)
+    lon = fitsinfo.longitude(h, path)
     return Frame(path=path, size=size, kind=kind, obj=str(h.get("OBJECT") or "").strip(), when=when,
                  night=when.date() if dated else night_of(when, lon), sitelong=lon, date_only=dated,
                  exptime=fitsinfo.num(h, "EXPTIME", "EXPOSURE"), gain=fitsinfo.num(h, "GAIN"),
@@ -575,35 +576,96 @@ def is_zip(source: str) -> bool:
     return source.lower().endswith(".zip") and os.path.isfile(source)
 
 
+def human_size(n: float) -> str:
+    for unit in ("bytes", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:,.0f} {unit}" if unit == "bytes" else f"{n:.1f} {unit}"
+        n /= 1024
+    return f"{n:.1f} GB"
+
+
+def _unzip_base() -> str:
+    """This SHOBS-DATA window's own working folder for unpacked zips (one per running copy of the app, so two windows
+    never remove each other's)."""
+    return os.path.join(settings.data_dir(), UNZIP_DIR, str(os.getpid()))
+
+
 def unzip_source(zpath: str, cancel=None) -> str:
     """A .zip source (a MicroObservatory delivery) unpacked into SHOBS-DATA's own working folder: only its FITS files
     (.fits / .FITS.gz), each kept inside that folder whatever path the zip gives it. The zip itself is never changed.
-    An earlier unpacking is removed first (it is SHOBS-DATA's own copy, never anyone's originals)."""
-    base = os.path.join(settings.data_dir(), UNZIP_DIR)
+    An earlier unpacking is removed first (it is SHOBS-DATA's own copy, never anyone's originals). Two entries that
+    would land on one name (differing only in case, slashes or characters Windows can't hold) both arrive, the
+    second as "name (2)". Refused before anything is written when the working folder's drive lacks the room."""
+    base = _unzip_base()
     clear_unzipped()
     out = os.path.join(base, safe_name(os.path.splitext(os.path.basename(zpath))[0]))
-    os.makedirs(out, exist_ok=True)
-    root = real(out)
     with zipfile.ZipFile(zpath) as z:
+        todo = []
         for info in z.infolist():
-            if cancel is not None and cancel.is_set():
-                raise Cancelled()
             name = info.filename.replace("\\", "/")
             parts = [x for x in name.split("/") if x not in ("", ".", "..")]
             if info.is_dir() or not parts or parts[0].lower() == "__macosx" or parts[-1].startswith(".") \
                     or not parts[-1].lower().endswith(SOURCE_EXT):
                 continue
-            dst = os.path.join(out, *[safe_name(x) for x in parts])
+            todo.append((info, [safe_name(x) for x in parts]))
+        need = sum(i.file_size for i, _p in todo)
+        os.makedirs(out, exist_ok=True)
+        root = real(out)
+        free = shutil.disk_usage(out).free
+        if need + (200 << 20) > free:
+            clear_unzipped()
+            raise OSError(f"not enough room to unpack it in {os.path.dirname(os.path.dirname(base))} "
+                          f"({human_size(need)} needed, {human_size(free)} free)")
+        used: set = set()
+        for info, parts in todo:
+            if cancel is not None and cancel.is_set():
+                raise Cancelled()
+            dst = os.path.join(out, *parts)
+            stem, ext = _split_ext(parts[-1])
+            k = 2
+            while os.path.normcase(dst).lower() in used:
+                dst = os.path.join(out, *parts[:-1], f"{stem} ({k}){ext}")
+                k += 1
             if not real(dst).startswith(root + os.sep):
                 continue
+            used.add(os.path.normcase(dst).lower())
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             with z.open(info) as fi, open(dst, "wb") as fo:
                 shutil.copyfileobj(fi, fo, CHUNK)
     return out
 
 
+def _split_ext(name: str) -> tuple[str, str]:
+    """('frame', '.FITS.gz'), ('frame', '.fit'): a .gz keeps its inner extension with it."""
+    low = name.lower()
+    if low.endswith(".gz"):
+        stem, ext = os.path.splitext(name[:-3])
+        return stem, ext + name[-3:]
+    return os.path.splitext(name)
+
+
 def clear_unzipped() -> None:
-    shutil.rmtree(os.path.join(settings.data_dir(), UNZIP_DIR), ignore_errors=True)
+    """This window's unpacked working copy removed."""
+    shutil.rmtree(_unzip_base(), ignore_errors=True)
+
+
+def clear_stale_unzipped(hours: float = 12.0) -> None:
+    """At start and exit: this window's copy, and any other window's copy left more than `hours` ago (a crash or a
+    power cut), removed. A copy in use by another open window is recent and stays."""
+    clear_unzipped()
+    top = os.path.join(settings.data_dir(), UNZIP_DIR)
+    try:
+        names = os.listdir(top)
+    except OSError:
+        return
+    now = time.time()
+    for n in names:
+        p = os.path.join(top, n)
+        try:
+            if now - os.path.getmtime(p) > hours * 3600:
+                shutil.rmtree(p, ignore_errors=True)
+        except OSError:
+            pass
 
 
 def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=None, cancel=None,
@@ -617,14 +679,18 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
     if why:
         plan.notes.append("✖ " + why)
         return plan
-    if is_zip(source):
+    if not is_zip(source):
+        clear_unzipped()                              # an earlier zip's working copy, never needed again
+    else:
         step("Unpacking the zip")
         try:
             plan.unzipped = unzip_source(source, cancel)
         except Cancelled:
+            clear_unzipped()                          # a part-unpacked working copy is never left behind
             plan.notes.append("Scan called off.")
             return plan
-        except (OSError, zipfile.BadZipFile, RuntimeError, ValueError) as exc:
+        except (OSError, zipfile.BadZipFile, RuntimeError, ValueError, zlib.error, EOFError) as exc:
+            clear_unzipped()
             plan.notes.append(f"✖ The zip could not be unpacked ({exc.__class__.__name__}: {exc}).")
             return plan
         plan.notes.append("The zip was unpacked into SHOBS-DATA's working folder to be read; the zip itself is never "
@@ -636,6 +702,8 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
     for i, p in enumerate(paths):
         if cancel is not None and cancel.is_set():
             plan.notes.append("Scan called off.")
+            if plan.unzipped:
+                clear_unzipped()
             return plan
         if i % 10 == 0 or i == len(paths) - 1:
             step(f"Reading headers: {i + 1} of {len(paths)}")
@@ -652,6 +720,8 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
         except OSError as exc:
             plan.skipped.append((p, f"unreadable: {exc}"))
             continue
+        if size < need and fitsinfo.is_gz(p):        # the trailer can be wrong (several gzip members, padding)
+            size = fitsinfo.gz_length(p)
         if size < need:                               # cut short on the source itself: no copy can be whole
             plan.cut_short.append((p, f"{size:,} of {need:,} bytes"))
             continue
@@ -668,15 +738,20 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
         for f in frames:
             if f.sitelong is None and not f.date_only:
                 f.night = night_of(f.when, site)
+    frames = _drop_same_exposures(plan, frames)
     plan.total_bytes = sum(f.size for f in frames)
     plan.targets = library_targets(library, step, cancel) if library else []
     if cancel is not None and cancel.is_set():
         plan.notes.append("Scan called off.")
+        if plan.unzipped:
+            clear_unzipped()
         return plan
     _group(plan, frames, ask_vsx or lookup.in_vsx, step, cancel, keep_names or set())
     if cancel is not None and cancel.is_set():
         plan.groups.clear()
         plan.notes.append("Scan called off.")
+        if plan.unzipped:
+            clear_unzipped()
         return plan
     _name_files(plan)
     try:
@@ -688,6 +763,8 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
         plan.groups.clear()
         plan.fixes.clear()
         plan.notes.append("Scan called off.")
+        if plan.unzipped:
+            clear_unzipped()
         return plan
     if plan.cut_short:
         names = ", ".join(os.path.basename(p) for p, _w in plan.cut_short[:3])
@@ -1122,14 +1199,14 @@ def _same_frame(a: str, b: str, sample: int = 1 << 20) -> bool:
         n = fitsinfo.data_bytes(ha)
         if n != fitsinfo.data_bytes(hb) or n == 0:
             return False
-        with open(a, "rb") as fa, open(b, "rb") as fb:
-            for off in (0, max(0, n - sample)):
+        with fitsinfo.open_frame(a) as fa, fitsinfo.open_frame(b) as fb:   # a .FITS.gz read through gzip
+            for off in (0, max(0, n - sample)):        # forward only (a gzip stream seeks forward cheaply)
                 fa.seek(la + off)
                 fb.seek(lb + off)
                 if fa.read(min(sample, n)) != fb.read(min(sample, n)):
                     return False
         return True
-    except (OSError, fitsinfo.BadFits):
+    except (OSError, EOFError, zlib.error, fitsinfo.BadFits):
         return False
 
 
@@ -1154,7 +1231,7 @@ def _old_copies_note(plan: Plan, step=None, cancel=None) -> None:
             if not folder:
                 t = match_target(f.fixed_from, None, None, plan.targets)
                 if t is not None:
-                    folder = os.path.join(t.path, _night_folder(t.path, g.night, plan.style))
+                    folder = os.path.join(t.path, _night_folder(t.path, g.night, plan.style, f.mobs))
             same = False
             if folder:
                 stem, ext = os.path.splitext(safe_name(_library_name(f.path)))
@@ -1212,6 +1289,14 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
             rows[key] = g
         g.frames.append(f)
     _name_fixes(plan, rows, keep or set())
+    for key in list(rows):                            # MicroObservatory frames never share a row (a night folder)
+        g = rows[key]                                 # with your own frames of the same target and night
+        theirs = [f for f in g.frames if f.mobs]
+        if theirs and len(theirs) < len(g.frames):
+            g.frames = [f for f in g.frames if not f.mobs]
+            m = Group(kind="target", label=g.label, night=g.night)
+            m.frames = theirs
+            rows[key + ("mobs",)] = m
     looked: dict[str, tuple[str, str]] = {}
     for g in rows.values():
         ras = [f.ra for f in g.frames if f.ra is not None]
@@ -1238,7 +1323,8 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
     # flats go with the night's targets shot at the same camera angle (ROTATOR, mod 180: a flip keeps the angle)
     by_night: dict = {}
     for g in rows.values():
-        by_night.setdefault(g.night, []).append(g)
+        if not any(x.mobs for x in g.frames):         # MicroObservatory delivers its nights without flats
+            by_night.setdefault(g.night, []).append(g)
     loose: dict = {}
     off_angle: set = set()
     off_focus: set = set()
@@ -1746,11 +1832,15 @@ def old_set(folder: str, g: "Group", step=None, cancel=None) -> list[str]:
 
 
 def _identical(a: str, b: str, cancel=None) -> bool:
+    """a (a source frame, maybe a .FITS.gz) holds exactly the bytes of b (a library file, always unpacked)."""
     try:
         if os.path.samefile(a, b):
             return False                              # one file, not two copies
+        if fitsinfo.is_gz(a) and not fitsinfo.is_gz(b):
+            want, n = _gz_sha256(a, cancel)           # compared unpacked, as the copy is stored
+            return os.path.getsize(b) == n and sha256_file(b, cancel) == want
         return os.path.getsize(a) == os.path.getsize(b) and sha256_file(a, cancel) == sha256_file(b, cancel)
-    except OSError:
+    except (OSError, EOFError, zlib.error):
         return False
 
 
@@ -1777,13 +1867,18 @@ def describe_old_set(paths: list[str]) -> str:
     when = ""
     d = None
     if fits:                                          # the night the set was shot (its frames' DATE-OBS, as the
-        try:                                          # table's Night column says), else the files' date
-            mid = sorted(fits)[len(fits) // 2]
-            t, _date_only = fitsinfo.date_obs_info(fitsinfo.read_header(mid))
-            if t is not None:
-                d = night_of(t, None)
-        except (OSError, ValueError, OverflowError):
-            d = None
+        order = sorted(fits)                          # table's Night column says), else the files' date; a
+        mid = len(order) // 2                         # damaged frame is passed over (the next one is tried)
+        order = order[mid:] + order[:mid][::-1]
+        for p in order[:20]:
+            try:
+                h = fitsinfo.read_header(p)
+                t, _date_only = fitsinfo.date_obs_info(h)
+                if t is not None:
+                    d = night_of(t, fitsinfo.longitude(h, p))   # the site's longitude, as the Night column
+                    break
+            except Exception:                         # BadFits, OSError, a header that won't parse: try the next
+                continue
         if d is None:
             try:
                 ts = sorted(os.path.getmtime(p) for p in fits)
@@ -1823,6 +1918,43 @@ def _name_files(plan: Plan) -> None:
     if renamed:
         plan.notes.append(f"{nof(renamed, 'frame')} {'shares' if renamed == 1 else 'share'} a file name with another "
                           "frame going to the same folder: both are kept, the second as \"name (2).fit\".")
+
+
+def _drop_same_exposures(plan: Plan, frames: list) -> list:
+    """X.FITS beside X.FITS.gz (a delivery partly unpacked already) is one exposure: only one copy goes in, the
+    unpacked one, with a note. Same-named frames with other content are all kept (named apart later)."""
+    by: dict = {}
+    for f in frames:
+        by.setdefault((os.path.normcase(os.path.dirname(f.path)), _library_name(f.path).lower()), []).append(f)
+    gone: list = []
+    for fl in by.values():
+        if len(fl) < 2:
+            continue
+        fl = sorted(fl, key=lambda f: fitsinfo.is_gz(f.path))      # the unpacked one first
+        keep: list = []
+        for f in fl:
+            if any(_same_bytes(k.path, f.path) for k in keep):
+                gone.append(f.path)
+            else:
+                keep.append(f)
+    if not gone:
+        return frames
+    more = f" and {len(gone) - 3} more" if len(gone) > 3 else ""
+    plan.notes.append(f"{nof(len(gone), 'frame')} {'is' if len(gone) == 1 else 'are'} the same exposure as another "
+                      f"file of the same name beside {'it' if len(gone) == 1 else 'them'} (e.g. X.FITS and X.FITS.gz), "
+                      f"so only one copy goes in: {', '.join(os.path.basename(p) for p in gone[:3])}{more}.")
+    out = set(gone)
+    return [f for f in frames if f.path not in out]
+
+
+def _same_bytes(a: str, b: str) -> bool:
+    """a and b hold the same frame once unpacked (a .FITS.gz is compared by its unpacked bytes)."""
+    def digest(p):
+        return _gz_sha256(p)[0] if fitsinfo.is_gz(p) else sha256_file(p)
+    try:
+        return digest(a) == digest(b)
+    except (OSError, EOFError, zlib.error):
+        return False
 
 
 SUBFOLDER = {"light": "Lights", "flat": "Flats", "darkflat": "Flats"}

@@ -219,9 +219,10 @@ def s3m3_catalogue():
     if sys.platform == "win32":                       # Windows: one command line, the path always in quotes
         ok = catalogue.reveal_command(a_file).startswith('explorer /select,"') and \
             catalogue.reveal_command(out) == f'explorer "{os.path.normpath(out)}"'
-    else:
-        ok = catalogue.reveal_command(a_file)[0] in ("open", "xdg-open") and \
-            catalogue.reveal_command(a_file)[-1] != a_file or sys.platform == "darwin"
+    elif sys.platform == "darwin":                    # Mac: Finder shows the file selected (open -R)
+        ok = catalogue.reveal_command(a_file) == ["open", "-R", os.path.normpath(a_file)]
+    else:                                             # Linux: the file's folder opened, never the file
+        ok = catalogue.reveal_command(a_file) == ["xdg-open", os.path.dirname(os.path.normpath(a_file))]
     check("a link shows a file's place (its folder, the file selected), never opens the file", ok)
 
 
