@@ -430,3 +430,9 @@ def test_shots_long_status_line_wraps_and_from_column_fits_a_camera(app):
     assert app.status_label.winfo_reqheight() > tkfont.Font(font=style.font(10)).metrics("linespace") * 1.5
     tree = app.catalogue_page.tree
     assert int(tree.column("source", "width")) >= tkfont.Font(font=style.font(10)).measure("ZWO ASI2600MC Air") + 8
+
+
+def test_shots_catalogue_series_column_gets_the_room(app):
+    """1.0.0 shots: the bold group row's 'X.cvseries (35 of 37) +4 more' was cut off; Sent had room to spare."""
+    tree = app.catalogue_page.tree
+    assert int(tree.column("series", "width")) > int(tree.column("sent", "width"))
