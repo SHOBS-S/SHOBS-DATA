@@ -1162,6 +1162,7 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
             d = float(np.median(offs))
             extra = f"; the headers point {d:.1f}′ from {target}"
             half = _half_field_arcmin(frames[0]["header"])
+            edge_note = False
             if half is not None:
                 short, diag = half
                 if d > diag:
@@ -1170,12 +1171,20 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
                                  f"(where the telescope was sent, not proof of where the frames landed), farther than "
                                  f"the frame reaches ({diag:.0f}′ from its centre to a corner). Look at a frame before "
                                  "reducing.")
+                    edge_note = True
                 elif d > short * 0.8:
                     extra += ", near the frame's edge: see Notes"
                     notes.append(f"The target may sit near or past the frames' edge: the headers' pointing is {d:.1f}′ "
                                  f"from {target} (where the telescope was sent, not proof of where the frames landed), "
                                  f"and the frame reaches {short:.0f}′ from its centre to its nearer edges. Look at a "
                                  "frame before reducing.")
+                    edge_note = True
+            if not edge_note:
+                # Fable 1.0.0 S3: the caveat goes with every pointing, not only the edge warnings, so a close pointing
+                # never reads as proof the target is on the frames
+                notes.append(f"With no sky position (WCS) in the frames, the target's place on them can't be checked: the "
+                             f"headers' pointing is {d:.1f}′ from {target}, which is where the telescope was sent, "
+                             "not proof of where the frames landed.")
         chk.append(["Target on the frame", "Not judged: no sky position (WCS)" + extra])
     else:
         noff = sum(off)

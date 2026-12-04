@@ -97,7 +97,7 @@ The columns:
   empty **Output** folder beside Lights and Flats, ready for SHOBS-P's results.
 - **State**: *Ready*, or *Replaces the old set* for darks and bias (chapter 5); while copying, how far it has got.
 
-Hover over a column heading for what it means.
+Hover over a column heading for what it means. On a small screen (a 1366 × 768 laptop) every column keeps its width and a scrollbar under the table lets you slide sideways; the Catalogue's tables do the same.
 
 ### Choosing the rows to copy
 

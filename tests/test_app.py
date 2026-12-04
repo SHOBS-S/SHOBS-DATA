@@ -453,3 +453,58 @@ def test_shots_sidebar_keeps_its_width_on_credits(app):
     app.update()
     assert side.winfo_width() == w1
     assert str(app.credits_button.cget("style")) == "StepOnPlain.TButton"       # lit, still shown as picked
+
+
+def test_fable_s1_a_plain_line_stays_on_its_own_page(app):
+    """Fable 1.0.0 S1: a plain line (the Catalogue's '… in a series: …') followed you onto the Quality check page; a
+    warning still stays, and the first Save's 'Library: …' line survives its own page change."""
+    app.page_index = 0
+    app.set_status("HD219134 in a series: W:\\Variables\\HD219134 (SHOBS-P series).")
+    app.show_page(data_app.QUALITY_PAGE)
+    assert app.status_var.get() == ""
+    app.set_status("⚠ 2 files are cut short on the source.")
+    app.show_page(0)
+    assert app.status_var.get().startswith("⚠")
+    app.set_status("Library: W:\\")
+    app.show_page(data_app.QUALITY_PAGE, keep_status=True)
+    assert app.status_var.get() == "Library: W:\\"
+    app.show_page(data_app.QUALITY_PAGE)                        # the same page again: nothing changes
+    assert app.status_var.get() == "Library: W:\\"
+
+
+def test_fable_s1_add_folder_clears_an_old_refusal(app, tmp_path, monkeypatch):
+    """Fable 1.0.0 S1: 'No light frames in X' stayed after a good folder was then added."""
+    from tkinter import filedialog
+    import time
+    good = tmp_path / "tester night"
+    synth.frame(str(good / "Lights" / "a.fit"), "light", datetime(2026, 12, 3, 1, 0), "WASP-43", 160.4, -9.8)
+    app.show_page(data_app.QUALITY_PAGE)
+    app.jobs.wait(30)
+    app.set_status(f"No light frames in {tmp_path / 'empty'} or its Lights folder.")
+    monkeypatch.setattr(filedialog, "askdirectory", lambda **k: str(good))
+    app.quality_page.add_folder()
+    assert not app.status_var.get().startswith("No light frames")
+    t0 = time.time()
+    while app.jobs.busy and time.time() - t0 < 30:
+        app.update()
+        time.sleep(0.05)
+    assert not app.status_var.get().startswith("No light frames"), app.status_var.get()
+
+
+@pytest.mark.parametrize("page", ["catalogue", "ingest"])
+def test_fable_s2_columns_keep_their_width_and_scroll_on_a_small_screen(app, page):
+    """Fable 1.0.0 S2: on a 1366x768 screen the Catalogue's Sent column was squeezed to 20 px. Columns now keep their
+    designed width and a sideways scrollbar shows only while the window is too narrow; a big window has none."""
+    p = app.catalogue_page if page == "catalogue" else app.ingest_page
+    app.show_page(data_app.PAGES.index("Catalogue") if page == "catalogue" else 0)
+    app.jobs.wait(30)
+    designed = {c: int(p.tree.column(c, "minwidth")) for c in p.tree["columns"]}
+    app.geometry(f"{style.px(app, 1120)}x{style.px(app, 688)}")       # the window on a 1366x768 laptop
+    for _ in range(4):
+        app.update()
+    assert all(int(p.tree.column(c, "width")) >= designed[c] for c in designed)
+    assert p.hsb.winfo_ismapped()
+    app.geometry(f"{style.px(app, 2400)}x{style.px(app, 800)}")
+    for _ in range(4):
+        app.update()
+    assert not p.hsb.winfo_ismapped()

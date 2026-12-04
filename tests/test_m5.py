@@ -936,6 +936,7 @@ def test_shots_each_night_shows_its_verdict_as_soon_as_it_is_saved(app, tmp_path
         return real(*a, **k)
     monkeypatch.setattr(qc, "check", slow)
     q.toggle(list(q.items))
+    order = [q.items[i]["folder"] for i in q.items]
     q.run_button.invoke()
     t0, seen = time.time(), []
     while time.time() - t0 < 60:
@@ -946,7 +947,9 @@ def test_shots_each_night_shows_its_verdict_as_soon_as_it_is_saved(app, tmp_path
         time.sleep(0.05)
     assert app.jobs.busy, "the run should still be going"
     assert sorted(seen) == ["Not checked", "✖ Don't bother"], seen
+    assert order                                               # (the rows as listed)
     first = next(i for i in q.items if q.tree.set(i, "quality") != "Not checked")
+    assert "Don't bother" in q.head.get() or first not in q.tree.selection()
     q.tree.selection_set([first])
     app.update()
     assert "Don't bother" in q.head.get()                      # the right side has the new answer while it runs
@@ -955,3 +958,105 @@ def test_shots_each_night_shows_its_verdict_as_soon_as_it_is_saved(app, tmp_path
     app.update()
     assert [q.tree.set(i, "quality") for i in q.items] == ["✖ Don't bother"] * 2
     assert app.status_var.get().startswith("Checked 2 nights."), app.status_var.get()   # not wiped by the re-read
+
+
+@needs_display
+def test_fable_n3_a_night_selected_before_the_run_refreshes_live(app, tmp_path, monkeypatch):
+    """Fable 1.0.0 N3: the live-refresh test leaned on auto-selection; here the night is selected by hand BEFORE Run
+    checks and its details change by themselves when its check is saved, with no click."""
+    import shutil
+    import threading
+    import time
+    import data_app
+    lib, folder = _library_with_nights(tmp_path)
+    shutil.copytree(folder, os.path.join(lib, "Variables", "S034", "2Dec26"))
+    app.prefs["library"] = lib
+    settings.save(app.prefs)
+    app.show_page(data_app.QUALITY_PAGE)
+    assert app.jobs.wait(60)
+    q = app.quality_page
+    gate, calls, real, first_folder = threading.Event(), [], qc.check, []
+
+    def slow(paths, *a, **k):
+        calls.append(1)
+        if len(calls) == 1:
+            first_folder.append(os.path.dirname(os.path.dirname(paths[0])))
+        if len(calls) == 2:
+            gate.wait(30)
+        return real(paths, *a, **k)
+    monkeypatch.setattr(qc, "check", slow)
+    q.toggle(list(q.items))
+    # select the row of the night that will be checked first: every row is checked in list order
+    pick = list(q.items)[0]
+    q.tree.selection_set([pick])
+    app.update()
+    assert "Don't bother" not in q.head.get()
+    q.run_button.invoke()
+    t0 = time.time()
+    while time.time() - t0 < 60 and q.tree.set(pick, "quality") == "Not checked":
+        app.update()
+        time.sleep(0.05)
+    assert first_folder and os.path.normpath(first_folder[0]) == os.path.normpath(q.items[pick]["folder"])
+    assert q.tree.selection() == (pick,)                       # never re-selected by the test
+    assert "Don't bother" in q.head.get(), q.head.get()
+    gate.set()
+    assert app.jobs.wait(120)
+
+
+def test_fable_n4_off_frame_cell_stays_short_too(tmp_path):
+    """Fable 1.0.0 N4: the off-frame variant of the no-WCS cell, untested until now."""
+    folder, paths = night(tmp_path, n=20)
+    ra, dec = qc.coords_from_name("2MASS J02481220+5052548")
+    for p in paths:
+        with fits.open(p, mode="update") as hd:
+            for k in ("CTYPE1", "CTYPE2", "CRVAL1", "CRVAL2"):
+                del hd[0].header[k]
+            hd[0].header["RA"] = ra
+            hd[0].header["DEC"] = dec + 21.2 / 60         # as the WASP-43 MOBS night: well past the corner
+    r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
+    cell = dict(r["checks"])["Target on the frame"]
+    assert cell.endswith("21.2′ from 2MASS J02481220+5052548, beyond the frame: see Notes"), cell
+    assert any("may be off the frames" in n and "not proof of where the frames landed" in n for n in r["notes"])
+    assert sum("not proof of where the frames landed" in n for n in r["notes"]) == 1     # one caveat, not two
+
+
+def test_fable_s3_a_close_pointing_keeps_its_caveat(tmp_path):
+    """Fable 1.0.0 S3: with the pointing well inside the frame there was no note, so '0.4′ from X' read as proof."""
+    folder, paths = night(tmp_path, n=20)
+    ra, dec = qc.coords_from_name("2MASS J02481220+5052548")
+    for p in paths:
+        with fits.open(p, mode="update") as hd:
+            for k in ("CTYPE1", "CTYPE2", "CRVAL1", "CRVAL2"):
+                del hd[0].header[k]
+            hd[0].header["RA"] = ra
+            hd[0].header["DEC"] = dec + 0.4 / 60
+    r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
+    cell = dict(r["checks"])["Target on the frame"]
+    assert cell == "Not judged: no sky position (WCS); the headers point 0.4′ from 2MASS J02481220+5052548", cell
+    caveat = [n for n in r["notes"] if "not proof of where the frames landed" in n]
+    assert len(caveat) == 1 and "can't be checked" in caveat[0] and "0.4′" in caveat[0], r["notes"]
+
+
+@needs_display
+def test_fable_n4_s2_the_no_wcs_cell_fits_and_the_list_gives_room_on_a_small_screen(app):
+    """Fable 1.0.0 N4: measure the cell against the laid-out Result column (not a character count) at a 3/4 window
+    of John's screen; S2: on a 1366x768 laptop the night list gives up room so Result is no sliver."""
+    import tkinter.font as tkfont
+    import data_app
+    import style
+    app.show_page(data_app.QUALITY_PAGE)
+    q = app.quality_page
+    body = tkfont.Font(q.checks, font=style.font(10))
+    cell = ("Not judged: no sky position (WCS); the headers point 21.2′ from WASP-43, beyond the frame: see Notes")
+    natural = style.px(app, 300)                                     # the designed width
+    app.geometry(f"{style.px(app, 1640)}x{style.px(app, 800)}")      # 3/4 of John's 2884-wide screen, at his scale
+    for _ in range(4):
+        app.update()
+    assert int(q.checks.column("result", "width")) >= body.measure(cell), (q.checks.column("result", "width"),
+                                                                           body.measure(cell))
+    assert int(q.tree.column("night", "width")) == natural           # a big window: the list is unchanged
+    app.geometry(f"{style.px(app, 1120)}x{style.px(app, 688)}")       # the window on a 1366x768 laptop (_place_window)
+    for _ in range(4):
+        app.update()
+    assert int(q.tree.column("night", "width")) < natural
+    assert int(q.checks.column("result", "width")) >= style.px(app, 250)          # was ~190 before
