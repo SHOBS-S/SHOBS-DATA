@@ -2295,9 +2295,8 @@ class CataloguePage:
         self.rename_button = ttk.Button(btns, text="Rename Ouput to Output…", command=self.rename)
         self.rename_button.pack(side=tk.LEFT, padx=(px(f, 8), 0))
         self.app.gates.add(self.rename_button, self.rename_why)
-        self.reduce_button = ttk.Button(btns, text="Reduce in SHOBS-P", command=lambda: None)
-        self.reduce_button.pack(side=tk.LEFT, padx=(px(f, 24), 0))
-        self.app.gates.add(self.reduce_button, lambda: "Comes in a later version (M6): SHOBS-P opening this night.")
+        # 1.0.0 (John's call in the shot session): no 'Reduce in SHOBS-P' placeholder; SHOBS-P opening a night from
+        # here is on the later list
         # packed from the bottom up, so on a small window the frames text (it scrolls) gives way, never the ledger,
         # the note or the buttons
         for w in (body, self.ledger_box, nrow, btns):

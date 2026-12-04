@@ -136,8 +136,6 @@ it); typed text is also kept when the page is refreshed, for example after a ren
 of the night's results folders is spelled *Ouput*. It asks first, and only the folder's name changes. It is greyed with the reason when a folder of the
 right name is already there. A SHOBS-P settings file that names the old folder keeps the old name.
 
-**Reduce in SHOBS-P** is greyed: SHOBS-P opening a night from here comes in a later version (M6).
-
 **← Catalogue** goes back to the list.
 
 ## The ledger

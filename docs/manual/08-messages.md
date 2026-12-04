@@ -44,7 +44,6 @@ only to tell you off afterwards.
 | Show its folder (Catalogue) | *Select a night in the list (or, grouped by target, a star's heading).* |
 | Save note (a night's page) | *The note is saved (type to change it).* |
 | Rename … to … (a night's page) | *Nothing to rename: no results folder of this night is spelled Ouput.* · *There is already a folder named Output beside it.* · *Ouput is not there any more (read the library again).* · *Wait for the running job to finish.* |
-| Reduce in SHOBS-P (a night's page) | *Comes in a later version (M6): SHOBS-P opening this night.* |
 | Mark pending as sent… (Catalogue) | *Select a night (or a heading, for all its nights).* · *Nothing pending here: every result is marked sent or not planned (or there are none).* · *Nothing pending that can be marked: the ledger file of … can't be read (see its page).* · *Wait for the running job to finish.* |
 | Mark sent… (a night's ledger) | *Select one or more rows in the ledger.* · *The night's ledger file can't be read, so it is left as it is: … Fix or rename it, then read the library again.* |
 | Not planned, Pending again (a night's ledger) | *Select one or more rows in the ledger.* · *It is not planned already.* / *They are pending already.* (and the like) · the ledger-file reason above |

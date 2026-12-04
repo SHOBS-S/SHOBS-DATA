@@ -440,7 +440,7 @@ def test_page_lists_groups_and_opens_a_night(app):
     cp.save_note()
     assert catalogue.read_note(n.folder) == "Thin cloud after 2 am"
     assert cp.rename_button.instate(["disabled"])                    # spelled Output: nothing to rename
-    assert cp.reduce_button.instate(["disabled"])                    # M6
+    assert not hasattr(cp, "reduce_button")                           # 1.0.0: no dead placeholder button
     cp.back()
     assert cp.night is None
 
