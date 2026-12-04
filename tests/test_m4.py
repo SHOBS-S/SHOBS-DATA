@@ -441,7 +441,8 @@ def test_a_cut_off_cell_shows_its_whole_text_on_hover(app):
     from style import HeadingTips
     ht = HeadingTips(lt, {}, cells=True)
     assert ht.cut_cell_at(x + 5, y + h // 2) == (row, "to", "AAVSO Exoplanet Database")
-    lt.column("to", width=400)
+    import style
+    lt.column("to", width=style.px(app, 400))                         # (scaled: at 200 % 400 px did not hold it)
     app.update()
     x, y, w, h = lt.bbox(row, "to")
     assert ht.cut_cell_at(x + 5, y + h // 2) is None                  # fits: no tip

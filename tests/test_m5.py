@@ -1053,7 +1053,7 @@ def test_fable_n4_s2_the_no_wcs_cell_fits_and_the_list_gives_room_on_a_small_scr
     for _ in range(4):
         app.update()
     natural = int(q.tree.column("night", "width"))                  # its width on a big window
-    app.geometry(f"{style.px(app, 1920)}x{style.px(app, 800)}")      # John's window: 2884 px at 150 %
+    app.geometry(f"{style.px(app, 1700)}x{style.px(app, 800)}")      # well under John's window (2884 px at 150 %)
     for _ in range(4):
         app.update()
     assert int(q.checks.column("result", "width")) >= body.measure(cell), (q.checks.column("result", "width"),
@@ -1092,7 +1092,7 @@ def test_fable_check2_the_quality_page_starts_right_on_a_small_screen(tmp_path, 
         assert q.checks.xview() == (0.0, 1.0), (q.checks.xview(), q.checks.winfo_width())
         assert q._list_sb.winfo_ismapped()
         assert q.run_button.winfo_viewable()
-        assert int(q.tree.column("night", "width")) < q._night_design
+        assert int(q.tree.column("night", "width")) < style.px(a, 300)
     finally:
         try:
             a.destroy()
@@ -1231,3 +1231,87 @@ def test_check4_the_heading_is_clicked_ticks_only_unchecked_nights_and_guards_a_
     q.fill(load=False)
     click_heading()
     assert not q.ticked and "waiting to be checked" in app.status_var.get()
+
+
+@needs_display
+def test_check5_refresh_keep_and_layout(app, tmp_path, monkeypatch):
+    """Fable check 5: Refresh on an unreachable library leaves no stale night; 'Reading the library…' never stays;
+    Take off the list forgets a kept night; the two buttons drop under Show on a narrow page and come back; a press
+    on the heading let go over a row ticks nothing; the tick column keeps its width; 'still reading' reasons."""
+    import shutil
+    import style
+    import data_app
+    lib, folder = _library_with_nights(tmp_path)
+    shutil.copytree(folder, os.path.join(lib, "Variables", "S034", "2Dec26"))
+    app.prefs["library"] = lib
+    settings.save(app.prefs)
+    app.geometry(f"{style.px(app, 2400)}x{style.px(app, 900)}")
+    app.show_page(data_app.QUALITY_PAGE)
+    assert app.jobs.wait(60)
+    for _ in range(3):
+        app.update()
+    q = app.quality_page
+    # layout: buttons on the Show row when wide, under it when narrow, back again
+    assert q._extra.winfo_manager() == "pack" and str(q._extra.pack_info()["in"]) == str(q._top)
+    app.geometry(f"{style.px(app, 1120)}x{style.px(app, 688)}")
+    for _ in range(4):
+        app.update()
+    assert str(q._extra.pack_info()["in"]) == str(q._left) and q.run_button.winfo_viewable()
+    assert q.tree.xview() == (0.0, 1.0)
+    app.geometry(f"{style.px(app, 2400)}x{style.px(app, 900)}")
+    for _ in range(4):
+        app.update()
+    assert str(q._extra.pack_info()["in"]) == str(q._top) and q.tree.xview() == (0.0, 1.0)
+    # the tick column can't be dragged narrower than its heading
+    assert int(q.tree.column("tick", "minwidth")) >= style.heading_width(q.tree, f"{data_app.TICK_ON} Check")
+    # a press on the heading let go over a row is not a row click
+    first = list(q.items)[0]
+    x0, y0, _w, h = q.tree.bbox(first, "#1")
+    q.tree.event_generate("<ButtonPress-1>", x=8, y=8)
+    q._press_region = "heading"                                  # (the heading's own command needs a real release)
+    q.tree.event_generate("<ButtonRelease-1>", x=x0 + 5, y=y0 + h // 2)
+    app.update()
+    # (ttk may run the heading's tick-all on that release) the row is never toggled on top of it: all alike
+    marks = {q.tree.set(i, "tick") for i in q.items}
+    assert len(marks) == 1, marks
+    q.ticked.clear()
+    q.fill(load=False)
+    # a kept night taken off the list is forgotten; Refresh on a missing library leaves nothing stale
+    q.show.set("Not checked")
+    q.fill(load=False)
+    first = list(q.items)[0]
+    q.toggle([first])
+    want = q.items[first]["folder"]
+    q.run_button.invoke()
+    assert app.jobs.wait(120)
+    app.update()
+    assert want in q._keep and want in [r["folder"] for r in q.items.values()]
+    assert app.status_var.get() != "Reading the library…"
+    q.refresh_list()
+    assert app.jobs.wait(60)
+    app.update()
+    assert app.status_var.get() != "Reading the library…"
+    assert want not in [r["folder"] for r in q.items.values()]
+    q._keep.add(want)
+    gone = str(tmp_path / "W-moved")
+    shutil.move(lib, gone)
+    q.refresh_list()
+    assert app.jobs.wait(60)
+    app.update()
+    assert want not in [r["folder"] for r in q.items.values()] and "✖" in app.status_var.get()
+    shutil.move(gone, lib)
+    # 'still reading': a pending row gives that reason, from the heading and from Run checks
+    q.refresh_list()
+    assert app.jobs.wait(60)
+    app.update()
+    q.show.set("All nights")
+    q.fill(load=False)
+    i0 = list(q.items)[0]
+    q.items[i0]["result"] = q.PENDING
+    q.ticked = {q.items[i0]["folder"]}
+    assert "Still reading" in q.run_why()
+    for i, r in q.items.items():
+        r["result"] = q.PENDING
+    q.tick_all()
+    assert "Still reading" in app.status_var.get()
+

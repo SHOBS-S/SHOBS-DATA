@@ -214,10 +214,14 @@ def setup(root) -> ttk.Style:
     st.configure("Treeview", rowheight=int(body.metrics("linespace") * 1.55) + 2, font=font(10),
                  background="#ffffff", fieldbackground="#ffffff")
     st.configure("Treeview.Heading", font=font(10, "bold"), padding=(s(4), s(5)))
-    # a heading that is a control (the Quality check's '☐ Check' box) darkens when pressed, as every button does;
-    # hover stays in the palette (clam's own hover is beige)
-    st.map("Treeview.Heading", background=[("pressed", mix(FRAME_BG, TEXT, 0.22)), ("active", mix(FRAME_BG, TEXT, 0.08))],
-           relief=[("pressed", "sunken")])
+    # headings: hover stays in the palette (clam's own is beige) and a heading never looks pressed, since headings do
+    # nothing when clicked (check 5 S3)...
+    st.map("Treeview.Heading", background=[("active", mix(FRAME_BG, TEXT, 0.08))])
+    # ...except on the Quality check list, whose '☐ Check' heading ticks every night: it darkens when pressed, as
+    # every button does
+    st.map("Tick.Treeview.Heading", background=[("pressed", mix(FRAME_BG, TEXT, 0.22)),
+                                                ("active", mix(FRAME_BG, TEXT, 0.08))], relief=[("pressed", "sunken")])
+    st.map("Tick.Treeview", background=[("selected", "#cfe0ee")], foreground=[("selected", TEXT)])
     st.map("Treeview", background=[("selected", "#cfe0ee")], foreground=[("selected", TEXT)])
     return st
 

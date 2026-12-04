@@ -2115,6 +2115,18 @@ class CataloguePage:
         return getattr(self.app, "page_index", None) == PAGES.index("Catalogue")
 
     def read_done(self, cat, exc):
+        if self.app.status_var.get() == "Reading the library…":
+            self.app.set_status("")                # Fable check 5 S2: the busy bar said it; no stale line after
+        try:
+            self._read_done(cat, exc)
+        finally:
+            # check 5 S1: the Quality check list follows every outcome (a failed or called-off read too), so it
+            # never shows a night that Refresh already let go
+            if getattr(self.app, "page_index", None) == QUALITY_PAGE and (exc is not None or cat is None
+                                                                          or self.cat is not cat):
+                self.app.quality_page.fill(load=False)
+
+    def _read_done(self, cat, exc):
         if exc is not None:
             self.stale = True
             if isinstance(exc, catalogue.NotThere):
@@ -3045,7 +3057,7 @@ class QualityPage:
         tf = ttk.Frame(left, style="Card.TFrame")
         tf.pack(fill=tk.BOTH, expand=True, pady=(px(f, 8), 0))
         self.tree = ttk.Treeview(tf, columns=("tick", "night", "quality"), show="headings", selectmode="extended",
-                                 height=16)
+                                 height=16, style="Tick.Treeview")     # its Check heading is a control
         for c, w, t in (("tick", 62, "Check"), ("night", 300, "Night · target"), ("quality", 150, "Quality")):
             self.tree.heading(c, text=t)
             self.tree.column(c, width=px(f, w), anchor="center" if c == "tick" else "w", stretch=c == "night")
@@ -3101,6 +3113,8 @@ class QualityPage:
         # of the Show/Add/Take-off row, so the list takes at most half the page. A big screen is unchanged.
         self._left, self._top = left, top
         self._left_natural = None                       # measured at the first layout (check 2: no update at build)
+        self._top_full = None                           # the Show row's width with and without its two buttons
+        self._top_short = None
         body.bind("<Configure>", self._fit_list, add="+")
         # the selected night
         right = self.right = ttk.Frame(body, style="Card.TFrame")
@@ -3148,6 +3162,7 @@ class QualityPage:
         lib = self.app.prefs.get("library") or ""
         if cp.cat is not None and catalogue.norm_path(cp.cat.library) != catalogue.norm_path(lib):
             cp.library_changed()
+            self._keep.clear()                        # (check 5 S4: old library paths never come back)
         if (cp.cat is None or cp.stale) and not cp.read_why():
             cp.read()                         # its read_done fills this list too
         self.fill()
@@ -3309,8 +3324,11 @@ class QualityPage:
             return
         t = self.tick_targets()
         if not t:
-            self.app.set_status("No night shown is waiting to be checked." if self.items else
-                                "No nights to tick.")
+            if any(r["result"] is self.PENDING for r in self.items.values()):
+                self.app.set_status("Still reading the nights' results: wait a moment.")
+            else:
+                self.app.set_status("No night shown is waiting to be checked." if self.items else
+                                    "No nights to tick.")
             return
         on = not self.all_shown_ticked()
         for i in t:
@@ -3392,6 +3410,7 @@ class QualityPage:
             except OSError:
                 pass
         self.ticked -= gone
+        self._keep -= gone
         self.fill()
 
     # -- running
@@ -3410,8 +3429,7 @@ class QualityPage:
 
     def to_run(self, missing: bool = False) -> list:
         """The ticked nights not checked yet whose Lights folder is there (missing=True: those whose folder is not)."""
-        rows = [r for r in self.items.values() if r["folder"] in self.ticked and not self.kept(r)
-                and r["result"] is not self.PENDING and not (r["result"] and not r["result"].get("problem"))]
+        rows = [r for r in self.items.values() if r["folder"] in self.ticked and self.runnable(r)]
         return [r for r in rows if (self.there(r) is False) == missing]
 
     def run_why(self) -> str:
@@ -3533,12 +3551,11 @@ class QualityPage:
                 if self._top.winfo_reqwidth() <= 1 or self._left.winfo_reqwidth() < self._top.winfo_reqwidth():
                     return                              # (not laid out yet: wait for the next Configure)
                 self._left_natural = self._left.winfo_reqwidth()
-                self._night_design = int(self.tree.column("night", "width"))
                 self._tree_border = self.tree.winfo_reqwidth() - sum(
                     int(self.tree.column(c, "width")) for c in ("tick", "night", "quality"))
                 self._left.configure(width=self._left_natural)
                 self._left.pack_propagate(False)
-            if not hasattr(self, "_top_full"):
+            if self._top_full is None:
                 self._top_full = self._top.winfo_reqwidth()                  # Show row with the two buttons on it
                 self._top_short = max(1, self._top_full - self._extra.winfo_reqwidth() - px(self.frame, 6))
             half = int(e.width * 0.5)
@@ -3551,11 +3568,10 @@ class QualityPage:
                 else:
                     self._extra.pack(in_=self._top, side=tk.LEFT, padx=(px(self.frame, 6), 0))
             w = min(self._left_natural, max(self._top_short if below else self._top_full, half))
-            if w >= self._left_natural:
-                night = self._night_design
-            else:
-                others = sum(int(self.tree.column(c, "width")) for c in ("tick", "quality"))
-                night = max(px(self.frame, 60), w - others - self._list_sb.winfo_reqwidth() - self._tree_border)
+            # the Night column fills the pane exactly, wide or narrow (check 5 S6: the Show row with Refresh is wider
+            # than the list, and ttk's own stretch fought a fixed width on every resize)
+            others = sum(int(self.tree.column(c, "width")) for c in ("tick", "quality"))
+            night = max(px(self.frame, 60), w - others - self._list_sb.winfo_reqwidth() - self._tree_border)
             if int(self.tree.column("night", "width")) != night:
                 self.tree.column("night", width=night)
             if int(self._left.cget("width")) != w:
@@ -3567,6 +3583,7 @@ class QualityPage:
     def _night_checked(self, r: dict, res: dict):
         """Shots 1.0.0: a night's verdict shows in the list as soon as it is saved, not only when the whole run ends."""
         self._results[qc.result_path(r["folder"], r["library"])] = res
+        self._keep.add(r["folder"])                   # listed until Refresh, even if the run then fails
         for i, row in self.items.items():
             if row["folder"] == r["folder"]:
                 row["result"] = res

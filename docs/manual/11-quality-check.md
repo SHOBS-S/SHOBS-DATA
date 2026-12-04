@@ -28,14 +28,18 @@ The Catalogue shows nothing about quality. Verdicts are seen only on this page.
    left counts the frames ("Checking 2Dec26 · HD219134: frame 61 of 210…"). **Stop** ends it after the current frame;
    the status line then says *Stopped after N of M nights*. A night stopped part-way is not saved; nights finished
    before Stop keep their results.
-4. Each finished night shows its verdict in the list. Click a night to see its details on the right (no night is picked for you). Nights checked
-   in a run stay in the list, the last one selected, even when **Show** is set to *Not checked*; **Refresh** (beside
-   Show) lists the nights by Show again and reads the library afresh.
+4. Each finished night shows its verdict in the list. Click a night to see its details on the right (no night is
+   picked for you). Nights checked by **Run checks** or **Check again** stay in the list, the last one selected, even
+   when **Show** is set to *Not checked*; **Refresh** (beside Show) lists the nights by Show again and reads the
+   library afresh.
 
 ![Run checks running](images/11-running.png)
 
 A checked night keeps its verdict. To check it again, after changing a limit in Settings say, select it and press
 **Check again**. **Run checks** is greyed when nothing ticked is still unchecked, and says so when you hover over it.
+
+On a narrow window (a 1366 × 768 laptop) **Add a folder…** and **Take off the list** sit on a line of their own under
+Show, so the list leaves the right side its room.
 
 **Add a folder…** checks a folder that is not in your library: a tester's night, or data someone sent you. Pick the
 night's folder (its **Lights** folder is used when it has one). Only light frames are checked: flats, darks and bias
