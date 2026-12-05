@@ -18,7 +18,7 @@ MAN = ROOT / "docs" / "manual"
 # the version comes from the app (settings.APP_VERSION), never typed here
 VERSION = re.search(r'^APP_VERSION\s*=\s*"([^"]+)"', (ROOT / "settings.py").read_text(encoding="utf-8"),
                     re.M).group(1)
-# the edition from the manual's contents page ("> 1.0.0 edition, December 2026: …"), not typed twice
+# the edition from the manual's contents page ("> 1.0.1 edition, December 2026: …"), not typed twice
 _ed = re.search(r"^>\s*(\S+ edition)\b", (MAN / "README.md").read_text(encoding="utf-8"), re.M)
 EDITION = _ed.group(1) if _ed else "Edition for version %s" % VERSION
 TITLE = "SHOBS-DATA User's Manual"

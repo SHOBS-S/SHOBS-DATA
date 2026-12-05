@@ -64,3 +64,12 @@ together).
 11-quality-mobs were shot again: 11-running is Check again on the three 2Dec26/1Dec26 nights (busy bar "frame 5 of
 111"), 11-quality has 2Dec26 · HD219134 selected and three unchecked nights ticked (Run checks (3 nights)),
 11-quality-mobs is WASP-43 on the scratch Library2. The other 17 shots are unchanged.
+
+1.0.1 reshoot (5 Dec 2026, on a953392, John's PC, 2884 x 1731): every shot that shows the sidebar's version line
+('Version 1.0.1'), plus 13-credits for the new citation (concept DOI), was shot again: 03-welcome, 03-welcome-filled,
+04-ingest-ready, 04-ticks, 04-copying, 04-mobs, 07-settings, 10-catalogue-night, 10-catalogue-target, 10-night,
+10-ledger, 11-quality, 11-running, 11-quality-mobs, 13-credits. The dialogs 05-replace-question, 06-delete-question and
+07-log were shot again in the same session (no version line on them). Ingest shots used a fresh scratch library
+(W:\DATA shots\Library3, ten 0.75 s darks and ten bias); 11-quality-mobs is WASP-43 on Library2, re-checked by 1.0.1;
+10-ledger's two marked rows were made for the shot and the ledger file then taken back out of the real night folder.
+04-name-fixes and 04-work-dropdown (a crop above the version line) are unchanged from 1.0.0: nothing on them changed.

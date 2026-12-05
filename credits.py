@@ -6,15 +6,17 @@ COPYRIGHT = "© 2026 Shiloh Hill Observatory"
 LICENSE_LINE = ("SHOBS-DATA is free software under the GNU General Public License, version 3 or later; it comes "
                 "with NO WARRANTY. See the LICENSE file.")
 
-# SHOBS-DATA's Zenodo concept DOI (all versions) once Zenodo archives 1.0.0; until then the citation names the
-# repository. The ASCL id once ASCL lists it.
-CITATION_DOI = ""
+# SHOBS-DATA's Zenodo concept DOI (all versions; resolves to the newest). 1.0.1: Zenodo archived 1.0.0 on 4 Dec 2026
+# (that version's own DOI is 10.5281/zenodo.24841137). Without a DOI the citation names the repository.
+# The ASCL id once ASCL lists it.
+CITATION_DOI = "10.5281/zenodo.24841136"
 ASCL_ID = ""
 REPO_URL = "https://github.com/SHOBS-S/SHOBS-DATA"
 
 
 def citation_text(version: str) -> str:
-    where = ", ".join(x for x in (f"doi:{CITATION_DOI}" if CITATION_DOI else "",
+    # 1.0.1: same form as SHOBS-P's and SHOBS-FLUX's citations ("Zenodo, doi:… (all versions)")
+    where = ", ".join(x for x in (f"Zenodo, doi:{CITATION_DOI} (all versions)" if CITATION_DOI else "",
                                   f"ascl:{ASCL_ID}" if ASCL_ID else "") if x) or REPO_URL
     return (f"Armbrust, J. W., and Shiloh Hill Observatory, SHOBS-DATA: Shiloh Hill Observatory Data Ingest and "
             f"Library, version {version}, {where}")
