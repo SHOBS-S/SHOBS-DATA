@@ -323,3 +323,25 @@ def test_x10_newer_and_damaged_profiles_are_named():
         fh.write("{half written")
     assert qc.flux_camera_profile(cam)[1] == "damaged"
     assert "damaged" in qc.flux_linear_limit(h)[1]
+
+
+# ---- DATA-16 / X-7: the release zip carries what the self-test needs, and refuses a zip that would not work ----------
+def test_data16_release_gate():
+    import subprocess
+    import sys as _sys
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    _sys.path.insert(0, os.path.join(here, "tools"))
+    try:
+        import make_release_zip as mz
+    finally:
+        _sys.path.pop(0)
+    names = [n for n in (mz.git_files(here) or []) if mz.wanted(n)]
+    if not names:
+        pytest.skip("not a git checkout")
+    assert "tests/synth.py" in names and "shared_manifest.json" in names and "docs/manual/README.md" not in names
+    assert mz.gate(here, names) == []
+    gone = [n for n in names if n not in ("tests/synth.py", "shared_check.py")]
+    problems = mz.gate(here, gone)
+    assert any("tests/synth.py" in p for p in problems) and any("shared_check.py" in p for p in problems)
+    assert mz.is_app_file("tests/test_x.py") and mz.is_app_file("shared_manifest.json")
+    assert not mz.is_app_file("docs/manual/x.md")

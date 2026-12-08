@@ -426,7 +426,7 @@ def test_a_damaged_ledger_greys_the_buttons_and_is_left_alone(app):
     assert open(p).read() == "{oops"
     cp.back()
     app.update()
-    assert app.status_var.get().startswith("Catalogue:")                 # the list's own summary, which counts it
+    assert app.status_var.get().startswith("Catalog:")                 # the list's own summary, which counts it
     assert "⚠ 1 night with a ledger file that can't be read" in app.status_var.get()
 
 
@@ -831,7 +831,7 @@ def test_reselecting_after_a_refill_shows_the_night_again(app):
     app.update()
     cp.fill()                                                         # e.g. a Find pause
     app.update()
-    assert app.status_var.get().startswith("Catalogue:")
+    assert app.status_var.get().startswith("Catalog:")
     cp.tree.selection_remove(cp.tree.selection())
     app.update()
     iid = next(i for i, n in cp.rows.items() if n.target == "BL Cam")

@@ -2,7 +2,7 @@
 from SHOBS-FLUX's style.py, BusyBar unchanged). Buttons follow the House rule (John 21 Nov 2026): every button goes
 clearly DARKER and looks pushed in while pressed, and a disabled one is greyed, never live (button_map).
 
-Blue frame (sidebar and status bar) around a white centre; the three target-type colors (navy = Variable,
+Blue frame (sidebar and status strip) around a white center; the three target-type colors (navy = Variable,
 green = Transit, plum = Campaign) for blocks, tags and row tints; GREEN final-action buttons that dim briefly
 when pressed; ✖ / ⚠ / ✔ status label styles.
 

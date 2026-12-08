@@ -32,7 +32,7 @@ CREDITS = [
         ("AAVSO VSX", "Whether a new target is a known variable star (its first guess of the Work folder).",
          "Watson, C. L. et al. 2006, SASS 25, 47.", "https://www.aavso.org/vsx"),
     ]),
-    ("Designs", [
+    ("SHOBS apps", [   # 1.1.0 (Fable review X-19): the section name all four apps use
         ("SHOBS-P", "The library layout (target / night / Lights, Flats, Output) and the night-folder convention "
          "SHOBS-DATA files frames into; SHOBS-P reads each night's quality check.",
          "Armbrust, J. W., and Shiloh Hill Observatory, SHOBS-P: Shiloh Hill Observatory Photometry, Zenodo, "

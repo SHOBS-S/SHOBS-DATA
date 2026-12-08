@@ -10,26 +10,26 @@ in SHOBS-P, SHOBS-SCHED and SHOBS-FLUX. When a count is known, the words carry i
 |---|---|
 | Reading a source | *Scanning E:\…*, *Reading headers: 120 of 506…*, *Reading the library: target 12 of 41…*, *Guessing the kind of work for BL Cam…*, *Comparing the darks with the library: 12 of 50…* |
 | Copying | *Copying and verifying: file 453 of 506 (TOI-2046 b, 29Nov26)…*, *Replacing the old darks set in W:\Darks\120 Sec…* |
-| Deleting the originals | *Deleting the originals: 120 of 506…* |
+| Deleting the originals | *Checking each copy again and deleting the originals: 120 of 506…* |
 | Quality check | *Checking 2Dec26 · HD219134: listing its frames…*, *…: frame 61 of 210…*, *…: matching the stars across the night…*, *…: saving the results…* (with *(1 of 3)* when several nights are checked) · *Reading the quality results: 1 of 120…* (when the page opens) · *Looking for light frames in …* (Add a folder…) |
 
 ## Buttons
 
 Every button goes **darker and looks pushed in** while you press it, so you can see the click landed. A button that
-cannot do anything right now is **greyed**; hover over it for the reason. SHOBS-DATA never lets you press a button
+cannot do anything right now is **grayed**; hover over it for the reason. SHOBS-DATA never lets you press a button
 only to tell you off afterwards.
 
-| Greyed button | Reasons (on hover) |
+| Grayed button | Reasons (on hover) |
 |---|---|
-| Ingest, Quality check, Catalogue (sidebar) | *Choose your library first (Settings).* |
+| Ingest, Quality check, Catalog (sidebar) | *Choose your library first (Settings).* |
 | Ingest history… (Ingest) | *No ingests yet: every Copy and verify is listed here.* |
-| The other pages (sidebar), while a job runs | *Wait for the running job to finish.* (not while the Catalogue reads the library: you can move between pages then) |
-| Scan | *Choose your library first (Settings).* · *Pick the source first (Browse…).* · *That source folder is not there (is the drive or camera plugged in?).* · *That zip is not there.* · *That folder is inside the library (Variables). Pick the SSD or capture folder.* · *That is the library itself. Pick the SSD or capture folder.* · *That is the ASIAIR's own … folder, which it needs: SHOBS-DATA never copies or deletes it. …* |
+| The other pages (sidebar), while a job runs | *Wait for the running job to finish.* (not while the Catalog reads the library: you can move between pages then) |
+| Scan | *Choose your library first (Settings).* · *Looking at the library…* · *The library … cannot be reached (is its drive plugged in?). Scan once it is there: …* · *Pick the source first (Browse…).* · *That source folder is not there (is the drive or camera plugged in?).* · *That zip is not there.* · *That folder is inside the library (Variables). Pick the SSD or capture folder.* · *That is the library itself. Pick the SSD or capture folder.* · *That is the ASIAIR's own … folder, which it needs: SHOBS-DATA never copies or deletes it. …* |
 | Copy and verify | *Pick the source first…* · *There is nothing to copy from this source.* · *Every row is unticked: tick the rows to copy.* · *The scan was called off: press Scan to read the source again.* · *Not enough room in the library: it needs … and … is free.* · *The library … cannot be reached.* · *Looking at the library…* · *Done. Scan again to copy more.* |
 | Open the library | *Choose your library first (Settings).* · *Looking for the library…* · *The library folder is not there (Settings).* |
 | Cancel | *Nothing is running.* |
 | Name fixes… | *No name fixes in this scan: every light points where its OBJECT name says.* · *Done. Scan again to see the next source's name fixes.* · *Wait for the running job to finish.* |
-| Use this library / Save | *Pick the library folder first.* · *That folder does not exist…* · *Nothing has changed.* · *The flat focus window must be a whole number of steps, 1 or more.* · the quality-check box reasons (chapter 7) |
+| Use this library / Save | *Pick the library folder first.* · *That folder does not exist…* · *Nothing has changed.* · *The flat focus window must be a whole number of steps, 1 or more.* · *The UTC offset must be a number of hours from -12 to +14 (quarter hours: +5.75), or empty.* · the quality-check box reasons (chapter 7) |
 | Restore QC defaults (Settings) | *These are the defaults.* |
 | Run checks (Quality check) | *Tick the nights to check first.* · *The ticked nights are checked already: select them and press Check again.* · *The ticked nights are hidden: set Show to All nights.* · *Its results file was written by a newer SHOBS-DATA (or another program), so it is left as it is.* · *Its Lights folder is not there any more (is the drive connected?).* · *Wait for the running job to finish.* |
 | Check again (Quality check) | *Select the nights to check again.* · *Not checked yet: tick them and press Run checks.* · *Its results file was written by a newer SHOBS-DATA (or another program), so it is left as it is.* · *Its Lights folder is not there any more (is the drive connected?).* · *Wait for the running job to finish.* |
@@ -38,13 +38,13 @@ only to tell you off afterwards.
 | Stop (Quality check) | *Nothing is being checked.* |
 | Add a folder… (Quality check) | *Wait for the running job to finish.* |
 | Open this folder (Ingest history) | *Select an ingest above.* · *Looking for its folders…* · *Select an ingest above. (None of its folders is there any more.)* |
-| Read the library again (Catalogue) | *Choose your library first (Settings).* · *Wait for the running job to finish.* |
-| Export CSV… (Catalogue) | *Nothing to export: no nights shown.* |
-| Open night (Catalogue) | *Select a night in the list (a row under a heading).* |
-| Show its folder (Catalogue) | *Select a night in the list (or, grouped by target, a star's heading).* |
+| Read the library again (Catalog) | *Choose your library first (Settings).* · *Wait for the running job to finish.* |
+| Export CSV… (Catalog) | *Nothing to export: no nights shown.* |
+| Open night (Catalog) | *Select a night in the list (a row under a heading).* |
+| Show its folder (Catalog) | *Select a night in the list (or, grouped by target, a star's heading).* |
 | Save note (a night's page) | *The note is saved (type to change it).* |
 | Rename … to … (a night's page) | *Nothing to rename: no results folder of this night is spelled Ouput.* · *There is already a folder named Output beside it.* · *Ouput is not there any more (read the library again).* · *Wait for the running job to finish.* |
-| Mark pending as sent… (Catalogue) | *Select a night (or a heading, for all its nights).* · *Nothing pending here: every result is marked sent or not planned (or there are none).* · *Nothing pending that can be marked: the ledger file of … can't be read (see its page).* · *Wait for the running job to finish.* |
+| Mark pending as sent… (Catalog) | *Select a night (or a heading, for all its nights).* · *Nothing pending here: every result is marked sent or not planned (or there are none).* · *Nothing pending that can be marked: the ledger file of … can't be read (see its page).* · *Wait for the running job to finish.* |
 | Mark sent… (a night's ledger) | *Select one or more rows in the ledger.* · *The night's ledger file can't be read, so it is left as it is: … Fix or rename it, then read the library again.* |
 | Not planned, Pending again (a night's ledger) | *Select one or more rows in the ledger.* · *It is not planned already.* / *They are pending already.* (and the like) · the ledger-file reason above |
 | Add a row… (a night's ledger) | the ledger-file reason above |
@@ -64,21 +64,21 @@ only to tell you off afterwards.
 | *N files in unticked rows stay on the source, untouched; scan again to copy them later.* | You unticked rows (chapter 4, *Choosing the rows to copy*). |
 | *No FITS frames to copy in E:\  (ASISSD).* | The source holds no frames to bring in (only Preview or Live ones, or nothing). |
 | *… is new to the library: Variables (a VSX star). Click its Work to change it.* | A new target and its Work guess (chapter 4). |
-| *Catalogue: 95 nights, 120 target-nights (98 reduced). Library read 2 s ago.* | The Catalogue's count. With a filter on: *showing …*. |
-| ⚠ *In a folder named Ouput, not Output: …* (Catalogue) | The night's results folder is misspelled. Open the night and use **Rename Ouput to Output…**, or leave it: the results are still listed. |
+| *Catalog: 95 nights, 120 target-nights (98 reduced). Library read 2 s ago.* | The Catalog's count. With a filter on: *showing …*. |
+| ⚠ *In a folder named Ouput, not Output: …* (Catalog) | The night's results folder is misspelled. Open the night and use **Rename Ouput to Output…**, or leave it: the results are still listed. |
 | ⚠ *'tuesday' is not a date: type it like 1Dec26 or 2026-12-01.* | A Nights from / to box. The list ignores that box until it is a date. |
 | *Their headers say IMAGETYP 'Flat'; their names and folder say Light, so they are listed as lights.* (a night's page) | Information: the capture wrote the wrong frame type. |
 | ⚠ *These lights run from the night of 19Oct26 to the night of 24Oct26: more than one night in one folder…* (a night's page) | Move each night's frames into its own night folder, then **Read the library again**. |
-| ✖ *W:\ is not there (is the drive connected?).* (Catalogue) | Connect or wake the drive, then **Read the library again**. |
+| ✖ *W:\ is not there (is the drive connected?).* (Catalog) | Connect or wake the drive, then **Read the library again**. |
 | *Save the note?* (leaving a night) | The note was changed but not saved. **Save note** (Enter) keeps it; **Don't save** drops the change. |
 | *Showing … in the file manager.* / ⚠ *… is not there any more: read the library again.* | A link was clicked. If the file or folder was moved since the library was read, read it again. |
 | ✖ *Could not read the library: …* / ✖ *Could not save the note in …* / ✖ *Could not rename …* | The drive did not answer or a file is locked. Details are in `data.log` (chapter 9). |
 | *VSX did not answer, so this is only a guess* | No internet or VSX was busy: the target went to Discovery. Change its Work if that is wrong. |
 | ⚠ *N FITS files could not be read and will not be copied* | Damaged files in the source (not FITS at all). They stay in the source. |
 | ⚠ *N FITS files with no frame type (IMAGETYP) are not copied* | The capture program did not say what they are. They stay in the source. |
-| *N frames share a file name with another frame going to the same folder: both are kept…* | Two capture runs numbered from 0001: the second is saved as *name (2).fit*. |
+| *N frames share a file name with another frame going to the same folder, or with a different file already there: both are kept, the new one as "name (2).fit".* | Two capture runs numbered from 0001, or the night came in from two sources: the new one is saved as *name (2).fit*. |
 | *Calling off the scan…* · *Scan called off.* | **Cancel** during a scan. Scan again when you are ready. |
-| *Checked 2 nights. 2Dec26 · HD219134: ⚠ Marginal, …* (Quality check) | The check finished; the verdicts are in the list. With *Left out (its Lights folder is not there): …* when a ticked night's folder was missing. |
+| *Checked 2 nights. 2Dec26 · HD219134: Marginal, …* (Quality check) | The check finished; the verdicts are in the list. With *Left out (its Lights folder is not there): …* when a ticked night's folder was missing. |
 | *Stopped after 1 of 3 nights: …* / *Stopped after 0 of 3 nights: nothing was saved.* (Quality check; with *Stopped after …* in front of a ✖ line when a night also could not be checked) | **Stop** was pressed. Nights finished before Stop keep their results. |
 | ✖ *1 night not checked: 2Dec26 · HD219134: its Lights folder is not there (nothing was saved).* | The drive is not connected, or the folder moved. Any earlier result stays as it was. |
 | ✖ *1 night not checked: …: 120 of 210 frames could not be read (nothing was saved).* · *…: no light frames were found (nothing was saved).* | The frames are damaged, or the drive dropped out while reading. Any earlier result stays as it was. |
@@ -88,6 +88,8 @@ only to tell you off afterwards.
 | *Not checked (its results file can't be read)* / *(… is not one SHOBS-DATA wrote)* / *(… was written by a newer SHOBS-DATA)* / *(… has no verdict)* (the Quality list) | A damaged results file of SHOBS-DATA's own (can't be read, no verdict) is replaced when the night is checked. One a newer SHOBS-DATA or another program wrote is left as it is: update SHOBS-DATA, or move that file away. |
 | *Reading…* (the Quality column, while the results are read) · *Reading its results…* · *Pick a night on the left.* · *No nights with lights in the library yet (or the library is still being read).* · *Not checked yet: tick it and press Run checks.* · *Not checked yet: tick it and press Run checks. (Its results file can't be read: it is replaced when the night is checked.)* · *Not checked here: its results file was written by a newer SHOBS-DATA, so it is left as it is.* · *Not enough dated frames to plot.* (the Quality page's right side) | Information only. |
 | Notes on a checked night: *The light stepped down … at the meridian flip …* · *Before the meridian flip … the light was … fainter than after it: …* · *The field was recentred … and the light stepped down …* · *Before the field was recentred … the light was … fainter than after it: …* · *N frames with no plate solution (WCS): not judged for clouds.* · *N frames with stars but none of the night's (another field, or few stars in its filter): not judged for clouds.* · *N frames with no exposure time (EXPTIME): not judged for clouds.* · *N frames in a filter with too few frames at that pointing to judge: not judged for clouds.* · *The frames span more than two days: is more than one night in this folder?* · *Stars grew on …* · *Stretched stars on …* · *The target is off the frame on …* · (frames with no plate solution:) *The target may sit near or past the frames' edge: …* · *The target may be off the frames: …* · *With no plate solution (WCS) in the frames, the target's place on them can't be checked: …* · *The target is at or over the linear limit on …* · *N files could not be read: …* | Plain notes: worth knowing, not a reason to skip the night (chapter 11). |
+| *No night under this heading is waiting to be checked.* (a heading's box, Quality check) | Every night under it is checked already (or its results are still being read): select them and press **Check again**. |
+| Target brightness: *SHOBS-FLUX has no camera profile for …* · *the SHOBS-FLUX profile for … was written by a newer SHOBS-FLUX (the file is fine: update SHOBS-DATA to read it)* · *… could not be read (damaged: open it in SHOBS-FLUX)* · *… has no linear limit yet* (a night's checks) | Where the linear limit came from, or why there is none: the target's peak is then listed but not judged (or judged against the number typed in Settings). Update SHOBS-DATA, open the profile in SHOBS-FLUX, or measure the linear limit there. |
 | ✖ *The check stopped: …* | Something went wrong reading the frames. Details are in `data.log` (chapter 9). |
 | *That folder is in your library: it is in the list already…* (Add a folder…) | Library nights are listed already; read the library again if the night is new. |
 | *No light frames in … or its Lights folder.* (Add a folder…) | Pick the night's folder or its Lights folder (a folder of only flats, darks or bias has none). |
@@ -122,9 +124,11 @@ only to tell you off afterwards.
 | *No flats for this night in this source.* | Information: bring the night's flats in with another source, or reduce without. |
 | *Already calibrated (…), so not filed as raw frames: kept in Unsorted.* | Pre-calibrated frames (chapter 4). |
 | ✔ *Done: all N files copied and verified (…).* | Everything is in the library and proven. |
-| ✖ *N files did not verify; M did.* | The failed ones are listed under the table with the reason; their originals stay. |
+| ✖ *N files did not verify; M did.* | The first twelve failed ones are listed under the table with the reason; **Failed files…** lists every one. Their originals stay. |
+| ✖ *… and N more: Failed files… lists every one.* | More than twelve files failed: press **Failed files…** for the whole list. |
 | ✖ *name: pixel data cut short (… of … bytes)* | The original itself is cut short (or the copy was): look at the original. |
-| ✖ *name: a different file with this name is already there (left as it is)* | Nothing was overwritten. Look at both files. |
+| ✖ *name: a different file with this name is already there (left as it is)* | The file appeared after the scan (one there at the scan gives the new frame *name (2).fit*). Nothing was overwritten: scan again. |
+| ✖ *The library changed since the scan (…): nothing was copied. Press Scan again so the plan matches what the library holds now.* | A target folder, a dark or bias set, or the library drive itself changed between Scan and Copy and verify (chapter 4). Nothing was copied: press **Scan** again. |
 | *…: replaced 51 frames shot 6 Oct 2026, with SHOBS-P masters. The old set is in the Recycle Bin (unless Windows asked to delete it for good and you said Yes).* | Chapter 5. Or *… (now in …\_Replaced <date-time>).* where there is no Recycle Bin, or *…: replaced the old set (already gone).* when it had been removed by hand, or *… Part of the old set is in …\_Replaced <date-time>; the rest is in the Recycle Bin (…).* when the Recycle Bin took only part of it. |
 | ✖ *N files verified (…), but a set was not moved in: see below.* | A dark or bias set's replacement stopped; the note below says where each part is. |
 | ✖ *Copying stopped: N files verified (…). See below.* | Something unexpected stopped the run; the note below and `data.log` say what. The files verified so far are in the library. |
@@ -133,14 +137,15 @@ only to tell you off afterwards.
 | *Called off: N files copied and verified before the stop; nothing half-copied was left.* | **Cancel** stopped it; the frames already done are in the library. |
 | ✔ *Deleted N originals from the source.* · *Stopped: N originals deleted, K kept.* | Chapter 6. |
 | *Deleted M originals from the source. N originals kept on the source: their library copies were moved or changed after the copy was proven, so SHOBS-DATA would not delete them.* | A copy was moved or changed after copying (by hand, say): SHOBS-DATA keeps the original. Nothing is lost. |
-| ⚠ *N originals could not be deleted (…); they are still on the source.* | Windows would not delete them (in use, or read-only): they are still there. Delete them by hand if you want the room. |
-| **Replace with a smaller set?** | A new dark or bias set has fewer frames than the library's (chapter 5). A set at least as big replaces the old one without asking. |
+| ⚠ *N originals could not be deleted (…); they are still on the source.* | The computer would not delete them (in use, or read-only): they are still there. Delete them by hand if you want the room. |
+| ✖ *N originals kept: they or their copies read differently the second time (…). The library copy may be bad: …* | Chapter 6: a copy or its original gave another checksum when read again just before deleting. Delete those library copies, check the drive, card reader and cable, and ingest the originals again. |
+| **Replace with a smaller set?** · **Replace a set shot at other settings?** · **Replace these sets?** | A new dark or bias set has fewer frames than the library's, or was shot at another gain, offset, binning or temperature (chapter 5). A set at least as big, at the same settings, replaces the old one without asking. |
 | ✖ *Something went wrong: … Details are in …data.log.* | A fault in SHOBS-DATA: please send `data.log` (chapter 9). |
 | ✖ *Could not write the ledger in …: …* | Marking a ledger row (or adding or removing one) failed: the drive is read-only, unplugged, or the folder is not yours to write. Nothing was changed; fix that and try again. |
-| ✖ *Marked N results sent; not written for …* | Mark pending as sent… wrote every night it could; the night named (and any others, in `data.log`) was not changed: its drive refused, or its ledger file can't be read (*… can't be read, so nothing was written*). |
+| ✖ *Marked N results sent; not written for …* | Mark pending as sent… wrote every night it could; the night named (and, when there are more, every one in the **Not marked sent** window that opens) was not changed: its drive refused, or its ledger file can't be read (*… can't be read, so nothing was written*). |
 | ⚠ *ledger file unreadable* (Sent column) · ⚠ *night_ledger.json could not be read …* · ⚠ *night_ledger.json is not a ledger this version of SHOBS-DATA understands …* · ⚠ *night_ledger.json: row 2 has the status 'Sent' …* · *… names both a file and a row id* · *… has a key '_extra' SHOBS-DATA can't use* (and the like, naming the row) · ⚠ *the night folder … can't be reached* (a night's page) | The night's ledger file is damaged, from a newer SHOBS-DATA, holds a row it can't understand, or its drive went away. It is never written over: open it in Notepad to fix the row named, or rename it to start the night's ledger afresh, then **Read the library again**. |
-| ⚠ *The night's ledger file can't be read, so nothing was written: …* | The file was damaged after the library was read. Nothing was changed; the ledger buttons are now greyed. Fix it as above. |
-| ⚠ *… with a ledger file that can't be read* (Catalogue status bar) | How many nights shown have such a file; they are not counted as pending. |
+| ⚠ *The night's ledger file can't be read, so nothing was written: …* | The file was damaged after the library was read. Nothing was changed; the ledger buttons are now grayed. Fix it as above. |
+| ⚠ *… with a ledger file that can't be read* (Catalog status strip) | How many nights shown have such a file; they are not counted as pending. |
 | ⚠ *Its ledger could not follow the new name (…): its rows still name Ouput.* | After **Rename Ouput to Output** the ledger could not be updated (it can't be read, or the drive refused). Its sent rows show as *gone*; fix the ledger file, or mark the rows again. |
 | *Marked N results sent (…). 1 night left alone: its ledger file can't be read.* (*N nights … their ledger files …*) | Mark pending as sent… skipped the nights whose ledger can't be read. |
 

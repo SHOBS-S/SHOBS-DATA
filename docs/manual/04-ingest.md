@@ -66,8 +66,12 @@ The line under **Source** then says what it found, for example *E:\  (ASISSD): 5
 a flat set goes with two targets it is copied to both, and the line adds how many copies that makes.
 
 > **Note:** A source inside the library's own folders (Exoplanet, Variables, Discovery, Darks, Bias, Unsorted), or the
-> library itself, cannot be scanned: **Scan** is greyed and says why. A capture folder elsewhere on the library's drive
+> library itself, cannot be scanned: **Scan** is grayed and says why. A capture folder elsewhere on the library's drive
 > (say `W:\Incoming` with the library `W:\`) is fine.
+>
+> **Scan** is also grayed while the library itself cannot be reached (a drive not plugged in): *The library W:\ cannot
+> be reached (is its drive plugged in?). Scan once it is there…* A scan has to see what the library holds, or every
+> target would look new and every dark or bias set empty.
 
 ## 2. Check the table
 
@@ -101,7 +105,7 @@ The columns:
   empty **Output** folder beside Lights and Flats, ready for SHOBS-P's results.
 - **State**: *Ready*, or *Replaces the old set* for darks and bias (chapter 5); while copying, how far it has got.
 
-Hover over a column heading for what it means. On a small screen (a 1366 × 768 laptop) every column keeps its width and a scrollbar under the table lets you slide sideways; the Catalogue's tables do the same.
+Hover over a column heading for what it means. On a small screen (a 1366 × 768 laptop) every column keeps its width and a scrollbar under the table lets you slide sideways; the Catalog's tables do the same.
 
 ### Choosing the rows to copy
 
@@ -122,7 +126,7 @@ when the first one was ticked, and ticks them all when it was not.
   for the other target.
 - An unticked **darks** or **bias** row is left out of the dark checks, as if it were not in the source: the checks
   then say what your library already has.
-- **Copy and verify (N files)** counts the ticked files only. With every row unticked it is greyed (*Every row is
+- **Copy and verify (N files)** counts the ticked files only. With every row unticked it is grayed (*Every row is
   unticked: tick the rows to copy.*). A note under the table says how many files the unticked rows leave on the source.
 
 Your ticks are kept when **Name fixes…** reads the source again.
@@ -130,7 +134,9 @@ Your ticks are kept when **Name fixes…** reads the source again.
 ### How a target finds its folder
 
 1. **By name.** A library folder of the same name: spaces, hyphens and case are ignored, and so is a planet letter
-   after a number (*TOI-2046 b* matches *TOI-2046b*, *HD 219134 b* matches *HD219134*).
+   after a number (*TOI-2046 b* matches *TOI-2046b*, *HD 219134 b* matches *HD219134*) or standing alone in lower case
+   (*55 Cnc e* matches *55 Cnc*). A supernova's or transient's letters are part of its name (*SN 2024b* and
+   *SN 2024c* stay two targets), and so is a star's capital (*Alpha Cen B*).
 2. **By sky position**, when no folder has that name: SHOBS-DATA knows where each target folder in your library
    points (from one of its lights), and lights pointing within 0.3° of one go into that folder, whatever the OBJECT
    name says.
@@ -226,7 +232,7 @@ field* whose lights say *Alpha Lyr*) only when no other folder has that name.
 **Name fixes…** (beside Cancel) lists each group: its frames and times (your computer's clock, as on the ASIAIR's
 file names), the name on them, where they point, how far that
 is from each target, and where they are filed (with *OBJECT left as shot* where it is). Untick a group to file it by its name instead; **OK** reads the source
-again so its flats and darks follow. The button is greyed (*No name fixes in this scan*) when every light points where
+again so its flats and darks follow. The button is grayed (*No name fixes in this scan*) when every light points where
 its name says.
 
 ![The Name fixes window](images/04-name-fixes.png)
@@ -269,20 +275,26 @@ astrometric or photometric calibration of a raw frame does not count.
 
 ## 3. Copy and verify
 
-The button says how many files will be copied, for example **Copy and verify (506 files)**. It is greyed, with the
+The button says how many files will be copied, for example **Copy and verify (506 files)**. It is grayed, with the
 reason on hover, while there is nothing to copy or the library has no room:
 *Not enough room in the library: it needs 21.4 GB and 12.0 GB is free.*
 
 ![Copying and verifying](images/04-copying.png)
 
 Two different frames that would get the same name in one folder (two capture runs both numbering from 0001) are both
-kept: the second becomes *name (2).fit*, and a note under the table says so (*…: both are kept, the second as
-"name (2).fit"*).
+kept: the second becomes *name (2).fit*, and a note under the table says so (*…: both are kept, the new one as
+"name (2).fit"*). The same goes for a different exposure already in the night folder under that name (the night came
+in from two sources, say): the new frame becomes *name (2).fit* (1.1.0; it used to fail). An identical copy already
+there is not "another": it is found as *already there*.
 
-If a dark or bias set would replace a bigger old one, SHOBS-DATA asks first (chapter 5). Then it copies, one file at a time.
+If a dark or bias set would replace a bigger old one, or one shot at other settings, SHOBS-DATA asks first (chapter
+5). Just before copying it reads the library again: if it changed since the scan (a dark set added by hand, a new
+target folder, the drive unplugged and back), nothing is copied and the status strip says *✖ The library changed
+since the scan (…): nothing was copied. Press Scan again so the plan matches what the library holds now.* Then it
+copies, one file at a time.
 The busy bar says *Copying and verifying: file 453 of 506 (TOI-2046 b, 29Nov26)…*, the table's **State** column shows
 each row's progress, and **Cancel** stops after the current file. While it runs, Browse, Scan and the other pages are
-greyed. Closing the window while it copies asks first (**Keep going** or **Stop and close**); stopping waits for the
+grayed. Closing the window while it copies asks first (**Keep going** or **Stop and close**); stopping waits for the
 current file, so nothing half-copied is left.
 
 ### What "verified" means
@@ -292,6 +304,8 @@ For every frame:
 1. It is copied to a temporary name beside its final place (`….fit.part`).
 2. The copy's **size** must match the original's.
 3. The copy is **read back** whole and its **SHA-256 checksum** must match the original's, read as it was copied.
+   (This read-back can come from the computer's memory rather than the drive, so it proves what was sent to the
+   drive. What the drive kept is proven again before any original is deleted: chapter 6.)
 4. Its **header** must read to its END card, and its **pixel data** must be all there (the size BITPIX and NAXIS
    promise) and **decode** (Astropy). Astropy's warnings (a stray non-ASCII character in a header value, say) do not
    fail a frame: by then the copy is proven identical to the original byte for byte.
@@ -303,19 +317,21 @@ copy's pixel data is byte for byte the original's and every other header card un
 against its own checksum.
 
 A file of the same name already in the library is compared, not overwritten: an identical one counts as verified
-(*already there*), a different one is left as it is and the frame is listed as ✖ *a different file with this name is
-already there*.
+(*already there*). A different one found at the scan gets the new frame named *name (2).fit* (above); one that
+appears between the scan and the copy is left as it is and the frame is listed as ✖ *a different file with this name
+is already there*.
 
 The originals are only read, never changed.
 
 ## 4. When it is done
 
 The status strip says, for example, *✔ Done: all 506 files copied and verified (21.4 GB, 6 min 12 s).* Frames that did
-not verify are listed under the table with the reason, and the whole list is in `data.log` (chapter 9). If one frame
+not verify are listed under the table with the reason (the first twelve); **Failed files…** under them opens a window
+listing every one, with its full path and reason. If one frame
 of a target fails, the target's other frames are still copied; a dark or bias set is all or nothing (chapter 5). An
 `ingest_log.txt` in each night folder lists what came in.
 
-Then SHOBS-DATA asks whether to delete the originals (chapter 6). **Copy and verify** stays greyed (*Done. Scan again to
+Then SHOBS-DATA asks whether to delete the originals (chapter 6). **Copy and verify** stays grayed (*Done. Scan again to
 copy more.*) until you scan again.
 
 ---

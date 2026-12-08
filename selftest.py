@@ -213,7 +213,7 @@ def s3m3_catalogue():
     cat = catalogue.read(lib)
     check("reading the library changes nothing in it", snapshot() == before)
     labels = sorted((n.target, n.night_label) for n in cat.nights)
-    check("the catalogue finds every night, dated by its lights (noon to noon), not by its folder's name",
+    check("the catalog finds every night, dated by its lights (noon to noon), not by its folder's name",
           labels == [("HD219134", "30Nov26"), ("HD219134", "5Oct26"), ("TOI-2046b", "5Oct26")])
     n = next(n for n in cat.nights if n.night_label == "30Nov26")
     check("a results folder spelled 'Ouput' is flagged", catalogue.results_words(n).startswith("⚠ In a folder named Ouput"))
@@ -338,7 +338,7 @@ def s3m5_quality():
     check("four clouded frames found, about 1 mag each", res["n_cloud"] == 4 and
           all(abs(v - 1.0) < 0.15 for v in lost[4:8]), str([round(v, 2) for v in lost]))
     check("the meridian flip is named, not taken for cloud", res["gaps"] and res["gaps"][0]["meridian_flip"])
-    check("verdict ✔ Worth reducing (4 of 24 cloud-hit is under the default 20 %)", res["verdict"] == qc.OK,
+    check("verdict Worth reducing (4 of 24 cloud-hit is under the default 20 %)", res["verdict"] == qc.OK,
           res["verdict"])
     qc.write(folder, res)
     check("the results file reads back", qc.read(folder)["verdict"] == res["verdict"])
@@ -406,7 +406,7 @@ def main() -> None:
     section("2  Names and nights", s2_names)
     section("3  A whole ingest (synthetic SSD and library)", s3_ingest)
     section("3b M2: fixing what the capture got wrong", s3m2_fix)
-    section("3c M3: the catalogue", s3m3_catalogue)
+    section("3c M3: the catalog", s3m3_catalogue)
     section("3d M4: the ledger", s3m4_ledger)
     section("3e M5: the quality check", s3m5_quality)
     section("4  The window", s4_window)

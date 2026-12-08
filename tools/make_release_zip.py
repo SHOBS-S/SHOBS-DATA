@@ -17,7 +17,7 @@ It refuses to build when:
   * a shared file differs from shared_manifest.json (the self-test's own check would fail: run the build kit's
     sync_shared.py, never edit the file here), or the manifest names a file the zip does not hold;
   * tests/synth.py or tests/__init__.py is missing;
-  * README.md's title line or CITATION.cff does not carry settings.APP_VERSION.
+  * README.md's versions paragraph (**Version X**) or CITATION.cff does not carry settings.APP_VERSION.
 The list of files is printed, so check it against the previous release before attaching the zip.
 """
 from __future__ import annotations
@@ -111,11 +111,11 @@ def gate(src: str, names: list) -> list[str]:
         problems.append("settings.py has no APP_VERSION line")
     else:
         with open(os.path.join(src, "README.md"), encoding="utf-8") as fh:
-            head = fh.read(400)
+            head = fh.read(3000)
         with open(os.path.join(src, "CITATION.cff"), encoding="utf-8") as fh:
             cff = fh.read()
-        if ver not in head.split("\n\n", 1)[0] and f"version {ver}" not in head:
-            problems.append(f"README.md does not say version {ver} at the top (bump it for the release)")
+        if f"**version {ver}**" not in head.lower():
+            problems.append(f"README.md does not open its versions with **Version {ver}** (bump it for the release)")
         if not re.search(rf'^version:\s*"?{re.escape(ver)}"?\s*$', cff, re.M):
             problems.append(f"CITATION.cff's version is not {ver} (bump it for the release)")
     return problems

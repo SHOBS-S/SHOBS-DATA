@@ -1396,4 +1396,4 @@ def summary(cat: Catalogue, shown: list) -> str:
     bad = sum(1 for n in shown if n.ledger_problem)
     if bad:
         lead += f"; ⚠ {ingest.nof(bad, 'night')} with a ledger file that can't be read"
-    return f"Catalogue: {lead}."
+    return f"Catalog: {lead}."

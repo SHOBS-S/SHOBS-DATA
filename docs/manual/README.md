@@ -1,13 +1,16 @@
-# SHOBS-DATA User's Manual (version 1.0.1)
+# SHOBS-DATA User's Manual (version 1.1.0)
 
 **Shiloh Hill Observatory Data Ingest and Library (SHOBS-DATA)**
 *Brings each night's frames into your library, every copy proven against its original.*
 
-> 1.0.1 edition, December 2026: the citation now gives SHOBS-DATA's Zenodo DOI (chapter 13). 1.0.0 was the first
+> 1.1.0 edition, December 2026: the four-app review's fixes (safer darks, bias and originals; the Quality check
+> grouped by night or target; plain verdict words; night names everywhere and a site clock; the shared setup and start
+> files), SHOBS-SCHED finding a night's lights in your library, and a glossary (chapter 1 lists them). 1.0.1 gave the
+> citation SHOBS-DATA's Zenodo DOI (chapter 13). 1.0.0 was the first
 > release. Six milestones: M6 (SHOBS-P and SHOBS-FLUX read your library and the quality check), M5 (the quality check of
-> a night's frames before you reduce them), M4 (the ledger of where each night's results went), M3 (the catalogue of
+> a night's frames before you reduce them), M4 (the ledger of where each night's results went), M3 (the catalog of
 > every night in your library), M2 (fixing what the capture got wrong) and M1 (verified ingest). Written for SHOBS-DATA
-> 1.0.1 and checked against the program. Each chapter is its own file in this folder; this page is the table of
+> 1.1.0 and checked against the program. Each chapter is its own file in this folder; this page is the table of
 > contents.
 
 ## Part 1: Getting started
@@ -32,23 +35,25 @@
 
 ## Part 3: Reference
 
-8. **[The busy bar, buttons and messages](08-messages.md)**: the busy bar, greyed buttons and their reasons, every
+8. **[The busy bar, buttons and messages](08-messages.md)**: the busy bar, grayed buttons and their reasons, every
    message and what to do about it.
 9. **[Troubleshooting](09-troubleshooting.md)**: the self-test log, `data.log`, a frame that will not verify, a target
    that went to the wrong folder, starting afresh.
 
 ## Part 4: Your library
 
-10. **[The Catalogue](10-catalogue.md)**: every night in your library, grouped by night or by target, finding a star,
+10. **[The Catalog](10-catalogue.md)**: every night in your library, grouped by night or by target, finding a star,
     a night's own page, night notes, the series that hold each night, links that show where each file is, and the
     **ledger**: where each night's results went and what is still pending.
 11. **[The quality check](11-quality-check.md)**: checking a night's frames before you reduce them: clouds, the sky,
     star size and shape, the target and gaps; the verdicts; what each check does; checking a folder outside the
     library.
-12. **[With SHOBS-P and SHOBS-FLUX](12-with-shobs-p-and-flux.md)**: what the other programs read from SHOBS-DATA (the
-    library folder and each night's quality check), what they do with it, and what stays the same without SHOBS-DATA.
+12. **[With SHOBS-P, SHOBS-SCHED and SHOBS-FLUX](12-with-shobs-p-and-flux.md)**: what the other programs read from
+    SHOBS-DATA (the library folder, each night's quality check, a target's night for SHOBS-SCHED), what they do with
+    it, and what stays the same without SHOBS-DATA.
 
 ## Part 5: About
 
 13. **[Credits, citing and new versions](13-credits-and-new-versions.md)**: the Credits and sources page, how to cite
     SHOBS-DATA, and the new-version check.
+14. **[Words used in this manual](14-glossary.md)**: the words SHOBS-DATA uses, in one place.

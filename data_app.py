@@ -1,7 +1,7 @@
 """SHOBS-DATA: Shiloh Hill Observatory Data Ingest and Library.
 
 Pages: Ingest (scan a source, check where each night goes, Copy and verify; its Ingest history… window lists every
-ingest), Quality check (M5, greyed until then), Catalogue (every night, its results and, M4, the ledger of where they
+ingest), Quality check (M5, grayed until then), Catalog (every night, its results and, M4, the ledger of where they
 went), Settings (the library and the night-folder names; also the first-run page). The work is in ingest.py,
 catalogue.py and ledger.py; this file is only the window.
 House rules: one busy bar at the lower left with words (counts in the words); every button darkens when pressed and
@@ -33,14 +33,14 @@ from style import px
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 APP_USER_MODEL_ID = "ShilohHill.SHOBS-DATA"
-PAGES = ("Ingest", "Quality check", "Catalogue", "Settings")
+PAGES = ("Ingest", "Quality check", "Catalog", "Settings")
 QUALITY_PAGE = PAGES.index("Quality check")
 SETTINGS_PAGE = PAGES.index("Settings")
 WELCOME_SUBTITLE = "Where your library is and how night folders are named."
 SUBTITLES = {
     "Ingest": "Copy a night's frames from the ASIAIR, the camera's own storage or any folder into your library, each "
               "copy proven against its original. The originals are never changed.",
-    "Catalogue": "Every night in the library and where its results went. Folders filed by hand count too. Click any "
+    "Catalog": "Every night in the library and where its results went. Folders filed by hand count too. Click any "
                  "folder or file name to see where it is.",
     "Quality check": "Looks at every light frame of the nights you tick, before you reduce them: clouds, the sky, star "
                      "size and shape, the target, gaps. Runs only when you press Run checks; the limits are on the "
@@ -2213,7 +2213,7 @@ class CataloguePage:
         self.app.jobs.run(lambda step, cancel: catalogue.read(lib, step, cancel), self.read_done, "Reading the library")
 
     def on_page(self) -> bool:
-        return getattr(self.app, "page_index", None) == PAGES.index("Catalogue")
+        return getattr(self.app, "page_index", None) == PAGES.index("Catalog")
 
     def read_done(self, cat, exc):
         line = self.app.status_var.get()
@@ -2424,8 +2424,8 @@ class CataloguePage:
         if self.app.testing:
             path = self.app.answers.pop(0) if self.app.answers else ""
         else:
-            path = filedialog.asksaveasfilename(parent=self.app, title="Export the catalogue", defaultextension=".csv",
-                                                initialfile="SHOBS-DATA catalogue.csv",
+            path = filedialog.asksaveasfilename(parent=self.app, title="Export the catalog", defaultextension=".csv",
+                                                initialfile="SHOBS-DATA catalog.csv",
                                                 filetypes=[("CSV", "*.csv")])
         if not path:
             return
@@ -2444,7 +2444,7 @@ class CataloguePage:
     def _build_night(self, f):
         top = ttk.Frame(f, style="Card.TFrame")
         top.pack(fill=tk.X)
-        ttk.Button(top, text="← Catalogue", command=self.back).pack(side=tk.LEFT)
+        ttk.Button(top, text="← Catalog", command=self.back).pack(side=tk.LEFT)
         self.night_title = tk.StringVar()
         ttk.Label(top, textvariable=self.night_title, style="Section.TLabel").pack(side=tk.LEFT, padx=(px(f, 14), 0))
         self.where_row = ttk.Frame(f, style="Card.TFrame")
@@ -3940,7 +3940,7 @@ class QualityPage:
 
     def draw(self):
         """Four strips on one time axis: starlight lost, sky level, star size, target peak; cloud-hit frames shaded,
-        gaps grey, the cloud line and the linear limit dashed."""
+        gaps gray, the cloud line and the linear limit dashed."""
         c = self.canvas
         c.delete("all")
         res = self.result

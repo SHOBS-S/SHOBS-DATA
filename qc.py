@@ -1210,14 +1210,14 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
                     extra += ", beyond the frame: see Notes"
                     notes.append(f"The target may be off the frames: the headers' pointing is {d:.1f}′ from {target} "
                                  f"(where the telescope was sent, not proof of where the frames landed), farther than "
-                                 f"the frame reaches ({diag:.0f}′ from its centre to a corner). Look at a frame before "
+                                 f"the frame reaches ({diag:.0f}′ from its center to a corner). Look at a frame before "
                                  "reducing.")
                     edge_note = True
                 elif d > short * 0.8:
                     extra += ", near the frame's edge: see Notes"
                     notes.append(f"The target may sit near or past the frames' edge: the headers' pointing is {d:.1f}′ "
                                  f"from {target} (where the telescope was sent, not proof of where the frames landed), "
-                                 f"and the frame reaches {short:.0f}′ from its centre to its nearer edges. Look at a "
+                                 f"and the frame reaches {short:.0f}′ from its center to its nearer edges. Look at a "
                                  "frame before reducing.")
                     edge_note = True
             if not edge_note:

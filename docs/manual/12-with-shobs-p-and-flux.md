@@ -1,13 +1,14 @@
-# 12. With SHOBS-P and SHOBS-FLUX
+# 12. With SHOBS-P, SHOBS-SCHED and SHOBS-FLUX
 
 SHOBS-DATA works on its own, and so do SHOBS-P, SHOBS-SCHED and SHOBS-FLUX: none of them needs the others. When you use
-SHOBS-DATA beside SHOBS-P (2.4.0 or later) or SHOBS-FLUX (1.2.0 or later), they read two things from it. They only
-read: nothing they do changes SHOBS-DATA's files, your library or a frame.
+SHOBS-DATA beside SHOBS-P (2.4.0 or later), SHOBS-SCHED (1.5.0 or later) or SHOBS-FLUX (1.2.0 or later), they read
+from it: your library folder, a night's quality check, and (SHOBS-SCHED) where a target's night is in your library.
+They only read: nothing they do changes SHOBS-DATA's files, your library or a frame.
 
 ## Your library folder
 
 The library you chose on the Welcome page (chapter 3; **Settings** to change it) is kept in `data_settings.json` in the
-SHOBS data folder (`.shobs` in your user folder), the same folder the other programs already share.
+SHOBS data folder (`.shobs` in your user folder), where the other programs look for it.
 
 - **SHOBS-P**: the **Browse** buttons on the Input page, **Master file…**, **Load series…**, **Add series…** and the
   report pickers open in your library when their box is empty or names no folder that is there.
@@ -15,6 +16,15 @@ SHOBS data folder (`.shobs` in your user folder), the same folder the other prog
   its own to start from.
 
 If the library is on a drive that is not plugged in, the pickers simply open where they always did.
+
+## A night's lights, for SHOBS-SCHED
+
+When you mark a block **Done** or **Partial** in SHOBS-SCHED (1.5.0), it fills the block's **Lights** folder for you
+from your library: the target's night folder (found by the target's name or any of its aliases, spelled as SHOBS-DATA
+matches names, chapter 4) for the night the block was planned on, and in it the **Lights** folder. Your own night
+folder is preferred to a MicroObservatory one of the same night (`4Dec26` before `4Dec26 MOBS`). Every night-folder
+style is understood, the ones named by hand too (chapter 3). With no library, or no such night, SHOBS-SCHED asks as it
+always did.
 
 ## A night's quality check
 
@@ -45,7 +55,18 @@ folder used again for another night
 keeps the old result: when none of the folder's frames is one the check looked at, the old result is not used).
 Frames added to a night after its check are not judged; SHOBS-P says how many.
 
+The verdict's words are the same in all three programs (1.1.0): *worth reducing*, *marginal*, *not worth reducing*.
+
 ## For the curious: the link file
 
-The reading is done by one small file, `shobs_data_link.py`, which SHOBS-DATA keeps and SHOBS-P and SHOBS-FLUX carry
-an identical copy of (link format 1.0.0). Each program's tests check that its copy matches what SHOBS-DATA writes.
+The reading is done by one small file, `shobs_data_link.py`, which every SHOBS program carries. All the files the four
+programs share (this one, the camera-profile file, the new-version check and the setup and start files) now come from
+one master, and each program's `shared_manifest.json` lists the exact copy it was built with; the self-test's last
+section checks them (chapter 2). SHOBS-DATA 1.1.0 carries link version 1.2.0: plain verdict words, and more
+night-folder and target names understood. A program built with an older copy (SHOBS-FLUX 1.2.0 carries 1.0.0)
+works the same with SHOBS-DATA 1.1.0: it calls only what its own copy has, and the results file is unchanged
+(format 1).
+
+---
+
+Previous: [11. The quality check](11-quality-check.md) · Next: [13. Credits, citing and new versions](13-credits-and-new-versions.md)
