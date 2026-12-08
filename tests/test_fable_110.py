@@ -453,3 +453,36 @@ def test_r2_1_a_name_fixed_light_touched_later_is_not_filed_twice(world, monkeyp
         hd[0].header["OBJECT"] = "HD 219134"
         hd[0].header["PLTSOLVD"] = True
     assert not ingest._taken_by_another(g, f, "Lights", g.names[f.path])
+
+
+# ---- 1.1.0 reshoot nit: the State column never promises a replacement the question may not make --------------------
+def _state(g):
+    import types
+    import data_app
+    page = types.SimpleNamespace(is_on=lambda *_a: True, running=False, result=None)
+    return data_app.IngestPage.state_words(page, g)
+
+
+@pytest.mark.parametrize("gain,n,want", [(0, 3, "Asks before replacing"),       # other settings
+                                         (100, 40, "Asks before replacing"),    # smaller than the library's set
+                                         (100, 2, "Replaces the old set")])     # same setup, at least as many
+def test_reshoot_state_says_when_a_set_is_asked_about(world, gain, n, want):
+    src, lib = world
+    _darks_at(lib, gain=gain, temp=-10, n=n)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    g = next(g for g in plan.groups if g.kind == "darks")
+    assert g.old_frames == n
+    assert _state(g) == want
+    assert (want == "Replaces the old set") == ingest.replaces_quietly(g)
+
+
+def test_reshoot_question_names_only_what_differs(world):
+    src, lib = world
+    _darks_at(lib, gain=0, temp=-10)            # only the gain differs from the SSD's darks
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    g = next(g for g in plan.groups if g.kind == "darks")
+    assert g.setup_change == "gain 100 in the new set; gain 0 in the library's"
+    _darks_at(lib, gain=0, temp=-20)            # gain and set-point both
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    g = next(g for g in plan.groups if g.kind == "darks")
+    assert g.setup_change == "gain 100, -10 °C in the new set; gain 0, -20 °C in the library's"

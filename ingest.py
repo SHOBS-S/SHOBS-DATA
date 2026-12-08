@@ -377,6 +377,7 @@ class Group:
     folder: str = ""             # the night folder / Darks\\<exp> / Bias / Unsorted\\<night>
     old_set: list = field(default_factory=list)          # darks/bias: what a replacement takes away
     setup_change: str = ""                                # 1.1.0 (DATA-2): "gain 0, -20 °C here; gain 100, -10 °C there"
+    old_frames: int = 0                                   # 1.1.0 reshoot nit: the library set's frame count at scan time
     names: dict = field(default_factory=dict)            # source path → file name in the library (unique per folder)
     note: str = ""
     checks: list = field(default_factory=list)           # M2: (short words for the table, the full sentence)
@@ -830,6 +831,7 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
             if g.kind in ("darks", "bias"):
                 g.old_set = old_set(g.folder, g, step, cancel)
                 g.setup_change = setup_change(g) if g.old_set else ""
+                g.old_frames = old_count(g) if g.old_set else 0
         plan.library_seen = library_seen(plan)
     except Cancelled:
         plan.groups.clear()
@@ -1975,11 +1977,19 @@ def setup_change(g: Group) -> str:
     new, old = _setup_of(g.frames), _setup_of(olds)
     new.update(_camera_of([f.path for f in g.frames]))     # Fable review R1-5: another camera or frame size too
     old.update(_camera_of([f.path for f in olds]))
-    differs = any(new[k] is not None and old[k] is not None and new[k] != old[k]
-                  for k in ("gain", "offset", "binning", "camera", "size"))
+    keys = [k for k in ("camera", "gain", "offset", "binning", "size")
+            if new[k] is not None and old[k] is not None and new[k] != old[k]]
     if new["temp"] is not None and old["temp"] is not None and abs(new["temp"] - old["temp"]) > DARK_TEMP_NOTE:
-        differs = True
-    return f"{setup_words(new)} in the new set; {setup_words(old)} in the library's" if differs else ""
+        keys.append("temp")
+    if not keys:
+        return ""
+    # 1.1.0 reshoot nit: only what differs is named ("gain 100 in the new set; gain 0 in the library's"), as the
+    # manual shows; the rest of the setup is the same and only buried the difference
+    if "camera" in keys or "size" in keys:             # another camera or frame size: name the cameras too
+        keys.append("camera_name")
+    pick = (lambda su: {k: (su.get(k) if k in keys else (1 if k == "binning" else None))
+                        for k in ("gain", "offset", "binning", "temp", "camera_name", "size")})
+    return f"{setup_words(pick(new))} in the new set; {setup_words(pick(old))} in the library's"
 
 
 def _camera_of(paths: list) -> dict:

@@ -358,8 +358,9 @@ def test_quality_page_runs_checks_and_shows_the_night(app, tmp_path):
     app.update()
     assert q.canvas.find_all()                                          # the strips were drawn
     # checked: Run checks greyed for it, Check again works on the selection
-    q.toggle([iid])
-    assert q.run_button.instate(["disabled"]) and "Check again" in q.run_why()
+    q.toggle([iid])                      # 1.1.0 (reshoot nit): a checked night's box never ticks, and says why
+    assert q.tree.set(iid, "tick") == data_app.TICK_OFF and q.items[iid]["folder"] not in q.ticked
+    assert "Check again" in app.status_var.get() and q.run_button.instate(["disabled"])
     q.tree.selection_set([iid])
     assert not q.again_button.instate(["disabled"])
     # Show: Not checked keeps the night just checked listed until Refresh (John 4 Dec), then hides it
@@ -564,13 +565,14 @@ def test_review_window_cases(app, tmp_path):
     q.fill()
     assert app.jobs.wait(30)
     iid = next(iter(q.items))
-    q.toggle([iid])
-    assert q.run_button.instate(["disabled"]) and "newer SHOBS-DATA" in q.run_why()
+    q.toggle([iid])                      # 1.1.0 (reshoot nit): its box does not tick; the status says why
+    assert q.run_button.instate(["disabled"]) and "newer SHOBS-DATA" in app.status_var.get()
     q.tree.selection_set([iid])
     assert "newer SHOBS-DATA" in q.again_why()
     os.remove(os.path.join(folder, qc.RESULT_NAME))
     q.fill()
     assert app.jobs.wait(30)
+    q.toggle([next(iter(q.items))])      # not checked now: its box ticks
     # S8: a tick hidden by Show says so
     q.show.set("Checked")
     q.fill()

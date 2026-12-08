@@ -1477,6 +1477,10 @@ class IngestPage:
                 return "Waiting (replaces the old set)"
             return g.state if g.state != "Ready" else "Waiting"
         if g.kind in ("darks", "bias") and g.old_set:
+            # 1.1.0 (reshoot nit): a set that will be asked about (smaller, or shot at other settings) says so, so
+            # the table never promises a replacement the question may not make (counts read at scan time)
+            if g.setup_change or len(g.frames) < g.old_frames:
+                return "Asks before replacing"
             return "Replaces the old set"
         warn = g.note.startswith("⚠") or any(c[1].startswith("⚠") for c in g.all_checks())
         return "Ready (see the note below)" if warn else "Ready"
@@ -3537,6 +3541,19 @@ class QualityPage:
         iids = [i for i in iids if i in self.items]       # R1-11: a heading stands for its nights not checked yet
         if not iids or self.app.jobs.busy:
             return
+        # 1.1.0 (reshoot nit): a checked night's box never ticks (the manual's rule; a tick on it only led Run checks
+        # into 'checked already'); a ticked night that has since been checked can still be unticked
+        can = [i for i in iids if self.runnable(self.items[i]) or self.items[i]["folder"] in self.ticked]
+        if not can:
+            r = self.items[iids[0]]
+            self.app.set_status("Still reading the nights' results: wait a moment." if r["result"] is self.PENDING
+                                else "Its results file was written by a newer SHOBS-DATA (or another program), so "
+                                "it is left as it is." if len(iids) == 1 and self.kept(r)
+                                else "Checked already: select it and press Check again to check it again."
+                                if len(iids) == 1 else
+                                "Those nights are checked already: select them and press Check again.")
+            return
+        iids = can
         on = self.items[iids[0]]["folder"] not in self.ticked
         for i in iids:
             (self.ticked.add if on else self.ticked.discard)(self.items[i]["folder"])

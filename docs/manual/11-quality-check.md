@@ -36,10 +36,13 @@ The Catalog shows nothing about quality. Verdicts are seen only on this page.
 2. **Tick** the nights to check: click a night's box, or select rows (Ctrl or Shift for several) and press Space.
    **Ctrl+A** selects every row. To tick every night the list shows that is not checked yet, click the **☐ Check**
    heading (it turns to ☑ when they are all ticked); click it again to untick them all. Nights that **Show** hides
-   are left as they are, and a checked night is never ticked (use **Check again** for it).
+   are left as they are, and a checked night's box never ticks (the status line says to use **Check again** for it).
    **A heading's own box** ticks every night under it that is not checked yet, or unticks them all when they are
    (Space on a selected heading does the same). Selecting a heading shows how its nights stand on the right
    (*2 nights: 1 worth reducing, 1 not checked.*).
+
+   ![Grouped by Target, a target's heading selected](images/11-quality-target.png)
+
 3. Press **Run checks (N nights)**. It checks the ticked nights that are not checked yet. The busy bar at the lower
    left counts the frames ("Checking 2Dec26 · HD219134: frame 61 of 210…"). **Stop** ends it after the current frame;
    the status line then says *Stopped after N of M nights*. A night stopped part-way is not saved; nights finished

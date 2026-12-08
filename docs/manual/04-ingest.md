@@ -103,7 +103,8 @@ The columns:
   the full sentence for anything that is not a plain ✔ is in the notes under the table (see *The checks* below).
 - **Goes to**: the folder, inside your library (its path is in the sidebar). Each target's night folder also gets an
   empty **Output** folder beside Lights and Flats, ready for SHOBS-P's results.
-- **State**: *Ready*, or *Replaces the old set* for darks and bias (chapter 5); while copying, how far it has got.
+- **State**: *Ready*, or for darks and bias *Replaces the old set* (or *Asks before replacing* for a smaller set or one shot
+  at other settings; chapter 5); while copying, how far it has got.
 
 Hover over a column heading for what it means. On a small screen (a 1366 × 768 laptop) every column keeps its width and a scrollbar under the table lets you slide sideways; the Catalog's tables do the same.
 
@@ -189,6 +190,8 @@ lights' site; the computer's time zone is used only when no frame in the source 
 
 Every scan also looks for what the capture got wrong. What it finds shows in the **Checks** column and, as a full
 sentence, under the table. ⚠ is kept for what needs you before you reduce the night; the rest are plain notes.
+
+![The checks: the Checks column (a name fix and the darks found for each night) and the notes under the table](images/04-checks.png)
 
 **Lights under the wrong name.** The ASIAIR's Autorun sometimes keeps the last target's name for the next target:
 on 13–14 October 2026 all 420 HD 219134 lights of the night came in named *HAT-P-23 b*. Its fingerprint: the
