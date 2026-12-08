@@ -17,7 +17,8 @@ It refuses to build when:
   * a shared file differs from shared_manifest.json (the self-test's own check would fail: run the build kit's
     sync_shared.py, never edit the file here), or the manifest names a file the zip does not hold;
   * tests/synth.py or tests/__init__.py is missing;
-  * README.md's versions paragraph (**Version X**) or CITATION.cff does not carry settings.APP_VERSION.
+  * README.md's versions paragraph (**Version X**) or CITATION.cff does not carry settings.APP_VERSION, or
+    CITATION.cff's date-released is not today (the release day).
 The list of files is printed, so check it against the previous release before attaching the zip.
 """
 from __future__ import annotations
@@ -121,6 +122,18 @@ def gate(src: str, names: list) -> list[str]:
     return problems
 
 
+def release_day(src: str) -> list[str]:
+    """Review R1-12: CITATION.cff's date-released is the day the release is built (set it on release day)."""
+    import datetime
+    with open(os.path.join(src, "CITATION.cff"), encoding="utf-8") as fh:
+        m = re.search(r"^date-released:\s*(\S+)", fh.read(), re.M)
+    today = datetime.date.today().isoformat()
+    if not m or m.group(1).strip("'\"") != today:
+        return [f"CITATION.cff's date-released is {m.group(1) if m else 'missing'}, not today ({today}): set it to "
+                "the release day"]
+    return []
+
+
 def main() -> int:
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -143,6 +156,7 @@ def main() -> int:
         print("data_app.py is not in %s: is --src the SHOBS-DATA folder?" % src)
         return 2
     bad += gate(src, names)
+    bad += release_day(src)
     if bad:
         for text in bad:
             print("PROBLEM: " + text)

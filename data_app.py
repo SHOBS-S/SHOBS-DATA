@@ -398,7 +398,7 @@ def ask(parent, title: str, text: str, buttons: list[tuple[str, str]], safe: str
     return answer["key"]
 
 
-def show_list(parent, title: str, intro: str, lines: list) -> None:
+def show_list(parent, title: str, intro: str, lines: list):
     """1.1.0 (Fable review DATA-13): a whole list in its own window (every failed file, every night not written), so
     the user is never sent to the log for the rest of it. Read only; it can be selected and copied."""
     win = tk.Toplevel(parent)
@@ -421,7 +421,8 @@ def show_list(parent, title: str, intro: str, lines: list) -> None:
     txt.configure(state="disabled")
     ttk.Button(body, text="Close", command=win.destroy).pack(anchor="e", pady=(px(win, 10), 0))
     win.bind("<Escape>", lambda _e: win.destroy())
-    parent.list_windows = getattr(parent, "list_windows", []) + [(title, lines)]   # tests look here
+    if getattr(parent, "testing", False):              # tests look here (never kept outside a test)
+        parent.list_windows = getattr(parent, "list_windows", []) + [(title, lines)]
     return win
 
 
@@ -957,9 +958,11 @@ class SettingsPage:
                    or self.flat_focus_value() != self.app.prefs.get("flat_focus_steps")
                    or settings.utc_offset(self.utc_offset.get()) != self.app.prefs.get("site_utc_offset"))
         self.app.prefs["library"] = os.path.normpath(self.library.get().strip())
+        if settings.utc_offset(self.utc_offset.get()) != self.app.prefs.get("site_utc_offset"):
+            self.app.catalogue_page.stale = True          # its nights are dated again by the new site clock
         self.app.prefs["site_utc_offset"] = settings.utc_offset(self.utc_offset.get())
         ingest.SITE["utc_offset"] = self.app.prefs["site_utc_offset"]
-        ingest.SITE["night_style"] = self.app.prefs["night_style"]
+        ingest.SITE["night_style"] = self.night_style.get()      # R1-2: the style just chosen, not the old one
         off = self.app.prefs["site_utc_offset"]
         self.utc_offset.set("" if off is None else f"{off:+g}")
         self.app.prefs["night_style"] = self.night_style.get()
@@ -3299,6 +3302,9 @@ class QualityPage:
 
     def fill(self, load: bool = True):
         sel = [self.items[i]["folder"] for i in self.tree.selection() if i in self.items]
+        keys = getattr(self, "group_keys", {})            # R1-11: closed headings stay closed, a heading stays picked
+        closed = {keys[g] for g in self.groups if g in keys and not self.tree.item(g, "open")}
+        sel_heads = {keys[g] for g in self.tree.selection() if g in keys}
         self.tree.delete(*self.tree.get_children())
         self.items = {}
         rows = []
@@ -3317,6 +3323,14 @@ class QualityPage:
         self._keep &= {r["folder"] for r in rows}         # check 6 N1: so do kept nights (e.g. a new library)
         self.hidden_ticked = 0
         shown = []
+        by_target = self.group.get() == "target"
+
+        def gkey(r):
+            return ("added", "") if not r["library"] else \
+                ("target", catalogue.alnum(r["target_name"]) or r["target_name"]) if by_target else ("night", r["when"])
+        everyone: dict = {}                                # R1-11: a heading counts all its nights, shown or not
+        for r in rows:
+            everyone.setdefault(gkey(r), []).append(r)
         for r in rows:
             r["result"] = self.read_result(r["folder"], r["library"])
             checked = bool(r["result"]) and not r["result"].get("problem")
@@ -3336,12 +3350,10 @@ class QualityPage:
             else:
                 words, tag = "Not checked", "none"
             shown.append((r, words, tag))
-        self.groups = {}
-        by_target = self.group.get() == "target"
+        self.groups, self.group_keys, self.group_all = {}, {}, {}
         order, members = [], {}
         for r, words, tag in shown:                   # issue #2: under a heading per night, or per target
-            key = ("added", "") if not r["library"] else \
-                ("target", catalogue.alnum(r["target_name"]) or r["target_name"]) if by_target else ("night", r["when"])
+            key = gkey(r)
             if key not in members:
                 order.append(key)
                 members[key] = []
@@ -3352,7 +3364,9 @@ class QualityPage:
             order.sort(key=lambda k: (k[0] == "added", k[1] is None, -(k[1].toordinal() if k[1] else 0)))
         for key in order:
             ms = members[key]
-            gid = self.tree.insert("", tk.END, open=True, values=("", "", ""), tags=("group",))
+            gid = self.tree.insert("", tk.END, open=key not in closed, values=("", "", ""), tags=("group",))
+            self.group_keys[gid] = key
+            self.group_all[gid] = everyone.get(key, [])
             kids = []
             for r, words, tag in ms:
                 first = (r["night_name"] if by_target else r["target_name"]) if r["library"] else r["label"]
@@ -3363,6 +3377,8 @@ class QualityPage:
             self.groups[gid] = kids
             self._head_row(gid)
         keep = [i for i, r in self.items.items() if r["folder"] in sel]
+        if not keep:
+            keep = [g for g, k in self.group_keys.items() if k in sel_heads]
         if keep:
             self.tree.selection_set(keep)
         # (John 4 Dec: no night is picked for you; the top night's details on their own said nothing)
@@ -3381,7 +3397,11 @@ class QualityPage:
         kids = [i for i in self.groups.get(gid, []) if i in self.items]
         if not kids:
             return
-        rs = [self.items[i] for i in kids]
+        rs = list(getattr(self, "group_all", {}).get(gid) or [self.items[i] for i in kids])   # R1-11: all its nights
+        for r in rs:                                      # the shown rows' answers are the newest (a live update)
+            fresh = next((self.items[i] for i in kids if self.items[i]["folder"] == r["folder"]), None)
+            if fresh is not None:
+                r["result"] = fresh["result"]
         r0 = rs[0]
         if not r0["library"]:
             name = "Added folders (not in the library)"
@@ -3393,7 +3413,8 @@ class QualityPage:
         runnable = [i for i in kids if self.runnable(self.items[i])]
         box = TICK_ON if runnable and all(self.items[i]["folder"] in self.ticked for i in runnable) else \
             TICK_OFF if runnable else ""
-        done = sum(1 for r in rs if r["result"] and r["result"] is not self.PENDING and not r["result"].get("problem"))
+        done = sum(1 for r in rs if r.get("result") and r["result"] is not self.PENDING
+                   and not r["result"].get("problem"))
         try:
             self.tree.item(gid, values=(box, name, f"{done} of {len(rs)} checked"))
         except tk.TclError:
@@ -3509,8 +3530,10 @@ class QualityPage:
         if len(iids) == 1 and iids[0] in self.groups:
             self.toggle_group(iids[0])
             return
-        iids = list(dict.fromkeys(k for i in iids for k in (self.groups.get(i) or [i])))   # a heading: its nights
-        iids = [i for i in iids if i in self.items]
+        heads = {i for i in iids if i in self.groups}
+        iids = list(dict.fromkeys(k for i in iids for k in (
+            [c for c in self.groups[i] if c in self.items and self.runnable(self.items[c])] if i in heads else [i])))
+        iids = [i for i in iids if i in self.items]       # R1-11: a heading stands for its nights not checked yet
         if not iids or self.app.jobs.busy:
             return
         on = self.items[iids[0]]["folder"] not in self.ticked
@@ -3857,7 +3880,12 @@ class QualityPage:
             self.app.set_status((f"Stopped after {len(got)} of {ingest.nof(total, 'night')}. " if stopped else "")
                                 + f"✖ {ingest.nof(len(bad), 'night')} not checked: {r['label']}: {err}."
                                 + (f" Checked {len(ok)}: {words}" if ok else "")
-                                + f" Details are in {settings.log_path()}.")
+                                + (" Every night not checked is listed in the window that opened." if len(bad) > 1
+                                   else ""))
+            if len(bad) > 1:                             # Fable review R1-9: every reason shown, never only the log
+                show_list(self.app, "Nights not checked", f"{ingest.nof(len(bad), 'night')} could not be checked; "
+                          "nothing was saved for them and any earlier result stays as it was:",
+                          [f"{r['label']}: {err}" for r, err in bad])
         elif stopped:
             self.app.set_status(f"Stopped after {len(got)} of {ingest.nof(total, 'night')}"
                                 + (f": {words}" if ok else ": nothing was saved") + ".")

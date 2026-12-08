@@ -17,7 +17,7 @@ shared with SHOBS-P and SHOBS-SCHED (kit 1.0.4). **Version 1.0.1** (December 202
 SHOBS-DATA's Zenodo DOI. **Version 1.0.0** (December 2026),
 the first release, built in six milestones: **M1** verified ingest; **M2** fixing capture mistakes (lights filed by
 where they point with OBJECT fixed in the library copy, flats matched by focus and camera angle, a dark check for every
-night, cut-short and already-calibrated frames kept apart); **M3** the catalogue (every night in the library, grouped by
+night, cut-short and already-calibrated frames kept apart); **M3** the catalog (every night in the library, grouped by
 night or by target, every file a link that shows where it is); **M4** the ledger (where each night's results went and
 what is still pending); **M5** the quality check (clouds, sky, star size and shape, the target and gaps, judged before
 you reduce a night, never touching a frame); **M6** SHOBS-P and SHOBS-FLUX read the library folder and a night's quality

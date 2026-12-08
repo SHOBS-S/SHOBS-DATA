@@ -121,6 +121,17 @@ SITE = {"utc_offset": None,      # 1.1.0 (DATA-10a): the site's UTC offset in ho
         "night_style": "start"}  # 1.1.0 (DATA-11): the night-name style from Settings, for every name the app shows
 
 
+def _at_this_site(sitelong) -> bool:
+    """Fable review R1-4: the site clock (Settings) is for your own frames. A frame whose longitude puts it more than 3
+    hours of solar time from that clock (a MicroObservatory night from Arizona, a friend's frames) keeps its own
+    longitude's night. Wrapped round the date line: Samoa's -171.8° is 0.45 h from UTC+13."""
+    if sitelong is None or not -180.0 <= sitelong <= 360.0:
+        return True
+    lon = sitelong - 360.0 if sitelong > 180.0 else sitelong
+    diff = abs(lon / 15.0 - SITE["utc_offset"]) % 24.0
+    return min(diff, 24.0 - diff) <= 3.0
+
+
 def day_name(d: date) -> str:
     """A date that is not a night (a ledger's sent date, today): 2026-12-01 for the ISO style, else 1Dec26."""
     return d.isoformat() if SITE["night_style"] == "iso" else night_name(d, "start")
@@ -133,7 +144,7 @@ def night_of(when: datetime | None, sitelong: float | None) -> date | None:
     the computer's time zone."""
     if when is None:
         return None
-    if SITE["utc_offset"] is not None:
+    if SITE["utc_offset"] is not None and _at_this_site(sitelong):
         if when.tzinfo is None:
             when = when.replace(tzinfo=timezone.utc)
         local = when.astimezone(timezone.utc) + timedelta(hours=SITE["utc_offset"])
@@ -1940,6 +1951,10 @@ def setup_words(su: dict) -> str:
         parts.append(f"bin {su['binning']}")
     if su.get("temp") is not None:
         parts.append(f"{su['temp']:g} °C")
+    if su.get("camera_name"):
+        parts.insert(0, su["camera_name"])
+    if su.get("size"):
+        parts.append(f"{su['size'][0]}×{su['size'][1]}")
     return ", ".join(parts) or "an unknown setup"
 
 
@@ -1958,10 +1973,33 @@ def setup_change(g: Group) -> str:
     if not olds or not g.frames:
         return ""
     new, old = _setup_of(g.frames), _setup_of(olds)
-    differs = any(new[k] is not None and old[k] is not None and new[k] != old[k] for k in ("gain", "offset", "binning"))
+    new.update(_camera_of([f.path for f in g.frames]))     # Fable review R1-5: another camera or frame size too
+    old.update(_camera_of([f.path for f in olds]))
+    differs = any(new[k] is not None and old[k] is not None and new[k] != old[k]
+                  for k in ("gain", "offset", "binning", "camera", "size"))
     if new["temp"] is not None and old["temp"] is not None and abs(new["temp"] - old["temp"]) > DARK_TEMP_NOTE:
         differs = True
     return f"{setup_words(new)} in the new set; {setup_words(old)} in the library's" if differs else ""
+
+
+def _camera_of(paths: list) -> dict:
+    """The camera (INSTRUME) and frame size (NAXIS1 x NAXIS2) most of these frames (up to 8 read) say."""
+    cams, sizes = [], []
+    for p in paths[:8]:
+        try:
+            h = fitsinfo.read_header(p)
+        except Exception:
+            continue
+        c = str(h.get("INSTRUME") or "").strip()
+        if c:
+            cams.append(c)
+        try:
+            sizes.append((int(h["NAXIS1"]), int(h["NAXIS2"])))
+        except (KeyError, TypeError, ValueError):
+            pass
+    pick = (lambda v: max(set(v), key=v.count) if v else None)
+    cam = pick(cams)
+    return {"camera": cam.lower() if cam else None, "camera_name": cam, "size": pick(sizes)}
 
 
 def replaces_quietly(g: Group) -> bool:
@@ -2052,13 +2090,23 @@ def _taken_by_another(g: Group, f: Frame, sub: str, name: str) -> bool:
                         and sha256_file(there) == hashlib.sha256(want).hexdigest())
         if os.path.samefile(f.path, there):
             return False
-        with fitsinfo.open_frame(f.path) as a, open(there, "rb") as b:   # the headers tell two exposures apart (their
-            return a.read(_HEAD_BYTES) != b.read(_HEAD_BYTES)            # DATE-OBS) without reading every pixel; the
-    except Exception:                                  # copy then proves the whole file. Can't tell: keep the name
-        return False                                   # (the copy refuses to overwrite a different file)
+        # Another exposure only when both say when they were taken and the times differ (Fable review R1-1: a library
+        # copy whose header was touched after ingest, by a plate solver say, is the same exposure: it must not be
+        # filed a second time as "name (2)"). Can't tell: keep the name; the copy then refuses to overwrite a
+        # different file (✖, nothing added), as before 1.1.0.
+        a, b = _exposure_time(f.path), _exposure_time(there)
+        return a is not None and b is not None and a != b
+    except Exception:
+        return False
 
 
-_HEAD_BYTES = 4 * 2880                                 # a FITS header and the start of the data
+def _exposure_time(p: str):
+    """When a frame was taken, to the second (DATE-OBS, else DATE-OBS + TIME-OBS), or None."""
+    h = fitsinfo.read_header(p)
+    t, date_only = fitsinfo.date_obs_info(h)
+    if t is None or date_only:
+        return None
+    return t.replace(microsecond=0)
 
 
 def group_site(g: Group, plan: Plan | None = None) -> float | None:
@@ -2518,17 +2566,28 @@ LIBRARY_CHANGED = ("The library changed since the scan ({what}): nothing was cop
                    "matches what the library holds now.")
 
 
-def _listing(folder: str):
-    """A folder's entries as (name, size, mtime), or None when it can't be listed (not there, or the drive away)."""
+def _listing(folder: str, fits_only: bool = False):
+    """A folder's entries as (name, size, mtime), or None when it can't be listed (not there, or the drive away).
+    Folders are (name, -1, None): what is inside them, and their times, do not count. Hidden files (.DS_Store,
+    Thumbs.db, desktop.ini) never count. fits_only (a dark or bias folder): only its FITS frames and its folders
+    (Fable review R1-3: a note dropped beside a set, or SHOBS-P building a master, is not the set changing)."""
     try:
         out = []
         with os.scandir(folder) as it:
             for e in it:
+                n = e.name
+                if n.startswith(".") or n.lower() in ("thumbs.db", "desktop.ini"):
+                    continue
                 try:
+                    if e.is_dir():
+                        out.append((n, -1, None))
+                        continue
+                    if fits_only and not n.lower().endswith(FITS_EXT):
+                        continue
                     st = e.stat()
-                    out.append((e.name, st.st_size if e.is_file() else -1, round(st.st_mtime, 3)))
+                    out.append((n, st.st_size, round(st.st_mtime, 3)))
                 except OSError:
-                    out.append((e.name, None, None))
+                    out.append((n, None, None))
         return sorted(out)
     except OSError:
         return None
@@ -2545,20 +2604,20 @@ def library_seen(plan: Plan) -> dict:
         lst = _listing(os.path.join(plan.library, w))
         seen["dir:" + w] = None if lst is None else sorted(n for n, size, _t in lst if size == -1)
     for g in plan.groups:
-        if g.kind in ("darks", "bias"):
-            seen["set:" + g.folder] = _listing(g.folder)
+        if g.kind in ("darks", "bias") and g.on and g.frames:   # R1-3: an unticked set is not copied, not asked
+            seen["set:" + g.folder] = _listing(g.folder, fits_only=True)
     return seen
 
 
 def library_changed(plan: Plan) -> str:
     """'' when the library is as the scan saw it; else a few words on what changed (DATA-1)."""
-    if not plan.library_seen:
-        return ""
+    if not plan.library_seen:                         # R1-13: a plan made without reading the library is never copied
+        return "the scan did not read it" if plan.library else ""
     now = library_seen(plan)
     if not now.get("lib"):
         return "it cannot be reached now"
-    for k, v in plan.library_seen.items():
-        if now.get(k) != v:
+    for k, v in now.items():                          # (a set unticked since the scan is not in now: not asked)
+        if k != "lib" and plan.library_seen.get(k, v) != v:
             if k.startswith("dir:"):
                 return f"the {k[4:]} folder"
             if k.startswith("set:"):
@@ -2849,7 +2908,9 @@ def note_deleted(n: int, when: str = "", source: str = "") -> None:
     path = settings.ingest_log_path()
     try:
         with open(path, encoding="utf-8") as fh:
-            lines = fh.read().splitlines()
+            lines = fh.read().split("\n")             # R1-10: as read_ingest_log splits (never splitlines)
+        if lines and lines[-1] == "":
+            lines.pop()
     except OSError:
         return
     found = None
@@ -2875,6 +2936,10 @@ def note_deleted(n: int, when: str = "", source: str = "") -> None:
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 fh.write("\n".join(lines) + "\n")
+            try:
+                os.chmod(tmp, os.stat(path).st_mode & 0o777)    # R1-10: the file keeps its own permissions
+            except OSError:
+                pass
             os.replace(tmp, path)
         except BaseException:
             _rm(tmp)

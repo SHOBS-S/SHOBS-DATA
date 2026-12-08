@@ -55,7 +55,9 @@ with a SITELAT of 0 is read as "not set" (no observatory sits there).
 
 **Near the date line**, the date on the telescope's clock can be a day off the solar one (Samoa, UTC+13; Kiritimati,
 UTC+14; the Chatham Islands, UTC+12:45): there, type the site's UTC offset in **Local time at the telescope** on the
-Settings page (chapter 7), and every night is dated by that clock instead. Leave it empty anywhere else. A frame whose DATE-OBS has a date
+Settings page (chapter 7), and every night of your own frames is dated by that clock instead (frames whose longitude
+is more than 3 hours of solar time from it, such as a MicroObservatory night from Arizona, keep their own
+longitude's night). Leave it empty anywhere else. A frame whose DATE-OBS has a date
 but no time (and no readable TIME-OBS or UT either) files under that date.
 
 | Style | Looks like |

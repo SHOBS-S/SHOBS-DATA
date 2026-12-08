@@ -345,3 +345,95 @@ def test_data16_release_gate():
     assert any("tests/synth.py" in p for p in problems) and any("shared_check.py" in p for p in problems)
     assert mz.is_app_file("tests/test_x.py") and mz.is_app_file("shared_manifest.json")
     assert not mz.is_app_file("docs/manual/x.md")
+
+
+# ---- Fable review R1 of the 1.1.0 build -------------------------------------------------------------------------------
+def test_r1_1_a_touched_header_is_the_same_exposure_not_name_2(world):
+    from astropy.io import fits
+    src, lib = world
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    res = ingest.run(plan, replace={g.label for g in plan.replacements()})
+    g = next(g for g in plan.groups if "HD" in g.label and g.kind == "target")
+    f = g.frames[0]
+    there = os.path.join(g.folder, "Lights", g.names[f.path])
+    with fits.open(there, mode="update") as hd:           # a plate solver adds a card to the library copy
+        hd[0].header["PLTSOLVD"] = True
+    again = ingest.scan(src, lib, ask_vsx=no_vsx)
+    g2 = next(g for g in again.groups if "HD" in g.label and g.kind == "target")
+    assert g2.names[f.path] == g.names[f.path]             # not "(2)": the same exposure is never filed twice
+    res2 = ingest.run(again)
+    assert f.path not in res2.verified_sources and any(p == f.path for p, _w in res2.failed)
+
+
+def test_r1_3_hidden_files_notes_masters_and_unticked_sets_do_not_stop_a_copy(world):
+    src, lib = world
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    d = os.path.join(lib, "Darks", "120 Sec")
+    open(os.path.join(d, ".DS_Store"), "wb").close()
+    open(os.path.join(d, "SHOBS-P masters", "master_bias.fits"), "wb").close()
+    open(os.path.join(lib, "Darks", "notes.txt"), "w").close()
+    assert ingest.library_changed(plan) == ""
+    open(os.path.join(lib, "Bias", "my note.txt"), "w").close()
+    b = next(g for g in plan.groups if g.kind == "bias")
+    synth.frame(os.path.join(lib, "Bias", "Bias_hand_0009.fit"), "bias", synth.datetime(2026, 10, 7, 3, 0),
+                exptime=0.0001, seed=71)
+    assert "Bias" in ingest.library_changed(plan)
+    b.on = False                                           # an unticked set is not copied: not asked
+    b.frames = []
+    assert ingest.library_changed(plan) == ""
+
+
+def test_r1_4_the_site_clock_is_for_this_sites_frames_only(monkeypatch):
+    from datetime import date, datetime, timezone
+    monkeypatch.setitem(ingest.SITE, "utc_offset", 10.0)
+    arizona = -110.88
+    t = datetime(2026, 6, 10, 4, 0, tzinfo=timezone.utc)   # 21:00 on 9 June in Arizona
+    assert ingest.night_of(t, arizona) == date(2026, 6, 9)
+    monkeypatch.setitem(ingest.SITE, "utc_offset", 13.0)
+    assert ingest._at_this_site(-171.8) and not ingest._at_this_site(arizona) and ingest._at_this_site(None)
+
+
+def test_r1_5_another_camera_is_asked(world):
+    src, lib = world
+    d = os.path.join(lib, "Darks", "120 Sec")
+    shutil.rmtree(d)
+    for i in range(3):
+        synth.frame(os.path.join(d, f"Dark_lib_{i:04d}.fit"), "dark", synth.datetime(2026, 10, 6, 15, 0),
+                    exptime=120, seed=60 + i, shape=(40, 50), extra={"INSTRUME": "QHY600M"})
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    g = next(g for g in plan.groups if g.kind == "darks")
+    assert g.setup_change and "QHY600M" in g.setup_change and not ingest.replaces_quietly(g)
+
+
+def test_r1_10_note_deleted_keeps_an_unusual_line(tmp_path):
+    import json
+    import settings
+    path = settings.ingest_log_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    odd = {"when": "w1", "source": "E:\\a\u2028b", "deleted_originals": 0}
+    mine = {"when": "w2", "source": "F:\\", "deleted_originals": 0}
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(json.dumps(odd, ensure_ascii=False) + "\n" + json.dumps(mine) + "\n")
+    ingest.note_deleted(3, "w2", "F:\\")
+    got = ingest.read_ingest_log()
+    assert got[0] == odd and got[1]["deleted_originals"] == 3
+
+
+def test_r1_12_release_day_gate(monkeypatch):
+    import sys as _sys
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    _sys.path.insert(0, os.path.join(here, "tools"))
+    try:
+        import make_release_zip as mz
+    finally:
+        _sys.path.pop(0)
+    out = mz.release_day(here)
+    assert out == [] or "date-released" in out[0]
+
+
+def test_r1_13_a_plan_without_its_library_snapshot_is_not_copied(world):
+    src, lib = world
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    plan.library_seen = {}
+    res = ingest.run(plan)
+    assert res.stale and res.copied == 0

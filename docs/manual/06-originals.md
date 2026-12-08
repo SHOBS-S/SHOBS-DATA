@@ -16,8 +16,8 @@ not copied and stay too, and so does a flat set copied to one target but unticke
 how many of each).
 
 - **Keep them** is the first choice, and the answer for Enter, Escape or closing the window. Nothing is deleted.
-- **Delete the 506 originals** deletes exactly those files from the source. The busy bar says *Deleting the
-  originals: 120 of 506…*, and the status strip then says *✔ Deleted 506 originals from the source.* **Cancel**
+- **Delete the 506 originals** deletes exactly those files from the source. The busy bar says *Checking each copy
+  again and deleting the originals: 120 of 506…*, and the status strip then says *✔ Deleted 506 originals from the source.* **Cancel**
   stops between files (*Stopped: 120 originals deleted, 386 kept.*).
 
 Just before deleting each original, SHOBS-DATA looks again for its copy in the library, at the size it was proven at

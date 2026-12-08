@@ -51,7 +51,7 @@ SHOBS-DATA reads every FITS file (`.fit`, `.fits`, `.fts`) in the source and eve
   for guiding), **Stacked** and **batch_stack_tmp** wherever they are, and **log** and **Video** at the top of the
   source. They are never copied and never offered for deleting, and a note names them (log and Video only when they
   hold FITS files). A source that is itself inside GuidingDarkLibrary, Stacked or batch_stack_tmp cannot be scanned:
-  **Scan** greys and says why. The note reads: *The ASIAIR's own folders are left alone (not copied, never deleted): the guide
+  **Scan** grays and says why. The note reads: *The ASIAIR's own folders are left alone (not copied, never deleted): the guide
   camera's dark library (GuidingDarkLibrary).* The **Plan** folder is read: the ASIAIR's plan mode keeps its lights
   there;
 - files that are not FITS (thumbnails and so on);
@@ -288,8 +288,9 @@ in from two sources, say): the new frame becomes *name (2).fit* (1.1.0; it used 
 there is not "another": it is found as *already there*.
 
 If a dark or bias set would replace a bigger old one, or one shot at other settings, SHOBS-DATA asks first (chapter
-5). Just before copying it reads the library again: if it changed since the scan (a dark set added by hand, a new
-target folder, the drive unplugged and back), nothing is copied and the status strip says *✖ The library changed
+5). Just before copying it reads the library again: if it changed since the scan (a dark frame added to a set that
+is being copied, a new target folder, the drive unplugged and back), nothing is copied (hidden files such as
+*.DS_Store*, a note beside a set, a new master in *SHOBS-P masters* and an unticked set do not count) and the status strip says *✖ The library changed
 since the scan (…): nothing was copied. Press Scan again so the plan matches what the library holds now.* Then it
 copies, one file at a time.
 The busy bar says *Copying and verifying: file 453 of 506 (TOI-2046 b, 29Nov26)…*, the table's **State** column shows

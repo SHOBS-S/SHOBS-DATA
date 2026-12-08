@@ -119,7 +119,7 @@ The right side shows the selected night:
 ## What each check does
 
 **Clouds.** Stars are matched from frame to frame through each frame's own plate solution (WCS), so a meridian flip,
-a recentre or a slowly turning field do not get in the way. Each star's light, per second of exposure (so a shorter
+a recenter or a slowly turning field do not get in the way. Each star's light, per second of exposure (so a shorter
 exposure is not taken for cloud), is compared with its own best over the night, and a frame's **starlight lost** is the
 median over its stars. Frames in another filter, gain or binning are compared only among themselves, even when the
 filters take turns; a filter with only one to three frames at a pointing is not judged (a plain note says so). Each
@@ -129,14 +129,14 @@ other filter (names such as *Rc*, *Red*, *r'* or *Sloan r* are understood). So a
 taken for cloud. The airmass comes from the header (AIRMASS) or is worked out from the site (SITELAT, SITELONG), the
 frame's center and its time; with neither, the frame is compared as it is.
 
-After a **recentre** (the field moved more than 2′) the stars sit on another part of the chip, and uncalibrated frames
+After a **recenter** (the field moved more than 2′) the stars sit on another part of the chip, and uncalibrated frames
 lose light towards the edges, so each pointing is compared within itself; only a step of more than 1 mag (more than
-the edges ever lose) is counted as cloud. After a **meridian flip with no recentre** the stars sit where they were
+the edges ever lose) is counted as cloud. After a **meridian flip with no recenter** the stars sit where they were
 (turned half a turn about the center), so the two sides are tied together: a whole side more than 0.75 mag fainter
 than the other still shows as cloud. A smaller step at the flip is the telescope, not the sky (on 2Dec26 HD 219134 the
 light stepped down 0.48 mag at the flip, and SHOBS-P's clearest frame of the night came right after it), so it is left
 out. Either way a plain note says what was found, for example *The light stepped down 0.48 mag at the meridian flip
-(19:16): taken as the telescope, not cloud (steps over 0.75 mag count as cloud).* or *The field was recentred at 21:40
+(19:16): taken as the telescope, not cloud (steps over 0.75 mag count as cloud).* or *The field was recentered at 21:40
 and the light stepped down 0.60 mag: cloud that came or went then can't be told from the move (only steps over 1 mag
 count as cloud).* When the side **before** is the fainter one the note says so (*Before the meridian flip (19:16) the
 light was 0.30 mag fainter than after it: …*). Each pointing is compared with the one just before it, and with

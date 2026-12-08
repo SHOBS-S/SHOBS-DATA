@@ -1161,8 +1161,8 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
                                         else "taken as the telescope, not cloud (steps over 0.75 mag count as "
                                              "cloud)."))
         else:
-            head = (f"The field was recentred{at} and the light stepped down {mag}" if after else
-                    f"Before the field was recentred{at} the light was {mag} fainter than after it")
+            head = (f"The field was recentered{at} and the light stepped down {mag}" if after else
+                    f"Before the field was recentered{at} the light was {mag} fainter than after it")
             notes.append(head + ": " + ("more than the edges of the frame lose, so counted as cloud." if counted
                                         else "cloud that came or went then can't be told from the move (only "
                                              "steps over 1 mag count as cloud)."))

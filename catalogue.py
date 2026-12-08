@@ -223,7 +223,7 @@ _OFFSET_RX = re.compile(r"(?<=\d)\s?([+-])(\d{2})(?::?(\d{2}))?$")   # as fitsin
 def obs_time(h: dict) -> tuple[datetime | None, float | None]:
     """(DATE-OBS as aware UTC, the offset in hours when a local time was given). MicroObservatory writes local time
     with its offset ('2026-10-23T23:45:36.129-0700'): that is honoured (and the night is then the offset's local
-    date), where fitsinfo would read it as UTC. A zero offset is UTC."""
+    date), as fitsinfo._parse_when does too (both give the same instant). A zero offset is UTC."""
     v = str(h.get("DATE-OBS") or h.get("DATE_OBS") or "").strip()
     m = _OFFSET_RX.search(v) if re.search(r"[T ]\d\d:\d\d", v) else None
     if m:

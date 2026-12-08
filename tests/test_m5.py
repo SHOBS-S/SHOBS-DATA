@@ -746,7 +746,7 @@ def test_check2_s11_cloud_after_a_recentre_is_said(tmp_path):
                         shift=(0.0, 0.0) if i < 25 else (0.0, 2.4 / 60), dim=0.0 if i < 25 else 0.6)
              for i in range(50)]
     r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
-    assert any("recentred" in n and "can't be told" in n for n in r["notes"]), r["notes"]
+    assert any("recentered" in n and "can't be told" in n for n in r["notes"]), r["notes"]
     paths = [star_frame(str(folder / "Lights" / f"L_{i:04d}.fit"), t + timedelta(minutes=2 * i), seed=i,
                         shift=(0.0, 0.0) if i < 25 else (0.0, 2.4 / 60), dim=0.0 if i < 25 else 1.5)
              for i in range(50)]
@@ -1449,3 +1449,52 @@ def test_issue2_group_by_night_and_target_and_tick_a_heading(app, tmp_path):
     assert heads == ["S033 · 2 nights", "S034 · 1 night"], heads
     s033 = next(g for g in q.groups if q.tree.set(g, "night").startswith("S033"))
     assert sorted(q.tree.set(i, "night") for i in q.groups[s033]) == ["2Dec26", "5Dec26"]
+
+
+@needs_display
+def test_r1_11_headings_keep_open_state_selection_and_tick_only_unchecked(app, tmp_path):
+    import shutil
+    import data_app
+    lib, folder = _library_with_nights(tmp_path)
+    shutil.copytree(folder, os.path.join(lib, "Variables", "S034", "2Dec26"))
+    app.prefs["library"] = lib
+    settings.save(app.prefs)
+    app.show_page(data_app.QUALITY_PAGE)
+    assert app.jobs.wait(60)
+    app.update()
+    q = app.quality_page
+    g = next(iter(q.groups))
+    kids = q.groups[g]
+    checked = q.items[kids[0]]["folder"]
+    q._results[qc.result_path(checked, True)] = {"verdict": "ok", "checks": [], "frames": [], "summary": "x"}
+    q.fill(load=False)
+    g = next(iter(q.groups))
+    q.tree.item(g, open=False)
+    q.tree.selection_set([g] + [q.groups[g][1]])
+    q.on_space()
+    assert checked not in q.ticked and len(q.ticked) == 1          # the checked night is never ticked
+    q.tree.selection_set([g])
+    q.fill(load=False)
+    g = next(iter(q.groups))
+    assert not q.tree.item(g, "open") and q.tree.selection() == (g,)
+    q.show.set("Not checked")
+    q.fill(load=False)
+    g = next(iter(q.groups))
+    assert q.tree.set(g, "night").endswith("2 targets") and q.tree.set(g, "quality") == "1 of 2 checked"
+
+
+@needs_display
+def test_r1_2_saving_a_night_style_names_nights_by_it_at_once(app, tmp_path):
+    import data_app
+    import ingest
+    lib = tmp_path / "W"
+    lib.mkdir()
+    app.prefs["library"] = str(lib)
+    settings.save(app.prefs)
+    sp = app.settings_page
+    sp.library.set(str(lib))
+    sp.night_style.set("iso")
+    app.probe.now(str(lib))
+    app.update()
+    sp.save()
+    assert ingest.SITE["night_style"] == "iso" and app.prefs["night_style"] == "iso"

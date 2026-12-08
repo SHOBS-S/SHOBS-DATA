@@ -20,8 +20,8 @@ Two kinds of new set are asked about first:
 
 - one with **fewer** frames than the old one, so a stray frame or two (a single test dark, say) never replaces a good
   set unasked;
-- one shot at **other settings**: another gain, offset or binning, or a set-point temperature more than 2 °C away
-  (1.1.0). The old set serves lights the new one does not (your bright-variable gain and your faint-transit gain, a
+- one shot at **other settings**: another camera (INSTRUME) or frame size, another gain, offset or binning, or a
+  set-point temperature more than 2 °C away (1.1.0). The old set serves lights the new one does not (your bright-variable gain and your faint-transit gain, a
   summer and a winter set-point, a second camera), so it is never lost without your say. The question names both
   setups, for example *They were shot at different settings (gain 0, -20 °C in the new set; gain 100, -10 °C in the
   library's): the old set serves lights the new one does not.* The question's title is then **Replace a set shot at
