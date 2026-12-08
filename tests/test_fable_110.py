@@ -486,3 +486,112 @@ def test_reshoot_question_names_only_what_differs(world):
     plan = ingest.scan(src, lib, ask_vsx=no_vsx)
     g = next(g for g in plan.groups if g.kind == "darks")
     assert g.setup_change == "gain 100, -10 °C in the new set; gain 0, -20 °C in the library's"
+
+
+# ---- Fable review of the reshoot nits (RS-1 to RS-6) -------------------------------------------------------------
+def _darks_with(lib, n=3, **extra):
+    d = os.path.join(lib, "Darks", "120 Sec")
+    shutil.rmtree(d, ignore_errors=True)
+    for i in range(n):
+        synth.frame(os.path.join(d, f"Dark_lib_{i:04d}.fit"), "dark", synth.datetime(2026, 10, 6, 15, 0),
+                    exptime=120, seed=60 + i, extra=extra or None)
+
+
+def _darks_group(src, lib):
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    return next(g for g in plan.groups if g.kind == "darks")
+
+
+def test_rs1_binning_is_said_on_both_sides(world):
+    src, lib = world
+    _darks_with(lib, XBINNING=2, YBINNING=2)
+    g = _darks_group(src, lib)
+    assert g.setup_change == "bin 1 in the new set; bin 2 in the library's"
+
+
+def test_rs6_temperature_only_and_within_the_note(world):
+    src, lib = world
+    _darks_at(lib, gain=100, temp=-20)
+    assert _darks_group(src, lib).setup_change == "-10 °C in the new set; -20 °C in the library's"
+    _darks_at(lib, gain=100, temp=-11)                # within DARK_TEMP_NOTE: the same setup
+    assert _darks_group(src, lib).setup_change == ""
+
+
+def test_rs6_frame_size_names_the_cameras(world):
+    src, lib = world
+    d = os.path.join(lib, "Darks", "120 Sec")
+    shutil.rmtree(d)
+    for i in range(3):
+        synth.frame(os.path.join(d, f"Dark_lib_{i:04d}.fit"), "dark", synth.datetime(2026, 10, 6, 15, 0),
+                    exptime=120, seed=60 + i, shape=(40, 50), extra={"INSTRUME": "QHY600M"})
+    ch = _darks_group(src, lib).setup_change
+    assert ch.endswith("QHY600M, 50×40 in the library's") and "gain" not in ch
+
+
+def test_rs6_bias_state_says_when_it_asks(world):
+    src, lib = world
+    b = os.path.join(lib, "Bias")
+    shutil.rmtree(b, ignore_errors=True)
+    for i in range(40):                               # a bigger library set: the new one is smaller, so asked
+        synth.frame(os.path.join(b, f"Bias_lib_{i:04d}.fit"), "bias", synth.datetime(2026, 10, 6, 15, 0),
+                    exptime=0.0001, seed=200 + i)
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    g = next(g for g in plan.groups if g.kind == "bias")
+    assert g.old_frames == 40 and _state(g) == "Asks before replacing" and not ingest.replaces_quietly(g)
+
+
+def test_rs3_the_question_goes_by_the_count_the_table_showed(world):
+    src, lib = world
+    _darks_at(lib, gain=100, temp=-10, n=2)           # replaces quietly at scan time
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    g = next(g for g in plan.groups if g.kind == "darks")
+    assert _state(g) == "Replaces the old set" and ingest.replaces_quietly(g)
+    for i in range(2, 40):                            # the library set grows after the scan …
+        synth.frame(os.path.join(lib, "Darks", "120 Sec", f"Dark_lib_{i:04d}.fit"), "dark",
+                    synth.datetime(2026, 10, 6, 15, 0), exptime=120, seed=60 + i)
+    assert ingest.replaces_quietly(g)                 # … the table and the question still agree, and the copy
+    res = ingest.run(plan, replace={x.label for x in plan.replacements()})   # stops on the changed library
+    assert res.stale and res.copied == 0
+
+
+def _toggle_says(rows, ticked=()):
+    """QualityPage.toggle on rows that may not tick: what the status line says, and what got ticked."""
+    import types
+    import data_app
+    QP = data_app.QualityPage
+    said = []
+    page = types.SimpleNamespace(groups={}, items={f"i{k}": r for k, r in enumerate(rows)}, ticked=set(ticked),
+                                 PENDING=QP.PENDING, kept=QP.kept,
+                                 app=types.SimpleNamespace(jobs=types.SimpleNamespace(busy=False),
+                                                           set_status=said.append))
+    page.runnable = lambda r: QP.runnable(page, r)
+    page.tree = types.SimpleNamespace(set=lambda *_a: None)
+    page.group_of = lambda _i: None
+    page._sync_head = lambda: None
+    page.app.refresh_gates = lambda: None
+    QP.toggle(page, list(page.items))
+    return said, page.ticked
+
+
+CHECKED = {"folder": "a", "result": {"verdict": "ok"}}
+NEWER = {"folder": "b", "result": {"problem": "its results file was written by a newer SHOBS-DATA"}}
+
+
+def test_rs2_the_reason_comes_from_every_row():
+    import data_app
+    pend = {"folder": "c", "result": data_app.QualityPage.PENDING}
+    assert "Checked already" in _toggle_says([CHECKED])[0][0]
+    assert "Those nights are checked already" in _toggle_says([CHECKED, dict(CHECKED, folder="a2")])[0][0]
+    assert "newer SHOBS-DATA" in _toggle_says([NEWER])[0][0]
+    two_newer = _toggle_says([NEWER, dict(NEWER, folder="b2")])[0][0]
+    assert two_newer.startswith("Their results files") and "Check again" not in two_newer
+    mixed = _toggle_says([CHECKED, NEWER])[0][0]
+    assert "Check again" in mixed and "newer SHOBS-DATA" in mixed
+    assert "Still reading" in _toggle_says([CHECKED, pend])[0][0]
+    for said, ticked in (_toggle_says([CHECKED]), _toggle_says([NEWER])):
+        assert not ticked
+
+
+def test_rs6_a_ticked_night_checked_since_can_still_be_unticked():
+    said, ticked = _toggle_says([CHECKED], ticked={"a"})
+    assert not said and "a" not in ticked

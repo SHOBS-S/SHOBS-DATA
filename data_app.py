@@ -1664,7 +1664,7 @@ class IngestPage:
             lines = []
             for g in asked:
                 why = []
-                if len(g.frames) < ingest.old_count(g):
+                if len(g.frames) < ingest.old_frames(g):
                     why.append("The new set is smaller than the old one.")
                 if g.setup_change:                       # 1.1.0 (DATA-2): another gain, offset, binning or temperature
                     why.append(f"They were shot at different settings ({g.setup_change}): the old set serves "
@@ -1682,7 +1682,7 @@ class IngestPage:
                 text += ("\n\nAlso replaced, without asking (at least as many frames, same settings): "
                          + "; ".join(g.label for g in quiet) + ".")
             title = ("Replace with a smaller set?" if all(not g.setup_change for g in asked) else
-                     "Replace a set shot at other settings?" if all(len(g.frames) >= ingest.old_count(g) for g in asked)
+                     "Replace a set shot at other settings?" if all(len(g.frames) >= ingest.old_frames(g) for g in asked)
                      else "Replace these sets?")
             key = ask(self.app, title, text,
                       [("replace", "Replace"), ("keep", "Keep the old sets"), ("cancel", "Cancel")], safe="cancel",
@@ -3544,14 +3544,22 @@ class QualityPage:
         # 1.1.0 (reshoot nit): a checked night's box never ticks (the manual's rule; a tick on it only led Run checks
         # into 'checked already'); a ticked night that has since been checked can still be unticked
         can = [i for i in iids if self.runnable(self.items[i]) or self.items[i]["folder"] in self.ticked]
-        if not can:
-            r = self.items[iids[0]]
-            self.app.set_status("Still reading the nights' results: wait a moment." if r["result"] is self.PENDING
-                                else "Its results file was written by a newer SHOBS-DATA (or another program), so "
-                                "it is left as it is." if len(iids) == 1 and self.kept(r)
-                                else "Checked already: select it and press Check again to check it again."
-                                if len(iids) == 1 else
-                                "Those nights are checked already: select them and press Check again.")
+        if not can:                                   # Fable RS-2: the reason from every row, not the first
+            rows = [self.items[i] for i in iids]
+            one = len(rows) == 1
+            if any(r["result"] is self.PENDING for r in rows):
+                why = "Still reading the nights' results: wait a moment."
+            elif all(self.kept(r) for r in rows):
+                why = ("Its results file was written by a newer SHOBS-DATA (or another program), so it is left as "
+                       "it is." if one else "Their results files were written by a newer SHOBS-DATA (or another "
+                       "program), so they are left as they are.")
+            elif not any(self.kept(r) for r in rows):
+                why = ("Checked already: select it and press Check again to check it again." if one else
+                       "Those nights are checked already: select them and press Check again.")
+            else:
+                why = ("Those nights are checked already (select them and press Check again), or their results "
+                       "files were written by a newer SHOBS-DATA, so they are left as they are.")
+            self.app.set_status(why)
             return
         iids = can
         on = self.items[iids[0]]["folder"] not in self.ticked

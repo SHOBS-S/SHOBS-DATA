@@ -376,7 +376,7 @@ class Group:
     flats: list = field(default_factory=list)            # target rows: Frame (flats + dark flats)
     folder: str = ""             # the night folder / Darks\\<exp> / Bias / Unsorted\\<night>
     old_set: list = field(default_factory=list)          # darks/bias: what a replacement takes away
-    setup_change: str = ""                                # 1.1.0 (DATA-2): "gain 0, -20 °C here; gain 100, -10 °C there"
+    setup_change: str = ""                                # 1.1.0 (DATA-2): what differs, "gain 100 in the new set; gain 0 in the library's"
     old_frames: int = 0                                   # 1.1.0 reshoot nit: the library set's frame count at scan time
     names: dict = field(default_factory=dict)            # source path → file name in the library (unique per folder)
     note: str = ""
@@ -1962,7 +1962,7 @@ def setup_words(su: dict) -> str:
 
 def setup_change(g: Group) -> str:
     """1.1.0 (Fable review DATA-2): '' when the new set was shot at the library set's gain, offset, binning and (within
-    DARK_TEMP_NOTE) temperature; else both setups in words. A set at another setup serves other lights, so replacing
+    DARK_TEMP_NOTE) temperature; else what differs, in words, for each set. A set at another setup serves other lights, so replacing
     it is always asked (an observer with two gains or a summer and a winter set-point keeps both on purpose)."""
     olds = []
     for p in [p for p in g.old_set if p.lower().endswith(FITS_EXT) and os.path.isfile(p)][:8]:
@@ -1987,8 +1987,11 @@ def setup_change(g: Group) -> str:
     # manual shows; the rest of the setup is the same and only buried the difference
     if "camera" in keys or "size" in keys:             # another camera or frame size: name the cameras too
         keys.append("camera_name")
-    pick = (lambda su: {k: (su.get(k) if k in keys else (1 if k == "binning" else None))
-                        for k in ("gain", "offset", "binning", "temp", "camera_name", "size")})
+    def pick(su: dict) -> dict:
+        out = {k: (su.get(k) if k in keys else None) for k in ("gain", "offset", "temp", "camera_name", "size")}
+        # Fable RS-1: when the binning differs, both sides say it (bin 1 too; setup_words skips a plain 1)
+        out["binning"] = f"{su['binning']}" if "binning" in keys else 1
+        return out
     return f"{setup_words(pick(new))} in the new set; {setup_words(pick(old))} in the library's"
 
 
@@ -2016,7 +2019,13 @@ def replaces_quietly(g: Group) -> bool:
     """John (1 Dec 2026): a new dark/bias set replaces the library's set without asking only when it has at least as
     many frames as the old one (one stray dark never replaces a 50-frame set unasked). 1.1.0 (DATA-2): and only when
     it was shot at the same setup (gain, offset, binning, temperature)."""
-    return len(g.frames) >= old_count(g) and not g.setup_change
+    return len(g.frames) >= old_frames(g) and not g.setup_change
+
+
+def old_frames(g: Group) -> int:
+    """Fable RS-3: the library set's frame count as the scan saw it (the table's State, the question and the quiet
+    replacement all go by it; a library changed since the scan stops the copy anyway, DATA-1)."""
+    return g.old_frames if g.old_frames else old_count(g)
 
 
 def describe_old_set(paths: list[str], sitelong: float | None = None) -> str:
