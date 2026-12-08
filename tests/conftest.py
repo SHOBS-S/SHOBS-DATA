@@ -16,3 +16,15 @@ def _collect_first():
     own threads (the Probe's) are never the ones that run Tk's cleanup (check 6, S2)."""
     gc.collect()
     yield
+
+
+@pytest.fixture(autouse=True)
+def _site_defaults():
+    """1.1.0: the site clock and night-name style the app sets from Settings (ingest.SITE) start at their defaults in
+    every test and are put back after it."""
+    import ingest
+    saved = dict(ingest.SITE)
+    ingest.SITE.update(utc_offset=None, night_style="start")
+    yield
+    ingest.SITE.clear()
+    ingest.SITE.update(saved)

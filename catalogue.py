@@ -185,6 +185,14 @@ def norm_path(p: str) -> str:
     return os.path.normpath(str(p or "").replace("\\", "/")).replace("\\", "/").rstrip("/").lower()
 
 
+def path_inside(child: str, parent: str) -> bool:
+    """child is parent or a folder under it, compared as norm_path writes both (forward slashes, lower case).
+    1.1.0 (Fable review DATA-3): the test was norm_path(parent) + os.sep, a backslash on Windows that norm_path
+    never writes, so a library night added on the Quality page was never recognized there."""
+    c, p = norm_path(child), norm_path(parent).rstrip("/")
+    return bool(p) and (c == p or c.startswith(p + "/"))
+
+
 def tail(p: str, n: int = 3) -> str:
     return "/".join(norm_path(p).split("/")[-n:])
 
@@ -495,6 +503,7 @@ def read(library: str, step=None, cancel=None) -> Catalogue | None:
             settings.log(f"catalogue: could not read the results of {n.folder}: {exc!r}")
             n.problem = f"its results could not be read ({type(exc).__name__})"
     _unread(cat, tops)
+    cat.unread.extend(_other_tops(library))
     cat.unread.extend(failed)
     _whole_series_reports(cat)
     if tops:                                          # nothing found at all (a wrong folder): keep the old cache
@@ -758,6 +767,24 @@ def _unread(cat: Catalogue, tops: list) -> None:
                 if any(x.lower().endswith(".cvseries") for x in _listdir(sp)):
                     continue
                 cat.unread.append((os.path.relpath(sp, cat.library), _why_unread(sp)))
+
+
+OTHER_TOP = "not under Exoplanet, Variables, Discovery or Unsorted, where SHOBS-DATA reads nights"
+_SYSTEM_TOPS = {"$recycle.bin", "system volume information", "recycler", "lost+found", "config.msi"}
+
+
+def _other_tops(library: str) -> list:
+    """1.1.0 (Fable review DATA-9): the library's other top folders (Comets, an observer's own folder…) were left out
+    with no word. They are named, unread, so a user pointing SHOBS-DATA at an existing library sees why part of it
+    is missing. Not walked (a data drive's root can hold anything): named only."""
+    known = {w.lower() for w in (*WORKS, "Unsorted", "Darks", "Bias")}
+    out = []
+    for n in _listdir(library):
+        if (n.lower() in known or n.lower() in _SYSTEM_TOPS or n.startswith((".", "_", "$"))
+                or not os.path.isdir(os.path.join(library, n))):
+            continue
+        out.append((n, OTHER_TOP))
+    return out
 
 
 def _why_unread(p: str) -> str:

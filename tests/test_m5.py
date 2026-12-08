@@ -1233,8 +1233,9 @@ def test_check4_the_heading_is_clicked_ticks_only_unchecked_nights_and_guards_a_
     q.fill(load=False)
 
     def click_heading():
-        q.tree.event_generate("<ButtonPress-1>", x=8, y=8)
-        q.tree.event_generate("<ButtonRelease-1>", x=8, y=8)
+        x = int(q.tree.column("#0", "width")) + 8          # 1.1.0 (issue #2): past the open/close arrow column
+        q.tree.event_generate("<ButtonPress-1>", x=x, y=8)
+        q.tree.event_generate("<ButtonRelease-1>", x=x, y=8)
         app.update()
     click_heading()
     assert checked not in q.ticked and len(q.ticked) == 2              # the checked night is never ticked
@@ -1409,3 +1410,42 @@ def test_check6_failed_read_house_style_and_take_off(app, tmp_path, monkeypatch)
     assert lum(pressed) < lum(hover)
     assert not any("pressed" in k for k in plain)
     assert str(q.tree.cget("style")) == "Tick.Treeview"
+
+
+# ---- 1.1.0: SHOBS-DATA issue #2, Group by Night / Target on the Quality page ---------------------------------------
+@needs_display
+def test_issue2_group_by_night_and_target_and_tick_a_heading(app, tmp_path):
+    import shutil
+    import data_app
+    lib, folder = _library_with_nights(tmp_path)
+    shutil.copytree(folder, os.path.join(lib, "Variables", "S034", "2Dec26"))       # a second target, same night
+    later = os.path.join(lib, "Variables", "S033", "5Dec26")                      # the first target, a second night
+    shutil.copytree(folder, later)
+    for name in os.listdir(os.path.join(later, "Lights")):
+        with fits.open(os.path.join(later, "Lights", name), mode="update") as hd:
+            hd[0].header["DATE-OBS"] = hd[0].header["DATE-OBS"].replace("2026-12-03", "2026-12-06")
+    app.prefs["library"] = lib
+    settings.save(app.prefs)
+    app.show_page(data_app.QUALITY_PAGE)
+    assert app.jobs.wait(60)
+    app.update()
+    q = app.quality_page
+    assert q.group.get() == "night" and len(q.items) == 3
+    heads = [q.tree.set(g, "night") for g in q.groups]
+    assert heads == ["5Dec26 · 1 target", "2Dec26 · 2 targets"], heads          # newest night first
+    two = next(g for g in q.groups if len(q.groups[g]) == 2)
+    assert sorted(q.tree.set(i, "night") for i in q.groups[two]) == ["S033", "S034"]
+    q.toggle_group(two)                                                        # the heading's box ticks both
+    assert {q.items[i]["folder"] for i in q.groups[two]} <= q.ticked and q.tree.set(two, "tick") == data_app.TICK_ON
+    q.toggle([two])                                                            # Space on a heading: unticks them
+    assert not q.ticked and q.tree.set(two, "tick") == data_app.TICK_OFF
+    q.tree.selection_set([two])
+    app.update()
+    assert q.head.get() == "2Dec26 · 2 targets" and "2 not checked" in q.summary.get()
+    q.group.set("target")
+    q.group_changed()
+    assert settings.load()["qc_group"] == "target"                             # remembered
+    heads = sorted(q.tree.set(g, "night") for g in q.groups)
+    assert heads == ["S033 · 2 nights", "S034 · 1 night"], heads
+    s033 = next(g for g in q.groups if q.tree.set(g, "night").startswith("S033"))
+    assert sorted(q.tree.set(i, "night") for i in q.groups[s033]) == ["2Dec26", "5Dec26"]

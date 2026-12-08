@@ -241,8 +241,20 @@ def longitude(h: dict, name: str = "") -> float | None:
         if v is None and h.get(k) is not None:
             v = sexagesimal(h.get(k))
         if v is not None:
+            if v == 0 and _unset_latitude(h):         # 1.1.0 (DATA-10c): 0, 0 is "not set", not the Gulf of Guinea
+                return None
             return v
     return None
+
+
+def _unset_latitude(h: dict) -> bool:
+    for k in ("SITELAT", "LAT-OBS", "OBSGEO-B"):
+        v = num(h, k)
+        if v is None and h.get(k) is not None:
+            v = sexagesimal(h.get(k))
+        if v is not None:
+            return v == 0
+    return False
 
 
 _OFFSET = re.compile(r"(?<=\d)\s?([+-])(\d\d)(?::?(\d\d))?$")   # '-0700', '-07:00', '-07', ' -0700'

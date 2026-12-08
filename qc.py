@@ -145,17 +145,45 @@ def camera_words(header: dict) -> str:
     return inst + (" at " + ", ".join(bits) if bits else "")
 
 
+def flux_camera_profile(cam_id: str):
+    """1.1.0 (Fable review X-10, as SHOBS-P 2.4.0): the SHOBS-FLUX camera profile for cam_id as (profile or None, why):
+    why is "" when found, "none" when there is no such file, "newer" when a newer SHOBS-FLUX wrote it, "damaged" when
+    it cannot be read. shobs_profile.find_camera_profile gives None for all three, so a newer or damaged profile read
+    as "no profile" before."""
+    import shobs_profile as sp
+    if not cam_id:
+        return None, "none"
+    try:
+        path = sp.profile_path("cameras", cam_id, make=False)
+    except Exception:
+        return None, "none"
+    if not os.path.exists(path):
+        return None, "none"
+    try:
+        return sp.load(path), ""
+    except sp.NewerFormatError:
+        return None, "newer"
+    except Exception:
+        return None, "damaged"
+
+
 def flux_linear_limit(header: dict) -> tuple[float | None, str]:
     """The linear limit from SHOBS-FLUX's camera profile for this frame's camera, gain, offset and binning:
     (ADU, words) or (None, why not)."""
     try:
         import shobs_profile as sp
         key = sp.setup_key(header)
-        prof = sp.find_camera_profile(key["camera_id"])
+        prof, why = flux_camera_profile(key["camera_id"])
     except Exception as exc:                      # a damaged profile folder must not stop the check
         settings.log(f"quality check: no camera profile: {exc!r}")
         return None, "the SHOBS-FLUX camera profile could not be read"
     if not prof:
+        if why == "newer":
+            return None, (f"the SHOBS-FLUX profile for {camera_words(header)} was written by a newer SHOBS-FLUX "
+                          "(the file is fine: update SHOBS-DATA to read it)")
+        if why == "damaged":
+            return None, (f"the SHOBS-FLUX profile for {camera_words(header)} could not be read (damaged: open it in "
+                          "SHOBS-FLUX)")
         return None, f"SHOBS-FLUX has no camera profile for {camera_words(header)}"
     v = None
     for ch in (None, "G"):
@@ -613,24 +641,33 @@ def has_lights(folder: str) -> bool:
     return bool(light_files([folder], first=True))
 
 
+_CAL_NAME_RX = re.compile(r"^(master[_ -]?)?(dark|flat|bias|offset|zero)", re.I)   # as catalogue._CAL_NAME_RX
+
+
 def light_files(folders: list, by_header: bool = True, cancel=None, first: bool = False) -> list:
     """The light frames in these folders: FITS files, never dot files (macOS ._ copies). by_header (an outside folder,
-    which can hold flats, darks and bias beside the lights): only frames whose header says light (or says nothing).
-    A library night's Lights folder holds lights by where it is, so its files are all taken."""
+    which can hold flats, darks and bias beside the lights): only frames whose header says light (or says nothing),
+    and none named as a calibration frame (Dark_…, Flat_…, MasterBias…; the Catalogue's rule).
+    A library night's Lights folder holds lights by where it is, so its files are all taken; 1.1.0 (Fable review
+    DATA-4): a library night with its frames loose in the night folder itself is listed by header, as an outside
+    folder is (a dark or flat beside the lights was counted as a cloud-hit light)."""
     out = []
     for f in folders:
         try:
             names = sorted(os.listdir(f))
         except OSError:
             continue
+        hdr = by_header or not shobs_data_link.LIGHT_DIR_RX.match(os.path.basename(os.path.normpath(f)))
         for n in names:
             p = os.path.join(f, n)
             if n.startswith(".") or not n.lower().endswith((".fit", ".fits", ".fts")) or not os.path.isfile(p):
                 continue
             if cancel is not None and cancel.is_set():
                 raise Stopped()
-            if not by_header:
+            if not hdr:
                 out.append(p)
+                continue
+            if _CAL_NAME_RX.match(n):
                 continue
             try:
                 h = fitsinfo.read_header(p)

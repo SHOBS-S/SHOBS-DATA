@@ -276,8 +276,8 @@ def date_words(iso: str) -> str:
     d = parse_iso(iso)
     if d is None:
         return ""
-    import ingest                                   # the app's own night-name style (1Dec26)
-    return ingest.night_name(d)
+    import ingest                                   # the app's own date style (1Dec26, or 2026-12-01: DATA-11)
+    return ingest.day_name(d)
 
 
 def short_place(to: str) -> str:

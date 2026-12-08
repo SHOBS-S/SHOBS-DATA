@@ -12,6 +12,7 @@ in the right place; a convenience only: every app still works stand-alone."""
 from __future__ import annotations
 
 import json
+import math
 import os
 import tempfile
 import time
@@ -81,6 +82,7 @@ def load() -> dict:
     if out.get("night_style") not in NIGHT_STYLES:
         out["night_style"] = "start"
     out["flat_focus_steps"] = flat_focus_steps(out.get("flat_focus_steps"))
+    out["site_utc_offset"] = utc_offset(out.get("site_utc_offset"))
     # 1.1.0 (Fable review DATA-12): the quality check's minimum usable frames went from 20 to 3. A 20 saved by an
     # earlier version is that old default, not a choice: it goes, once (a 20 typed after 1.1.0 is kept).
     if not out.get("qc_min_seen_110"):
@@ -97,6 +99,20 @@ def flat_focus_steps(v) -> int:
     except (TypeError, ValueError, OverflowError):    # incl. "Infinity" / 1e999 in a hand-edited file
         return FLAT_FOCUS_DEFAULT
     return n if 1 <= n <= 1_000_000 else FLAT_FOCUS_DEFAULT
+
+
+def utc_offset(v):
+    """1.1.0 (DATA-10a): the site's UTC offset in hours, -12 to +14 in quarter hours; None (by longitude) for anything
+    else, an empty box included."""
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return None
+    try:
+        x = float(str(v).strip().replace("+", "", 1).replace("−", "-"))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(x) or not -12 <= x <= 14 or abs(x * 4 - round(x * 4)) > 1e-9:
+        return None
+    return x
 
 
 def save(s: dict) -> bool:
