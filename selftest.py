@@ -1,7 +1,8 @@
 """SHOBS-DATA self-test: checks this copy with the Python the shortcuts use. It changes no data: everything it writes
 goes to a temporary folder (SHOBS_DATA_HOME and a synthetic SSD and library), never to your ~/.shobs or your library.
 
-The log goes to selftest_log.txt next to this file and a copy to Downloads\\SHOBS-DATA_selftest_log.txt.
+The log goes to selftest_log.txt next to this file and a copy to the Downloads folder (SHOBS-DATA_selftest_log.txt).
+The last line is 'RESULT: ALL PASSED' or 'RESULT: N FAILED: ...'; exit 0 passed, 10 checks failed, 11 crashed.
 Sections:
   1 environment (Python, NumPy, SciPy, Astropy, Tkinter)
   2 names and nights (noon to noon from the site longitude, the night-folder styles, Windows-safe names)
@@ -10,6 +11,7 @@ Sections:
   3e the quality check (M5) on synthetic star fields: clear, clouded, a meridian flip; the frames never changed
   4 the window (every page) — needs a display
   5 your settings and library (read only; reported, never a failure)
+  6 the shared files (re-hashed against shared_manifest.json)
 """
 from __future__ import annotations
 
@@ -122,10 +124,20 @@ def s3_ingest():
     plan2 = ingest.scan(src, lib, ask_vsx=lambda _n: None)
     res2 = ingest.run(plan2)
     check("a second run finds the copies already there", res2.copied == 0 and res2.already == plan2.files)
-    n, left = ingest.delete_originals(res2.verified_sources, res2.dests)
+    victim = res2.verified_sources[0]                 # 1.1.0 (DATA-5, review R1-12): each copy is read again before
+    copy = res2.dests[victim][0]                      # its original goes: a copy changed on the disk keeps it
+    with open(copy, "r+b") as fh:
+        fh.seek(-1, 2)
+        last = fh.read(1)
+        fh.seek(-1, 2)
+        fh.write(bytes([last[0] ^ 1]))
+    n, left = ingest.delete_originals(res2.verified_sources, res2.dests, sizes=res2.sizes,
+                                      copy_sums=res2.copy_sums, orig_sums=res2.orig_sums)
+    check("a copy that reads differently on the disk keeps its original (read again before deleting)",
+          left == [(victim, ingest.REREAD_COPY)] and os.path.exists(victim))
     check(f"{n} originals deleted on request (the damaged one kept)",
-          not left and os.path.exists(bad) and not os.path.exists(os.path.join(src, "Autorun", "Dark",
-                                                                                 "Dark_120.0s_0000.fit")))
+          os.path.exists(bad) and not os.path.exists(os.path.join(src, "Autorun", "Dark", "Dark_120.0s_0000.fit"))
+          and n == len(set(res2.verified_sources)) - 1)
     check("ingest log written", len(ingest.read_ingest_log()) == 2)
 
 
@@ -211,7 +223,7 @@ def s3m3_catalogue():
     cat = catalogue.read(lib)
     check("reading the library changes nothing in it", snapshot() == before)
     labels = sorted((n.target, n.night_label) for n in cat.nights)
-    check("the catalogue finds every night, dated by its lights (noon to noon), not by its folder's name",
+    check("the catalog finds every night, dated by its lights (noon to noon), not by its folder's name",
           labels == [("HD219134", "30Nov26"), ("HD219134", "5Oct26"), ("TOI-2046b", "5Oct26")])
     n = next(n for n in cat.nights if n.night_label == "30Nov26")
     check("a results folder spelled 'Ouput' is flagged", catalogue.results_words(n).startswith("⚠ In a folder named Ouput"))
@@ -336,7 +348,7 @@ def s3m5_quality():
     check("four clouded frames found, about 1 mag each", res["n_cloud"] == 4 and
           all(abs(v - 1.0) < 0.15 for v in lost[4:8]), str([round(v, 2) for v in lost]))
     check("the meridian flip is named, not taken for cloud", res["gaps"] and res["gaps"][0]["meridian_flip"])
-    check("verdict ✔ Worth reducing (4 of 24 cloud-hit is under the default 20 %)", res["verdict"] == qc.OK,
+    check("verdict Worth reducing (4 of 24 cloud-hit is under the default 20 %)", res["verdict"] == qc.OK,
           res["verdict"])
     qc.write(folder, res)
     check("the results file reads back", qc.read(folder)["verdict"] == res["verdict"])
@@ -365,32 +377,80 @@ def s5_yours():
             say(f"    {sub}: " + (f"{len(os.listdir(d))} item(s)" if os.path.isdir(d) else "not there yet"))
 
 
-def main() -> int:
+def _downloads() -> str:
+    """Fable review X-5 (as SHOBS-P and SHOBS-SCHED): the user's Downloads folder, Windows' Downloads known folder even
+    when it was moved to another drive; else ~/Downloads, else the home folder."""
+    if os.name == "nt":
+        try:
+            import ctypes
+            import uuid
+            from ctypes import wintypes
+
+            class GUID(ctypes.Structure):
+                _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD), ("Data3", wintypes.WORD),
+                            ("Data4", ctypes.c_ubyte * 8)]
+            u = uuid.UUID("{374DE290-123F-4565-9164-39C4925E467B}")      # FOLDERID_Downloads
+            g = GUID(u.fields[0], u.fields[1], u.fields[2], (ctypes.c_ubyte * 8).from_buffer_copy(u.bytes[8:]))
+            buf = ctypes.c_wchar_p()
+            if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(g), 0, None, ctypes.byref(buf)) == 0:
+                path = buf.value
+                ctypes.windll.ole32.CoTaskMemFree(buf)
+                if path and os.path.isdir(path):
+                    return path
+        except Exception:
+            pass
+    p = os.path.join(os.path.expanduser("~"), "Downloads")
+    return p if os.path.isdir(p) else os.path.expanduser("~")
+
+
+def s6_shared():
+    import shared_check
+    problems = shared_check.check()
+    check("shared files match shared_manifest.json", problems == [], "; ".join(problems))
+
+
+def main() -> None:
     import settings
     say(f"SHOBS-DATA self-test, version {settings.APP_VERSION}, {time.strftime('%Y-%m-%d %H:%M')}")
     section("1  Environment", s1_environment)
     section("2  Names and nights", s2_names)
     section("3  A whole ingest (synthetic SSD and library)", s3_ingest)
     section("3b M2: fixing what the capture got wrong", s3m2_fix)
-    section("3c M3: the catalogue", s3m3_catalogue)
+    section("3c M3: the catalog", s3m3_catalogue)
     section("3d M4: the ledger", s3m4_ledger)
     section("3e M5: the quality check", s3m5_quality)
     section("4  The window", s4_window)
     section("5  Your settings and library (read only)", s5_yours)
+    section("6  The shared files", s6_shared)
+
+
+def finish() -> int:
+    """Kit 1.0.3 contract (Fable review X-5): a 'RESULT: ...' last line and exit 0 all passed, 10 some checks failed,
+    11 the test itself crashed; the launchers read both. The log goes beside this file and to the Downloads folder."""
     say("")
-    say("ALL PASSED" if not FAILS else f"FAILED: {len(FAILS)}: " + "; ".join(FAILS))
+    say("RESULT: " + ("ALL PASSED" if not FAILS else f"{len(FAILS)} FAILED: " + "; ".join(FAILS)))
     text = OUT.getvalue()
-    for path in (os.path.join(HERE, "selftest_log.txt"),
-                 os.path.join(os.path.expanduser("~"), "Downloads", "SHOBS-DATA_selftest_log.txt")):
+    for path in (os.path.join(HERE, "selftest_log.txt"), os.path.join(_downloads(), "SHOBS-DATA_selftest_log.txt")):
         try:
-            if os.path.isdir(os.path.dirname(path)):
-                with open(path, "w", encoding="utf-8") as fh:
-                    fh.write(text)
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(text)
         except OSError:
             pass
     shutil.rmtree(TMP, ignore_errors=True)
-    return 0 if not FAILS else 1
+    return 0 if not FAILS else (11 if "crash" in FAILS else 10)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        main()
+    except Exception:
+        say("")
+        say("CRASHED:")
+        say(traceback.format_exc())
+        FAILS.append("crash")
+    code = finish()
+    if code == 0:
+        sys.exit(0)
+    if code == 11:
+        sys.exit(11)
+    sys.exit(10)

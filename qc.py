@@ -26,12 +26,14 @@ Per frame:
                   raw pixel of its own pixels, so one hot pixel can't count) against the linear limit
 Per night: gaps between frames (end of one to start of the next; a gap where the field turns ~180° is named as the
 meridian flip), and the verdict:
-  ✖ Don't bother   cloud-hit frames above the "don't bother" share, fewer usable frames than the minimum, or no
-                   stars on any frame
-  ⚠ Marginal       cloud-hit frames above the "marginal" share, the target off the frame / over the linear limit on
-                   more than that share, or clouds not judged at all
-  ✔ Worth reducing otherwise
-Everything else is a plain note (house rule: ⚠/✖ only for the night's verdict)."""
+  Not worth reducing  cloud-hit frames above the "not worth reducing" share, fewer usable frames than the minimum
+                      (3 by default), or no stars on any frame
+  Marginal            cloud-hit frames above the "marginal" share, the target off the frame / over the linear limit
+                      on more than that share, or clouds not judged at all
+  Worth reducing      otherwise
+1.1.0 (Fable review S-11, X-18, DATA-12): the verdict is a plain word in its own color, as SHOBS-P and SHOBS-FLUX show
+it (clouds are not a fault: no ✔/⚠/✖). ⚠ is kept for what needs the user: the target off the frame or over the
+linear limit. Everything else is a plain note."""
 from __future__ import annotations
 
 import hashlib
@@ -48,19 +50,21 @@ import numpy as np
 
 import fitsinfo
 import settings
+import shobs_data_link
 
 RESULT_NAME = "night_quality.json"
 FORMAT = "shobs-data-quality"
 FORMAT_VERSION = 1
 OK, MARGINAL, BAD = "ok", "marginal", "bad"
-VERDICT_WORDS = {OK: "✔ Worth reducing", MARGINAL: "⚠ Marginal", BAD: "✖ Don't bother"}
+VERDICT_WORDS = dict(shobs_data_link.VERDICT_WORDS)      # 1.1.0: one set of plain words in every app (S-11 / X-18)
 
 # the limits on the Settings page: key → (default, low, high, whole number?, what the box is called)
 LIMITS = {
     "qc_cloud_mag": (0.50, 0.05, 5.0, False, "cloud-hit"),
-    "qc_marginal_pct": (20, 1, 99, True, "⚠ Marginal share"),
-    "qc_bother_pct": (80, 2, 100, True, "✖ Don't bother share"),
-    "qc_min_usable": (20, 1, 100000, True, "usable frames"),
+    "qc_marginal_pct": (20, 1, 99, True, "Marginal share"),
+    "qc_bother_pct": (80, 2, 100, True, "Not worth reducing share"),
+    "qc_min_usable": (3, 1, 100000, True, "usable frames"),       # 1.1.0 (DATA-12): was 20, which condemned every
+                                                                  # short clear run (12 x 600 s, an AAVSO snapshot)
     "qc_gap_min": (10, 1, 1440, True, "gap"),
     "qc_grow_pct": (30, 5, 500, True, "star growth"),
     "qc_elong": (1.5, 1.05, 10.0, False, "stretched stars"),
@@ -141,17 +145,45 @@ def camera_words(header: dict) -> str:
     return inst + (" at " + ", ".join(bits) if bits else "")
 
 
+def flux_camera_profile(cam_id: str):
+    """1.1.0 (Fable review X-10, as SHOBS-P 2.4.0): the SHOBS-FLUX camera profile for cam_id as (profile or None, why):
+    why is "" when found, "none" when there is no such file, "newer" when a newer SHOBS-FLUX wrote it, "damaged" when
+    it cannot be read. shobs_profile.find_camera_profile gives None for all three, so a newer or damaged profile read
+    as "no profile" before."""
+    import shobs_profile as sp
+    if not cam_id:
+        return None, "none"
+    try:
+        path = sp.profile_path("cameras", cam_id, make=False)
+    except Exception:
+        return None, "none"
+    if not os.path.exists(path):
+        return None, "none"
+    try:
+        return sp.load(path), ""
+    except sp.NewerFormatError:
+        return None, "newer"
+    except Exception:
+        return None, "damaged"
+
+
 def flux_linear_limit(header: dict) -> tuple[float | None, str]:
     """The linear limit from SHOBS-FLUX's camera profile for this frame's camera, gain, offset and binning:
     (ADU, words) or (None, why not)."""
     try:
         import shobs_profile as sp
         key = sp.setup_key(header)
-        prof = sp.find_camera_profile(key["camera_id"])
+        prof, why = flux_camera_profile(key["camera_id"])
     except Exception as exc:                      # a damaged profile folder must not stop the check
         settings.log(f"quality check: no camera profile: {exc!r}")
         return None, "the SHOBS-FLUX camera profile could not be read"
     if not prof:
+        if why == "newer":
+            return None, (f"the SHOBS-FLUX profile for {camera_words(header)} was written by a newer SHOBS-FLUX "
+                          "(the file is fine: update SHOBS-DATA to read it)")
+        if why == "damaged":
+            return None, (f"the SHOBS-FLUX profile for {camera_words(header)} could not be read (damaged: open it in "
+                          "SHOBS-FLUX)")
         return None, f"SHOBS-FLUX has no camera profile for {camera_words(header)}"
     v = None
     for ch in (None, "G"):
@@ -609,24 +641,33 @@ def has_lights(folder: str) -> bool:
     return bool(light_files([folder], first=True))
 
 
+_CAL_NAME_RX = re.compile(r"^(master[_ -]?)?(dark|flat|bias|offset|zero)", re.I)   # as catalogue._CAL_NAME_RX
+
+
 def light_files(folders: list, by_header: bool = True, cancel=None, first: bool = False) -> list:
     """The light frames in these folders: FITS files, never dot files (macOS ._ copies). by_header (an outside folder,
-    which can hold flats, darks and bias beside the lights): only frames whose header says light (or says nothing).
-    A library night's Lights folder holds lights by where it is, so its files are all taken."""
+    which can hold flats, darks and bias beside the lights): only frames whose header says light (or says nothing),
+    and none named as a calibration frame (Dark_…, Flat_…, MasterBias…; the Catalogue's rule).
+    A library night's Lights folder holds lights by where it is, so its files are all taken; 1.1.0 (Fable review
+    DATA-4): a library night with its frames loose in the night folder itself is listed by header, as an outside
+    folder is (a dark or flat beside the lights was counted as a cloud-hit light)."""
     out = []
     for f in folders:
         try:
             names = sorted(os.listdir(f))
         except OSError:
             continue
+        hdr = by_header or not shobs_data_link.LIGHT_DIR_RX.match(os.path.basename(os.path.normpath(f)))
         for n in names:
             p = os.path.join(f, n)
             if n.startswith(".") or not n.lower().endswith((".fit", ".fits", ".fts")) or not os.path.isfile(p):
                 continue
             if cancel is not None and cancel.is_set():
                 raise Stopped()
-            if not by_header:
+            if not hdr:
                 out.append(p)
+                continue
+            if _CAL_NAME_RX.match(n):
                 continue
             try:
                 h = fitsinfo.read_header(p)
@@ -1120,8 +1161,8 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
                                         else "taken as the telescope, not cloud (steps over 0.75 mag count as "
                                              "cloud)."))
         else:
-            head = (f"The field was recentred{at} and the light stepped down {mag}" if after else
-                    f"Before the field was recentred{at} the light was {mag} fainter than after it")
+            head = (f"The field was recentered{at} and the light stepped down {mag}" if after else
+                    f"Before the field was recentered{at} the light was {mag} fainter than after it")
             notes.append(head + ": " + ("more than the edges of the frame lose, so counted as cloud." if counted
                                         else "cloud that came or went then can't be told from the move (only "
                                              "steps over 1 mag count as cloud)."))
@@ -1169,14 +1210,14 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
                     extra += ", beyond the frame: see Notes"
                     notes.append(f"The target may be off the frames: the headers' pointing is {d:.1f}′ from {target} "
                                  f"(where the telescope was sent, not proof of where the frames landed), farther than "
-                                 f"the frame reaches ({diag:.0f}′ from its centre to a corner). Look at a frame before "
+                                 f"the frame reaches ({diag:.0f}′ from its center to a corner). Look at a frame before "
                                  "reducing.")
                     edge_note = True
                 elif d > short * 0.8:
                     extra += ", near the frame's edge: see Notes"
                     notes.append(f"The target may sit near or past the frames' edge: the headers' pointing is {d:.1f}′ "
                                  f"from {target} (where the telescope was sent, not proof of where the frames landed), "
-                                 f"and the frame reaches {short:.0f}′ from its centre to its nearer edges. Look at a "
+                                 f"and the frame reaches {short:.0f}′ from its center to its nearer edges. Look at a "
                                  "frame before reducing.")
                     edge_note = True
             if not edge_note:
@@ -1193,7 +1234,7 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
         chk.append(["Target on the frame", words if not noff else
                     f"Off the frame on {noff} of {nj} (from {local_hm(times[off.index(True)])})"])
         if noff:
-            notes.append(f"The target is off the frame on {_nof(noff, 'frame')}.")
+            notes.append(f"⚠ The target is off the frame on {_nof(noff, 'frame')}.")
     peaks = [t[1] for t in tgt if t[1] is not None]
     if peaks:
         if lin_adu:
@@ -1202,7 +1243,7 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
                         (f"under the linear limit ({lin_adu:,.0f}, {lin_words}) on every frame" if not no else
                          f"at or over the linear limit ({lin_adu:,.0f}, {lin_words}) on {_nof(no, 'frame')}")])
             if no:
-                notes.append(f"The target is at or over the linear limit on {_nof(no, 'frame')}.")
+                notes.append(f"⚠ The target is at or over the linear limit on {_nof(no, 'frame')}.")
         else:
             chk.append(["Target brightness", f"Peak {min(peaks):,.0f}–{max(peaks):,.0f} ADU (no linear limit: "
                                              f"{lin_words}; type one in Settings)"])
@@ -1294,8 +1335,8 @@ def summary(res: dict, runs, times) -> str:
                     + (f"; only {nu} usable (the minimum is {lim['qc_min_usable']})" if nu < lim["qc_min_usable"]
                        else "") + ". Not worth reducing.")
         if n < lim["qc_min_usable"] and nu == n:
-            return (f"A short run: {_nof(n, 'frame')}, fewer than the {lim['qc_min_usable']} usable frames a night "
-                    "needs (Settings). Not worth reducing.")
+            return (f"A short run: {_nof(n, 'frame')}, fewer than the {lim['qc_min_usable']} usable frames set as the "
+                    "minimum (Settings). Not worth reducing.")
         why = []
         if nc:
             why.append(f"{nc} cloud-hit")

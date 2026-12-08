@@ -353,13 +353,14 @@ def test_quality_page_runs_checks_and_shows_the_night(app, tmp_path):
     assert sorted(os.listdir(os.path.join(folder, "Lights"))) == before
     assert os.path.exists(os.path.join(folder, qc.RESULT_NAME))
     iid = next(iter(q.items))
-    assert q.tree.set(iid, "quality") == "✖ Don't bother"                 # 10 of 22 usable < 20
-    assert "Don't bother" in q.head.get() and q.checks.get_children()
+    assert q.tree.set(iid, "quality") == "Marginal"     # 10 of 22 cloud-hit (1.1.0: plain words; minimum 3)
+    assert "Marginal" in q.head.get() and q.checks.get_children()
     app.update()
     assert q.canvas.find_all()                                          # the strips were drawn
     # checked: Run checks greyed for it, Check again works on the selection
-    q.toggle([iid])
-    assert q.run_button.instate(["disabled"]) and "Check again" in q.run_why()
+    q.toggle([iid])                      # 1.1.0 (reshoot nit): a checked night's box never ticks, and says why
+    assert q.tree.set(iid, "tick") == data_app.TICK_OFF and q.items[iid]["folder"] not in q.ticked
+    assert "Check again" in app.status_var.get() and q.run_button.instate(["disabled"])
     q.tree.selection_set([iid])
     assert not q.again_button.instate(["disabled"])
     # Show: Not checked keeps the night just checked listed until Refresh (John 4 Dec), then hides it
@@ -564,13 +565,14 @@ def test_review_window_cases(app, tmp_path):
     q.fill()
     assert app.jobs.wait(30)
     iid = next(iter(q.items))
-    q.toggle([iid])
-    assert q.run_button.instate(["disabled"]) and "newer SHOBS-DATA" in q.run_why()
+    q.toggle([iid])                      # 1.1.0 (reshoot nit): its box does not tick; the status says why
+    assert q.run_button.instate(["disabled"]) and "newer SHOBS-DATA" in app.status_var.get()
     q.tree.selection_set([iid])
     assert "newer SHOBS-DATA" in q.again_why()
     os.remove(os.path.join(folder, qc.RESULT_NAME))
     q.fill()
     assert app.jobs.wait(30)
+    q.toggle([next(iter(q.items))])      # not checked now: its box ticks
     # S8: a tick hidden by Show says so
     q.show.set("Checked")
     q.fill()
@@ -633,15 +635,41 @@ def test_review_s9_nan_in_a_box_greys_save(app, tmp_path):
     sp.save()
     assert sp.save_why() == "Nothing has changed."                     # N11: kept as it is stored
     sp.qvars["qc_marginal_pct"].set("150")
-    assert sp.save_why() == "The ⚠ Marginal share box must be 1 to 99."
+    assert sp.save_why() == "The Marginal share box must be 1 to 99."
 
 
 # ---- check 2's cases (Fable, 3 Dec 2026) ----------------------------------------------------------------------------
 def test_check2_s1_a_short_clear_night_is_not_called_cloudy(tmp_path):
     folder, paths = night(tmp_path, n=10)
     r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
-    assert r["verdict"] == qc.BAD and r["summary"].startswith("A short run: 10 frames"), r["summary"]
+    assert r["verdict"] == qc.OK, r["summary"]          # 1.1.0 (DATA-12): a short clear run is worth reducing
     assert "Cloud" not in r["summary"]
+    r = qc.check(paths, "2MASS J02481220+5052548", {"qc_min_usable": 20}, ask=no_simbad)
+    assert r["verdict"] == qc.BAD and r["summary"].startswith("A short run: 10 frames"), r["summary"]
+
+
+def test_data12_three_frames_for_an_aavso_point_are_enough(tmp_path):
+    folder, paths = night(tmp_path, n=3)
+    r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
+    assert r["verdict"] == qc.OK and qc.VERDICT_WORDS[r["verdict"]] == "Worth reducing", r["summary"]
+
+
+def test_data12_an_old_saved_minimum_of_20_goes_once(tmp_path, monkeypatch):
+    monkeypatch.setenv("SHOBS_DATA_HOME", str(tmp_path))
+    settings.save({"qc_min_usable": 20})
+    p = settings.load()
+    assert "qc_min_usable" not in p and qc.limits(p)["qc_min_usable"] == 3
+    p["qc_min_usable"] = 20                           # typed again after 1.1.0: kept
+    settings.save(p)
+    assert settings.load()["qc_min_usable"] == 20
+
+
+def test_s11_verdict_words_are_plain_and_target_trouble_keeps_its_warning():
+    assert qc.VERDICT_WORDS == {qc.OK: "Worth reducing", qc.MARGINAL: "Marginal", qc.BAD: "Not worth reducing"}
+    assert not any(c in w for w in qc.VERDICT_WORDS.values() for c in "✔⚠✖")
+    src = open(qc.__file__, encoding="utf-8").read()
+    assert 'notes.append(f"⚠ The target is off the frame' in src and \
+        'notes.append(f"⚠ The target is at or over the linear limit' in src
 
 
 def test_check2_s2_no_wcs_night_with_a_flip(tmp_path):
@@ -720,7 +748,7 @@ def test_check2_s11_cloud_after_a_recentre_is_said(tmp_path):
                         shift=(0.0, 0.0) if i < 25 else (0.0, 2.4 / 60), dim=0.0 if i < 25 else 0.6)
              for i in range(50)]
     r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
-    assert any("recentred" in n and "can't be told" in n for n in r["notes"]), r["notes"]
+    assert any("recentered" in n and "can't be told" in n for n in r["notes"]), r["notes"]
     paths = [star_frame(str(folder / "Lights" / f"L_{i:04d}.fit"), t + timedelta(minutes=2 * i), seed=i,
                         shift=(0.0, 0.0) if i < 25 else (0.0, 2.4 / 60), dim=0.0 if i < 25 else 1.5)
              for i in range(50)]
@@ -949,15 +977,15 @@ def test_shots_each_night_shows_its_verdict_as_soon_as_it_is_saved(app, tmp_path
             break
         time.sleep(0.05)
     assert app.jobs.busy, "the run should still be going"
-    assert sorted(seen) == ["Not checked", "✖ Don't bother"], seen
+    assert sorted(seen) == ["Marginal", "Not checked"], seen
     first = next(i for i in q.items if q.tree.set(i, "quality") != "Not checked")
     q.tree.selection_set([first])
     app.update()
-    assert "Don't bother" in q.head.get()                      # the right side has the new answer while it runs
+    assert "Marginal" in q.head.get()                      # the right side has the new answer while it runs
     gate.set()
     assert app.jobs.wait(120)
     app.update()
-    assert [q.tree.set(i, "quality") for i in q.items] == ["✖ Don't bother"] * 2
+    assert [q.tree.set(i, "quality") for i in q.items] == ["Marginal"] * 2
     assert app.status_var.get().startswith("Checked 2 nights."), app.status_var.get()   # not wiped by the re-read
 
 
@@ -991,7 +1019,7 @@ def test_fable_n3_a_night_selected_before_the_run_refreshes_live(app, tmp_path, 
     pick = list(q.items)[0]
     q.tree.selection_set([pick])
     app.update()
-    assert "Don't bother" not in q.head.get()
+    assert "Marginal" not in q.head.get()
     q.run_button.invoke()
     t0 = time.time()
     while time.time() - t0 < 60 and q.tree.set(pick, "quality") == "Not checked":
@@ -999,7 +1027,7 @@ def test_fable_n3_a_night_selected_before_the_run_refreshes_live(app, tmp_path, 
         time.sleep(0.05)
     assert first_folder and os.path.normpath(first_folder[0]) == os.path.normpath(q.items[pick]["folder"])
     assert q.tree.selection() == (pick,)                       # never re-selected by the test
-    assert "Don't bother" in q.head.get(), q.head.get()
+    assert "Marginal" in q.head.get(), q.head.get()
     gate.set()
     assert app.jobs.wait(120)
 
@@ -1170,7 +1198,7 @@ def test_john_a_night_just_checked_stays_listed_until_refresh(app, tmp_path):
     assert q.tree.selection() == (shown[want],)
     assert q.tree.set(shown[want], "quality") != "Not checked"
     words = qc.VERDICT_WORDS[q.items[shown[want]]["result"]["verdict"]]
-    assert words.split(" ", 1)[1] in q.head.get(), (words, q.head.get())     # the right side has its answer
+    assert words in q.head.get(), (words, q.head.get())     # the right side has its answer
     q.show.set("Not checked")                                     # changing Show keeps it too (until Refresh)
     q.fill(load=False)
     assert want in [r["folder"] for r in q.items.values()]
@@ -1207,8 +1235,9 @@ def test_check4_the_heading_is_clicked_ticks_only_unchecked_nights_and_guards_a_
     q.fill(load=False)
 
     def click_heading():
-        q.tree.event_generate("<ButtonPress-1>", x=8, y=8)
-        q.tree.event_generate("<ButtonRelease-1>", x=8, y=8)
+        x = int(q.tree.column("#0", "width")) + 8          # 1.1.0 (issue #2): past the open/close arrow column
+        q.tree.event_generate("<ButtonPress-1>", x=x, y=8)
+        q.tree.event_generate("<ButtonRelease-1>", x=x, y=8)
         app.update()
     click_heading()
     assert checked not in q.ticked and len(q.ticked) == 2              # the checked night is never ticked
@@ -1383,3 +1412,91 @@ def test_check6_failed_read_house_style_and_take_off(app, tmp_path, monkeypatch)
     assert lum(pressed) < lum(hover)
     assert not any("pressed" in k for k in plain)
     assert str(q.tree.cget("style")) == "Tick.Treeview"
+
+
+# ---- 1.1.0: SHOBS-DATA issue #2, Group by Night / Target on the Quality page ---------------------------------------
+@needs_display
+def test_issue2_group_by_night_and_target_and_tick_a_heading(app, tmp_path):
+    import shutil
+    import data_app
+    lib, folder = _library_with_nights(tmp_path)
+    shutil.copytree(folder, os.path.join(lib, "Variables", "S034", "2Dec26"))       # a second target, same night
+    later = os.path.join(lib, "Variables", "S033", "5Dec26")                      # the first target, a second night
+    shutil.copytree(folder, later)
+    for name in os.listdir(os.path.join(later, "Lights")):
+        with fits.open(os.path.join(later, "Lights", name), mode="update") as hd:
+            hd[0].header["DATE-OBS"] = hd[0].header["DATE-OBS"].replace("2026-12-03", "2026-12-06")
+    app.prefs["library"] = lib
+    settings.save(app.prefs)
+    app.show_page(data_app.QUALITY_PAGE)
+    assert app.jobs.wait(60)
+    app.update()
+    q = app.quality_page
+    assert q.group.get() == "night" and len(q.items) == 3
+    heads = [q.tree.set(g, "night") for g in q.groups]
+    assert heads == ["5Dec26 · 1 target", "2Dec26 · 2 targets"], heads          # newest night first
+    two = next(g for g in q.groups if len(q.groups[g]) == 2)
+    assert sorted(q.tree.set(i, "night") for i in q.groups[two]) == ["S033", "S034"]
+    q.toggle_group(two)                                                        # the heading's box ticks both
+    assert {q.items[i]["folder"] for i in q.groups[two]} <= q.ticked and q.tree.set(two, "tick") == data_app.TICK_ON
+    q.toggle([two])                                                            # Space on a heading: unticks them
+    assert not q.ticked and q.tree.set(two, "tick") == data_app.TICK_OFF
+    q.tree.selection_set([two])
+    app.update()
+    assert q.head.get() == "2Dec26 · 2 targets" and "2 not checked" in q.summary.get()
+    q.group.set("target")
+    q.group_changed()
+    assert settings.load()["qc_group"] == "target"                             # remembered
+    heads = sorted(q.tree.set(g, "night") for g in q.groups)
+    assert heads == ["S033 · 2 nights", "S034 · 1 night"], heads
+    s033 = next(g for g in q.groups if q.tree.set(g, "night").startswith("S033"))
+    assert sorted(q.tree.set(i, "night") for i in q.groups[s033]) == ["2Dec26", "5Dec26"]
+
+
+@needs_display
+def test_r1_11_headings_keep_open_state_selection_and_tick_only_unchecked(app, tmp_path):
+    import shutil
+    import data_app
+    lib, folder = _library_with_nights(tmp_path)
+    shutil.copytree(folder, os.path.join(lib, "Variables", "S034", "2Dec26"))
+    app.prefs["library"] = lib
+    settings.save(app.prefs)
+    app.show_page(data_app.QUALITY_PAGE)
+    assert app.jobs.wait(60)
+    app.update()
+    q = app.quality_page
+    g = next(iter(q.groups))
+    kids = q.groups[g]
+    checked = q.items[kids[0]]["folder"]
+    q._results[qc.result_path(checked, True)] = {"verdict": "ok", "checks": [], "frames": [], "summary": "x"}
+    q.fill(load=False)
+    g = next(iter(q.groups))
+    q.tree.item(g, open=False)
+    q.tree.selection_set([g] + [q.groups[g][1]])
+    q.on_space()
+    assert checked not in q.ticked and len(q.ticked) == 1          # the checked night is never ticked
+    q.tree.selection_set([g])
+    q.fill(load=False)
+    g = next(iter(q.groups))
+    assert not q.tree.item(g, "open") and q.tree.selection() == (g,)
+    q.show.set("Not checked")
+    q.fill(load=False)
+    g = next(iter(q.groups))
+    assert q.tree.set(g, "night").endswith("2 targets") and q.tree.set(g, "quality") == "1 of 2 checked"
+
+
+@needs_display
+def test_r1_2_saving_a_night_style_names_nights_by_it_at_once(app, tmp_path):
+    import data_app
+    import ingest
+    lib = tmp_path / "W"
+    lib.mkdir()
+    app.prefs["library"] = str(lib)
+    settings.save(app.prefs)
+    sp = app.settings_page
+    sp.library.set(str(lib))
+    sp.night_style.set("iso")
+    app.probe.now(str(lib))
+    app.update()
+    sp.save()
+    assert ingest.SITE["night_style"] == "iso" and app.prefs["night_style"] == "iso"

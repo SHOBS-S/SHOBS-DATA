@@ -3,27 +3,46 @@
 The **Quality check** page looks at every light frame of the nights you pick, **before** you reduce them, and tells
 you whether each night is worth the time:
 
-- **✔ Worth reducing**: clear enough, nothing else wrong.
-- **⚠ Marginal**: usable, but cloud came and went (or the target was off the frame or too bright on some frames).
+- **Worth reducing**: clear enough, nothing else wrong.
+- **Marginal**: usable, but cloud came and went (or the target was off the frame or too bright on some frames).
   Expect larger error bars than on a clear night.
-- **✖ Don't bother**: cloud most of the run, too few usable frames, or no stars on any frame.
+- **Not worth reducing**: cloud most of the run, too few usable frames, or no stars on any frame.
+
+The verdict is a plain word in its own color (green, orange, red), the same words SHOBS-P and SHOBS-FLUX show
+(1.1.0; it used to carry ✔, ⚠ and ✖, and the worst was called *Don't bother*). Clouds are not a fault: nothing went
+wrong and nothing needs you. A ⚠ is kept for what does need you, in the night's notes: the target off the frame, or
+over the linear limit.
 
 It runs **only when you press Run checks**. Ingest never starts it on its own, since you may not want it every night.
 
 It never touches a frame. Frames are only read: nothing is moved, renamed, changed or deleted, failed frames included.
-Each checked night gets one small file in its night folder, **night_quality.json**. SHOBS-P and SHOBS-FLUX will be able
-to read it later (it lists the cloud-hit frames, for instance). Without it they work as they always have.
+Each checked night gets one small file in its night folder, **night_quality.json**. SHOBS-P and SHOBS-FLUX read it
+(it lists the cloud-hit frames, for instance: chapter 12). Without it they work as they always have.
 
-The Catalogue shows nothing about quality. Verdicts are seen only on this page.
+The Catalog shows nothing about quality. Verdicts are seen only on this page.
 
 ## Checking nights
 
-1. Open **Quality check** in the sidebar. The list holds every night in your library that has lights, newest first,
-   with its verdict, or *Not checked*. **Show** narrows it to *Not checked* or *Checked* nights.
+1. Open **Quality check** in the sidebar. The list holds every night in your library that has lights, with its
+   verdict, or *Not checked*. **Show** narrows it to *Not checked* or *Checked* nights.
+   **Group by** (1.1.0) puts the nights under a heading, as on the Catalog: **Night** (the default: a heading per
+   night, newest first, each target shot that night under it, *2Dec26 · 2 targets*) or **Target** (a heading per
+   target, A to Z, each of its nights under it, *HD219134 · 5 nights*). Folders you added sit under *Added folders
+   (not in the library)* at the end. A heading's **Quality** column says how many of its nights are checked
+   (*1 of 2 checked*). The choice is remembered. **Show** still applies under each heading.
+   A night's **Lights** (or *Science*) folder holds lights by where it is, so every frame in it is checked. A night
+   filed by hand with its frames loose in the night folder is read the careful way, as an added folder is: frames
+   whose header or name says dark, flat or bias are left out (1.1.0; they used to be counted as cloud-hit lights).
 2. **Tick** the nights to check: click a night's box, or select rows (Ctrl or Shift for several) and press Space.
    **Ctrl+A** selects every row. To tick every night the list shows that is not checked yet, click the **☐ Check**
    heading (it turns to ☑ when they are all ticked); click it again to untick them all. Nights that **Show** hides
-   are left as they are, and a checked night is never ticked (use **Check again** for it).
+   are left as they are, and a checked night's box never ticks (the status line says to use **Check again** for it).
+   **A heading's own box** ticks every night under it that is not checked yet, or unticks them all when they are
+   (Space on a selected heading does the same). Selecting a heading shows how its nights stand on the right
+   (*2 nights: 1 worth reducing, 1 not checked.*).
+
+   ![Grouped by Target, a target's heading selected](images/11-quality-target.png)
+
 3. Press **Run checks (N nights)**. It checks the ticked nights that are not checked yet. The busy bar at the lower
    left counts the frames ("Checking 2Dec26 · HD219134: frame 61 of 210…"). **Stop** ends it after the current frame;
    the status line then says *Stopped after N of M nights*. A night stopped part-way is not saved; nights finished
@@ -36,14 +55,15 @@ The Catalogue shows nothing about quality. Verdicts are seen only on this page.
 ![Run checks running](images/11-running.png)
 
 A checked night keeps its verdict. To check it again, after changing a limit in Settings say, select it and press
-**Check again**. **Run checks** is greyed when nothing ticked is still unchecked, and says so when you hover over it.
+**Check again**. **Run checks** is grayed when nothing ticked is still unchecked, and says so when you hover over it.
 
 On a narrow window (a 1366 × 768 laptop) **Add a folder…** and **Take off the list** sit on a line of their own under
 Show, so the list leaves the right side its room.
 
 **Add a folder…** checks a folder that is not in your library: a tester's night, or data someone sent you. Pick the
 night's folder (its **Lights** folder is used when it has one). Only light frames are checked: flats, darks and bias
-in the same folder are left out, and so are hidden files (such as the `._` copies a Mac leaves on a USB drive). It
+in the same folder are left out (by their header, and by a name that starts *Dark*, *Flat*, *Bias*, *Offset*,
+*Zero* or *Master…*), and so are hidden files (such as the `._` copies a Mac leaves on a USB drive). It
 shows in the list as *(not in the library)*. Nothing is ever written into that folder: its results file is kept in
 SHOBS-DATA's own folder (`~/.shobs/data_quality`) instead. **Take off the list** takes a selected added folder off
 again; the folder itself is not touched. When it has a saved result, you are asked first: **Take off, keep the
@@ -51,19 +71,19 @@ result** (adding the folder again brings the verdict back) or **Take off and del
 changes nothing).
 
 **When a night can't be checked, nothing is saved.** If its Lights folder is not there (a drive not connected, say),
-or more than half its frames can't be read, the night is *not checked*, the status line says why, and any earlier
-result stays as it was. **Run checks** and **Check again** are greyed for a night whose Lights folder is not there
+or more than half its frames can't be read, the night is *not checked*, the status line says why (with more than one
+such night, a **Nights not checked** window lists each with its reason), and any earlier result stays as it was. **Run checks** and **Check again** are grayed for a night whose Lights folder is not there
 (*Its Lights folder is not there any more (is the drive connected?).*). Whether a folder is there is asked away from
 the window, so a sleeping drive never freezes it (*Looking for that folder…* for a moment). A results file written by a **newer SHOBS-DATA** (or one another
 program put there under the same name) is never written over: the night shows *Not checked (its results file was
-written by a newer SHOBS-DATA)*, and Run checks and Check again are greyed for it with that reason. A damaged results
+written by a newer SHOBS-DATA)*, and Run checks and Check again are grayed for it with that reason. A damaged results
 file of SHOBS-DATA's own is simply replaced when the night is checked.
 
 ## A night's details
 
 The right side shows the selected night:
 
-![A checked night: 2Dec26 · HD219134, ⚠ Marginal](images/11-quality.png)
+![A checked night: 2Dec26 · HD219134, Marginal](images/11-quality.png)
 
 - **The verdict and one sentence**: for example, *Cloud came and went: 108 of 210 frames lost 0.5 mag or more of
   starlight (mostly 19:25–19:44, 20:17–20:29, 20:33–20:48). Worth reducing; expect larger error bars than on a clear
@@ -71,15 +91,15 @@ The right side shows the selected night:
 
   | Sentence | Verdict |
   |---|---|
-  | *Clear all run. Worth reducing.* · *Mostly clear: N of M frames lost 0.5 mag or more of starlight.* | ✔ |
-  | *Cloud came and went: …* (above) | ⚠ |
-  | *Of M frames, the target is off the frame on N (and at or over the linear limit on N). Worth reducing with care.* | ⚠ |
-  | *Clouds judged on only N of M frames (see the notes). Look at the frames before reducing.* | ⚠ |
-  | *Clouds could not be judged (too few stars matched from frame to frame). Look at the frames before reducing.* | ⚠ |
-  | *Cloud most of the run: N of M frames lost 0.5 mag or more of starlight (mostly …). Not worth reducing.* | ✖ |
-  | *Only N of M frames are usable (the minimum is 20): N cloud-hit, N with the target off the frame, … Not worth reducing.* | ✖ |
-  | *A short run: N frames, fewer than the 20 usable frames a night needs (Settings). Not worth reducing.* | ✖ |
-  | *No stars on any frame: overcast, or the frames are not of the sky. Not worth reducing.* | ✖ |
+  | *Clear all run. Worth reducing.* · *Mostly clear: N of M frames lost 0.5 mag or more of starlight.* | Worth reducing |
+  | *Cloud came and went: …* (above) | Marginal |
+  | *Of M frames, the target is off the frame on N (and at or over the linear limit on N). Worth reducing with care.* | Marginal |
+  | *Clouds judged on only N of M frames (see the notes). Look at the frames before reducing.* | Marginal |
+  | *Clouds could not be judged (too few stars matched from frame to frame). Look at the frames before reducing.* | Marginal |
+  | *Cloud most of the run: N of M frames lost 0.5 mag or more of starlight (mostly …). Not worth reducing.* | Not worth reducing |
+  | *Only N of M frames are usable (the minimum is 3): N cloud-hit, N with the target off the frame, … Not worth reducing.* | Not worth reducing |
+  | *A short run: N frames, fewer than the N usable frames set as the minimum (Settings). Not worth reducing.* (only when you raised the minimum) | Not worth reducing |
+  | *No stars on any frame: overcast, or the frames are not of the sky. Not worth reducing.* | Not worth reducing |
 - **Four plots on one time axis**:
   - **Starlight lost**, in magnitudes against the night's clearest frames, with the cloud-hit line dashed.
   - **Sky level**, in ADU. On exposures under 5 s the strip says *Not judged*: such short frames show only the bias
@@ -88,19 +108,21 @@ The right side shows the selected night:
     solution, or from XPIXSZ and FOCALLEN), else in pixels.
   - **Target peak**, the target's brightest raw pixel (a lone hot pixel left out), with the linear limit dashed.
 
-  Cloud-hit frames are shaded orange in every strip; grey spans are gaps with no frames. A frame with too few stars
+  Cloud-hit frames are shaded orange in every strip; gray spans are gaps with no frames. A frame with too few stars
   to measure gets a short orange mark at the top of the Starlight lost strip. Times are your computer's local time;
   on a long span the ticks are every few hours or days.
 - **The checks table**: one line per check (Clouds, Sky level, Target on the frame, Target brightness, Star size, Star
   shape, Gaps, Frames). Hover over a line to read all of it.
 - **Notes**: things worth knowing that are not a reason to skip the night (stretched stars on a few frames, stars that
-  grew, the target off the frame now and then). These are plain notes; ⚠ and ✖ are only for the night's verdict.
+  grew). These are plain notes, apart from two with a ⚠ because they need you: *⚠ The target is off the frame on N
+  frames.* (check the pointing before reducing) and *⚠ The target is at or over the linear limit on N frames.* (those
+  frames' photometry is not to be trusted: shorten the exposure next time).
 - **Results file**: a link that shows you where night_quality.json is.
 
 ## What each check does
 
 **Clouds.** Stars are matched from frame to frame through each frame's own plate solution (WCS), so a meridian flip,
-a recentre or a slowly turning field do not get in the way. Each star's light, per second of exposure (so a shorter
+a recenter or a slowly turning field do not get in the way. Each star's light, per second of exposure (so a shorter
 exposure is not taken for cloud), is compared with its own best over the night, and a frame's **starlight lost** is the
 median over its stars. Frames in another filter, gain or binning are compared only among themselves, even when the
 filters take turns; a filter with only one to three frames at a pointing is not judged (a plain note says so). Each
@@ -108,16 +130,16 @@ frame's light is first put back to airmass 1 with a typical extinction for its f
 0.50, B 0.30, V 0.20, R and Rc 0.13, I and Ic 0.08, Sloan g′ 0.18, r′ 0.10, i′ 0.06, and 0.20 for TG, CV, L and any
 other filter (names such as *Rc*, *Red*, *r'* or *Sloan r* are understood). So a target sinking in the west is not
 taken for cloud. The airmass comes from the header (AIRMASS) or is worked out from the site (SITELAT, SITELONG), the
-frame's centre and its time; with neither, the frame is compared as it is.
+frame's center and its time; with neither, the frame is compared as it is.
 
-After a **recentre** (the field moved more than 2′) the stars sit on another part of the chip, and uncalibrated frames
+After a **recenter** (the field moved more than 2′) the stars sit on another part of the chip, and uncalibrated frames
 lose light towards the edges, so each pointing is compared within itself; only a step of more than 1 mag (more than
-the edges ever lose) is counted as cloud. After a **meridian flip with no recentre** the stars sit where they were
-(turned half a turn about the centre), so the two sides are tied together: a whole side more than 0.75 mag fainter
+the edges ever lose) is counted as cloud. After a **meridian flip with no recenter** the stars sit where they were
+(turned half a turn about the center), so the two sides are tied together: a whole side more than 0.75 mag fainter
 than the other still shows as cloud. A smaller step at the flip is the telescope, not the sky (on 2Dec26 HD 219134 the
 light stepped down 0.48 mag at the flip, and SHOBS-P's clearest frame of the night came right after it), so it is left
 out. Either way a plain note says what was found, for example *The light stepped down 0.48 mag at the meridian flip
-(19:16): taken as the telescope, not cloud (steps over 0.75 mag count as cloud).* or *The field was recentred at 21:40
+(19:16): taken as the telescope, not cloud (steps over 0.75 mag count as cloud).* or *The field was recentered at 21:40
 and the light stepped down 0.60 mag: cloud that came or went then can't be told from the move (only steps over 1 mag
 count as cloud).* When the side **before** is the fainter one the note says so (*Before the meridian flip (19:16) the
 light was 0.30 mag fainter than after it: …*). Each pointing is compared with the one just before it, and with
@@ -133,7 +155,7 @@ When at least half the frames carry a plate solution the night is matched on the
 out of the cloud check (a plain note says how many). Otherwise the whole night is matched by the frames' shift on the
 chip, and a meridian flip is found by the stars matching only when turned half a turn. The night's reference is the
 frame with the most stars of the main field (not a few mis-pointed frames that happen to hold more stars). When fewer than 80 % of the
-frames could be judged for clouds, the night is at best ⚠ (*Clouds judged on only N of M frames*).
+frames could be judged for clouds, the night is at best Marginal (*Clouds judged on only N of M frames*).
 
 *Checked against SHOBS-P:* on 2Dec26 (HD 219134, thin cirrus all night) the starlight lost follows SHOBS-P 2.3.6's own
 comparison star with a scatter of about 0.04 mag, and the 0.5 mag line catches all 62 frames SHOBS-P marked cloudy, plus the thinner
@@ -147,12 +169,15 @@ with its proper motion, and remembered (`~/.shobs/data_target_cache.json`). A pl
 (*HD 219134 b* → *HD 219134*, *TOI-3462.01* → *TOI-3462*). A place more than 3° from where the frames point is not
 believed (a name SIMBAD knows as something else) and not remembered. The target is the source nearest the place the
 frame's plate solution puts it, within 15″; with none that close, the target is on the frame but not found as a star
-(too faint, or clouded), and its brightness is not judged. Frames with no plate solution (MicroObservatory frames never have one) are not judged; the line then gives how far the headers' pointing is from the target, and when that is near or past the frame's edge (from the plate scale, IM_SCALE, or the pixel size and focal length) it says "see Notes", where a note says to look at a frame before reducing: a delivered night pointed 21′ from WASP-43 in a frame that reaches 22′ from its centre. Even when the pointing is close, a note reminds you that it is where the telescope was sent, not proof of where the frames landed. Its **peak** is the brightest raw pixel of the star's own
+(too faint, or clouded), and its brightness is not judged. Frames with no plate solution (MicroObservatory frames never have one) are not judged; the line then gives how far the headers' pointing is from the target, and when that is near or past the frame's edge (from the plate scale, IM_SCALE, or the pixel size and focal length) it says "see Notes", where a note says to look at a frame before reducing: a delivered night pointed 21′ from WASP-43 in a frame that reaches 22′ from its center. Even when the pointing is close, a note reminds you that it is where the telescope was sent, not proof of where the frames landed. Its **peak** is the brightest raw pixel of the star's own
 pixels, leaving out hot pixels: on a star at least about 2.4 pixels wide its brightest pixels are close in value, so a
 pixel more than twice as far above the background as the star's third-brightest can't be the star and is passed over
-(two hot pixels side by side too). On sharper stars a single colour pixel can stand out like that, so the brightest
+(two hot pixels side by side too). On sharper stars a single color pixel can stand out like that, so the brightest
 pixel is used as it is. The peak is compared with the **linear limit**: by default the one in
 SHOBS-FLUX's camera profile for the frames' camera, gain, offset and binning, else the number you typed in Settings.
+The Target brightness line says where the limit came from, or why there is none: *SHOBS-FLUX has no camera profile
+for …*, *… has no linear limit yet*, and from 1.1.0 *the SHOBS-FLUX profile for … was written by a newer SHOBS-FLUX
+(the file is fine: update SHOBS-DATA to read it)* or *… could not be read (damaged: open it in SHOBS-FLUX)*.
 When the target can't be placed (no J-coordinates and no answer from SIMBAD, or frames with no plate solution), these
 checks say *Not judged* and why. That is never a fault of the night.
 
@@ -168,13 +193,14 @@ back-to-back 15-minute exposures are not gaps). A gap where the field turns abou
 named **the meridian flip**.
 
 **The verdict.**
-- ✖ when the cloud-hit share is over the *Don't bother* share (80 %), fewer frames are usable than the minimum (20),
-  or no frame has stars at all. A usable frame is not cloud-hit, has stars, has the target on it, and is under the
-  linear limit.
-- ⚠ when the cloud-hit share is over the *Marginal* share (20 %), the target is off the frame or over the linear
-  limit on more than that share, fewer than 80 % of the frames could be judged for clouds, or the clouds could not be
-  judged at all (too few stars matched from frame to frame).
-- ✔ otherwise.
+- **Not worth reducing** when the cloud-hit share is over the *Not worth reducing* share (80 %), fewer frames are
+  usable than the minimum (3), or no frame has stars at all. A usable frame is not cloud-hit, has stars, has the
+  target on it, and is under the linear limit. A short clear run (3 frames for an AAVSO point, 12 long exposures) is
+  worth reducing: until 1.1.0 the minimum was 20, which turned every short run away.
+- **Marginal** when the cloud-hit share is over the *Marginal* share (20 %), the target is off the frame or over the
+  linear limit on more than that share, fewer than 80 % of the frames could be judged for clouds, or the clouds could
+  not be judged at all (too few stars matched from frame to frame).
+- **Worth reducing** otherwise.
 
 All the limits are on the **Settings** page (chapter 7).
 
@@ -186,4 +212,4 @@ listed under *Frames*. When more than half the frames can't be read, the night i
 
 ---
 
-Previous: [10. The Catalogue](10-catalogue.md) · Back to the [contents](README.md)
+Previous: [10. The Catalog](10-catalogue.md) · Next: [12. With SHOBS-P, SHOBS-SCHED and SHOBS-FLUX](12-with-shobs-p-and-flux.md)

@@ -1,7 +1,7 @@
 """SHOBS-DATA: Shiloh Hill Observatory Data Ingest and Library.
 
 Pages: Ingest (scan a source, check where each night goes, Copy and verify; its Ingest history… window lists every
-ingest), Quality check (M5, greyed until then), Catalogue (every night, its results and, M4, the ledger of where they
+ingest), Quality check (M5, grayed until then), Catalog (every night, its results and, M4, the ledger of where they
 went), Settings (the library and the night-folder names; also the first-run page). The work is in ingest.py,
 catalogue.py and ledger.py; this file is only the window.
 House rules: one busy bar at the lower left with words (counts in the words); every button darkens when pressed and
@@ -33,14 +33,14 @@ from style import px
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 APP_USER_MODEL_ID = "ShilohHill.SHOBS-DATA"
-PAGES = ("Ingest", "Quality check", "Catalogue", "Settings")
+PAGES = ("Ingest", "Quality check", "Catalog", "Settings")
 QUALITY_PAGE = PAGES.index("Quality check")
 SETTINGS_PAGE = PAGES.index("Settings")
 WELCOME_SUBTITLE = "Where your library is and how night folders are named."
 SUBTITLES = {
     "Ingest": "Copy a night's frames from the ASIAIR, the camera's own storage or any folder into your library, each "
               "copy proven against its original. The originals are never changed.",
-    "Catalogue": "Every night in the library and where its results went. Folders filed by hand count too. Click any "
+    "Catalog": "Every night in the library and where its results went. Folders filed by hand count too. Click any "
                  "folder or file name to see where it is.",
     "Quality check": "Looks at every light frame of the nights you tick, before you reduce them: clouds, the sky, star "
                      "size and shape, the target, gaps. Runs only when you press Run checks; the limits are on the "
@@ -398,6 +398,34 @@ def ask(parent, title: str, text: str, buttons: list[tuple[str, str]], safe: str
     return answer["key"]
 
 
+def show_list(parent, title: str, intro: str, lines: list):
+    """1.1.0 (Fable review DATA-13): a whole list in its own window (every failed file, every night not written), so
+    the user is never sent to the log for the rest of it. Read only; it can be selected and copied."""
+    win = tk.Toplevel(parent)
+    win.title(title)
+    win.configure(bg=style.CARD)
+    win.transient(parent)
+    body = ttk.Frame(win, style="Card.TFrame", padding=(px(win, 16), px(win, 12)))
+    body.pack(fill=tk.BOTH, expand=True)
+    ttk.Label(body, text=intro, style="Card.TLabel", wraplength=px(win, 640), justify=tk.LEFT).pack(
+        anchor="w", pady=(0, px(win, 8)))
+    box = ttk.Frame(body, style="Card.TFrame")
+    box.pack(fill=tk.BOTH, expand=True)
+    txt = tk.Text(box, wrap="none", height=min(24, max(6, len(lines))), width=100, font=style.font(10),
+                  relief="flat", background="#ffffff")
+    sb = ttk.Scrollbar(box, orient="vertical", command=txt.yview)
+    txt.configure(yscrollcommand=sb.set)
+    sb.pack(side=tk.RIGHT, fill=tk.Y)
+    txt.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+    txt.insert("1.0", "\n".join(lines))
+    txt.configure(state="disabled")
+    ttk.Button(body, text="Close", command=win.destroy).pack(anchor="e", pady=(px(win, 10), 0))
+    win.bind("<Escape>", lambda _e: win.destroy())
+    if getattr(parent, "testing", False):              # tests look here (never kept outside a test)
+        parent.list_windows = getattr(parent, "list_windows", []) + [(title, lines)]
+    return win
+
+
 def date_problem(day: str, today=None) -> str:
     if day.strip():
         d = catalogue.parse_day(day)
@@ -680,6 +708,21 @@ class SettingsPage:
         ttk.Label(box, text="A night runs noon to noon in local time, so frames from 04:00 on 30 Nov file under 29 Nov. "
                             "A night folder already there is used whatever its style.",
                   style="Hint.TLabel", wraplength=px(f, 720), justify=tk.LEFT).pack(anchor="w", pady=(px(f, 6), 0))
+        # 1.1.0 (Fable review DATA-10): the site's clock, for sites whose civil date is not the solar one
+        zrow = ttk.Frame(box, style="Card.TFrame")
+        zrow.pack(anchor="w", pady=(px(f, 8), 0))
+        ttk.Label(zrow, text="Local time at the telescope: UTC", style="Card.TLabel").pack(side=tk.LEFT)
+        off = app.prefs.get("site_utc_offset")
+        self.utc_offset = tk.StringVar(value="" if off is None else f"{off:+g}")
+        ze = ttk.Entry(zrow, textvariable=self.utc_offset, width=6, justify=tk.RIGHT)
+        ze.pack(side=tk.LEFT, padx=px(f, 6))
+        self.utc_offset.trace_add("write", lambda *_a: self.app.refresh_gates())
+        ttk.Label(zrow, text="hours (standard time)", style="Card.TLabel").pack(side=tk.LEFT)
+        ttk.Label(box, text="Leave it empty and the local time comes from the longitude in the frames (SITELONG), "
+                            "right almost everywhere. Fill it in where the date at the telescope is a day off that, "
+                            "near the date line (Samoa +13, Kiritimati +14, Chatham Islands +12.75), or when the "
+                            "capture program writes no longitude. Frames from another site (3 hours or more away) keep their own.",
+                  style="Hint.TLabel", wraplength=px(f, 720), justify=tk.LEFT).pack(anchor="w", pady=(px(f, 4), 0))
         # Flats: not on the first-run page (one thing at a time there, and the page stays short)
         self.fbox = ttk.LabelFrame(f, text="Flats", style="Group.TLabelframe", padding=px(f, 12))
         frow = ttk.Frame(self.fbox, style="Card.TFrame")
@@ -701,9 +744,9 @@ class SettingsPage:
         self.qvars: dict = {}
         rows = (("qc_cloud_mag", "A frame is cloud-hit when its stars lose", "mag",
                  "Against the night's clearest frames. 0.5 mag is about 37 % of the light gone."),
-                ("qc_marginal_pct", "Night is ⚠ Marginal when cloud-hit frames pass", "%",
-                 "Below this, with nothing else wrong: ✔ Worth reducing."),
-                ("qc_bother_pct", "Night is ✖ Don't bother when cloud-hit frames pass", "%", ""),
+                ("qc_marginal_pct", "Night is Marginal when cloud-hit frames pass", "%",
+                 "Below this, with nothing else wrong: Worth reducing."),
+                ("qc_bother_pct", "Night is Not worth reducing when cloud-hit frames pass", "%", ""),
                 ("qc_min_usable", "… or when usable frames are fewer than", "frames",
                  "Usable: not cloud-hit, has stars, target on the frame, under the linear limit."),
                 ("qc_gap_min", "Note a gap between frames longer than", "min",
@@ -777,7 +820,7 @@ class SettingsPage:
                 return None, f"The {name} box must be {lo:g} to {hi:g}."
             out[key] = int(v) if whole else round(v, 3)
         if out["qc_bother_pct"] <= out["qc_marginal_pct"]:
-            return None, "The ✖ Don't bother share must be bigger than the ⚠ Marginal share."
+            return None, "The Not worth reducing share must be bigger than the Marginal share."
         out["qc_linear"] = self.qc_linear.get()
         adu = self.qc_linear_adu.get().strip()
         out["qc_linear_adu"] = qc.linear_typed(adu) if adu else None
@@ -847,12 +890,15 @@ class SettingsPage:
         n = self.flat_focus_value()
         if n is None:
             return "The flat focus window must be a whole number of steps, 1 or more."
+        if self.utc_offset.get().strip() and settings.utc_offset(self.utc_offset.get()) is None:
+            return "The UTC offset must be a number of hours from -12 to +14 (quarter hours: +5.75), or empty."
         if not self.first_run:
             _vals, why = self.qc_values()
             if why:
                 return why
         if (p == (self.app.prefs.get("library") or "") and self.night_style.get() == self.app.prefs.get("night_style")
-                and n == self.app.prefs.get("flat_focus_steps") and not self.first_run and not self.qc_changed()):
+                and n == self.app.prefs.get("flat_focus_steps") and not self.first_run and not self.qc_changed()
+                and settings.utc_offset(self.utc_offset.get()) == self.app.prefs.get("site_utc_offset")):
             return "Nothing has changed."
         return ""
 
@@ -909,8 +955,16 @@ class SettingsPage:
             return
         changed = (new_library
                    or self.night_style.get() != self.app.prefs.get("night_style")
-                   or self.flat_focus_value() != self.app.prefs.get("flat_focus_steps"))
+                   or self.flat_focus_value() != self.app.prefs.get("flat_focus_steps")
+                   or settings.utc_offset(self.utc_offset.get()) != self.app.prefs.get("site_utc_offset"))
         self.app.prefs["library"] = os.path.normpath(self.library.get().strip())
+        if settings.utc_offset(self.utc_offset.get()) != self.app.prefs.get("site_utc_offset"):
+            self.app.catalogue_page.stale = True          # its nights are dated again by the new site clock
+        self.app.prefs["site_utc_offset"] = settings.utc_offset(self.utc_offset.get())
+        ingest.SITE["utc_offset"] = self.app.prefs["site_utc_offset"]
+        ingest.SITE["night_style"] = self.night_style.get()      # R1-2: the style just chosen, not the old one
+        off = self.app.prefs["site_utc_offset"]
+        self.utc_offset.set("" if off is None else f"{off:+g}")
         self.app.prefs["night_style"] = self.night_style.get()
         self.app.prefs["flat_focus_steps"] = self.flat_focus_value()
         qc_now = not first and self.qc_changed()
@@ -923,7 +977,8 @@ class SettingsPage:
         else:
             self.app.set_status(f"✖ The settings could not be saved in {settings.settings_path()}.")
         settings.log(f"library {self.app.prefs['library']}, night style {self.app.prefs['night_style']}, "
-                     f"flat focus window {self.app.prefs['flat_focus_steps']} steps"
+                     f"flat focus window {self.app.prefs['flat_focus_steps']} steps, site clock "
+                     f"{'by longitude' if self.app.prefs['site_utc_offset'] is None else 'UTC%+g' % self.app.prefs['site_utc_offset']}"
                      + (f"; quality-check limits {qc.limits(self.app.prefs)}" if qc_now else ""))
         if changed:
             self.app.ingest_page.reset("Settings changed: scan the source again.")
@@ -1121,6 +1176,7 @@ class IngestPage:
                                      justify=tk.LEFT)
         self.notes_label.pack(anchor="w", fill=tk.X, pady=(px(f, 10), px(f, 6)))
         style_follow(self.notes_label, f)
+        self.failed_button = ttk.Button(f, text="Failed files…", command=self.show_failed)   # DATA-13
         btns = ttk.Frame(f, style="Card.TFrame")
         btns.pack(anchor="w", pady=(px(f, 6), 0))
         self.go_button = style.green_button(btns, "Copy and verify", self.go)
@@ -1164,6 +1220,7 @@ class IngestPage:
         self.plan, self.result, self.stopped = None, None, False
         self.scanned.set(why)
         self.notes.set("")
+        self.failed_button.pack_forget()
         self.go_button.configure(text="Copy and verify")
         self.fill()
 
@@ -1173,6 +1230,11 @@ class IngestPage:
             return "Wait for the running job to finish."
         if not self.app.prefs.get("library"):
             return "Choose your library first (Settings)."
+        lib_there = self.app.probe.is_dir(self.app.prefs["library"])   # 1.1.0 (DATA-1): never scan without it
+        if lib_there is None:
+            return "Looking at the library…"
+        if not lib_there:
+            return ingest.LIBRARY_AWAY.format(library=self.app.prefs["library"])
         src = self.source.get().strip()
         if not src:
             return "Pick the source first (Browse…)."
@@ -1228,6 +1290,7 @@ class IngestPage:
         self.plan, self.result, self.stopped = None, None, False
         self.scanned.set("")
         self.notes.set("")
+        self.failed_button.pack_forget()
         self.fill()
         lib, style_ = self.app.prefs["library"], self.app.prefs.get("night_style", "start")
         focus_tol = settings.flat_focus_steps(self.app.prefs.get("flat_focus_steps"))
@@ -1414,6 +1477,10 @@ class IngestPage:
                 return "Waiting (replaces the old set)"
             return g.state if g.state != "Ready" else "Waiting"
         if g.kind in ("darks", "bias") and g.old_set:
+            # 1.1.0 (reshoot nit): a set that will be asked about (smaller, or shot at other settings) says so, so
+            # the table never promises a replacement the question may not make (counts read at scan time)
+            if g.setup_change or len(g.frames) < g.old_frames:
+                return "Asks before replacing"
             return "Replaces the old set"
         warn = g.note.startswith("⚠") or any(c[1].startswith("⚠") for c in g.all_checks())
         return "Ready (see the note below)" if warn else "Ready"
@@ -1596,18 +1663,28 @@ class IngestPage:
         if asked:
             lines = []
             for g in asked:
+                why = []
+                if len(g.frames) < ingest.old_frames(g):
+                    why.append("The new set is smaller than the old one.")
+                if g.setup_change:                       # 1.1.0 (DATA-2): another gain, offset, binning or temperature
+                    why.append(f"They were shot at different settings ({g.setup_change}): the old set serves "
+                               "lights the new one does not.")
                 lines.append(f"• {g.label}: {ingest.nof(len(g.frames), 'new frame')} would replace "
-                             f"{ingest.describe_old_set(g.old_set, ingest.group_site(g, self.plan))} in {g.folder}. The new set is smaller than the "
-                             "old one.")
-            text = ("\n".join(lines) + "\n\nA smaller set is asked about first, so a stray frame or two never "
-                    "replaces a good set. Replace: the new set is copied and verified first; only then does the old set "
+                             f"{ingest.describe_old_set(g.old_set, ingest.group_site(g, self.plan))} in {g.folder}. "
+                             + " ".join(why))
+            text = ("\n".join(lines) + "\n\nA smaller set, or one shot at other settings, is asked about first, so a "
+                    "stray frame or two never replaces a good set and a set you still use is never lost unasked. "
+                    "Replace: the new set is copied and verified first; only then does the old set "
                     "go to the Recycle Bin, or to a _Replaced folder beside it where there is no Recycle Bin (SHOBS-P's "
                     "masters made from it go too, so it builds new ones). "
                     "Keep the old sets: the new ones are not copied, so sets never mix.")
             if quiet:
-                text += ("\n\nAlso replaced, without asking (at least as many frames as the old set): "
+                text += ("\n\nAlso replaced, without asking (at least as many frames, same settings): "
                          + "; ".join(g.label for g in quiet) + ".")
-            key = ask(self.app, "Replace with a smaller set?", text,
+            title = ("Replace with a smaller set?" if all(not g.setup_change for g in asked) else
+                     "Replace a set shot at other settings?" if all(len(g.frames) >= ingest.old_frames(g) for g in asked)
+                     else "Replace these sets?")
+            key = ask(self.app, title, text,
                       [("replace", "Replace"), ("keep", "Keep the old sets"), ("cancel", "Cancel")], safe="cancel",
                       green="replace")
             if key == "cancel":
@@ -1648,6 +1725,12 @@ class IngestPage:
                 ingest.clear_unzipped()                  # a new scan unpacks the zip again
             self.app.set_status(f"✖ Copying stopped: {exc}. Details are in {settings.log_path()}. Scan again "
                                 "before copying more.")
+            self.app.refresh_gates()
+            return
+        if res.stale:                                    # 1.1.0 (DATA-1): the library changed since the scan
+            self.stopped = True
+            self.fill()
+            self.app.set_status("✖ " + res.stale)
             self.app.refresh_gates()
             return
         self.result = res
@@ -1701,7 +1784,11 @@ class IngestPage:
         for path, why in res.failed[:12]:
             lines.append(f"✖ {os.path.basename(path)}: {why}")
         if len(res.failed) > 12:
-            lines.append(f"✖ … and {len(res.failed) - 12} more (all in {settings.log_path()}).")
+            lines.append(f"✖ … and {len(res.failed) - 12} more: Failed files… lists every one.")
+        if res.failed:                                   # 1.1.0 (DATA-13): the whole list, never only the log
+            self.failed_button.pack(anchor="w", after=self.notes_label, pady=(0, px(self.frame, 4)))
+        else:
+            self.failed_button.pack_forget()
         if res.files_ok:
             lines.append("An ingest log is in each night folder (ingest_log.txt).")
         self.notes.set("\n".join(lines))
@@ -1752,16 +1839,26 @@ class IngestPage:
             self.app.set_status(self.app.status_var.get() + "  Originals kept.")
             return
         paths, dests, sizes = list(res.verified_sources), dict(res.dests), dict(res.sizes)
-        self.app.jobs.run(lambda step, cancel: ingest.delete_originals(paths, dests, step, cancel, sizes=sizes),
+        sums, osums = dict(res.copy_sums), dict(res.orig_sums)
+        self.app.jobs.run(lambda step, cancel: ingest.delete_originals(paths, dests, step, cancel, sizes=sizes,
+                                                                       copy_sums=sums, orig_sums=osums),
                           self.deleted,
                           "Deleting the originals", clear_status=True)
+
+    def show_failed(self):
+        res = self.result
+        if not res or not res.failed:
+            return
+        show_list(self.app, "Failed files", f"{ingest.nof(len(res.failed), 'file')} did not verify in the last copy; "
+                  "each original is still on the source. Fix what the reason says and scan again.",
+                  [f"{path}  —  {why}" for path, why in res.failed])
 
     def deleted(self, got, exc):
         if exc is not None:
             self.app.set_status(f"✖ Deleting stopped: {exc}. Details are in {settings.log_path()}.")
             return
         n, kept = got
-        ingest.note_deleted(n)
+        ingest.note_deleted(n, *(self.result.logged if self.result else ("", "")))
         self.app.set_status(delete_words(n, kept))
         self.app.refresh_history()
 
@@ -1775,16 +1872,23 @@ def delete_words(n: int, kept: list) -> str:
     failure to delete gets a ⚠ (the original is still there either way, so never a ✖)."""
     stopped = [k for k in kept if k[1] == "not deleted: stopped"]
     guard = [k for k in kept if k[1] == GUARD]
-    other = [k for k in kept if k not in stopped and k not in guard]
+    reread = [k for k in kept if k[1] in (ingest.REREAD_COPY, ingest.REREAD_ORIG)]   # 1.1.0 (DATA-5)
+    other = [k for k in kept if k not in stopped and k not in guard and k not in reread]
     done = (f"Deleted {ingest.nof(n, 'original')} from the source." if n else "No originals deleted.")
     if stopped:
         done = f"Stopped: {ingest.nof(n, 'original')} deleted, {len(stopped)} kept."
-    words = [("✔ " if n and not (guard or other or stopped) else "") + done]
+    words = [("✔ " if n and not (guard or other or stopped or reread) else "") + done]
     if guard:
         g = len(guard)
         words.append(f"{ingest.nof(g, 'original')} kept on the source: {'its' if g == 1 else 'their'} library "
                      f"cop{'y was' if g == 1 else 'ies were'} moved or changed after the copy was proven, so "
                      f"SHOBS-DATA would not delete {'it' if g == 1 else 'them'}.")
+    if reread:
+        k = len(reread)
+        names = ", ".join(os.path.basename(p) for p, _w in reread[:5]) + ("…" if k > 5 else "")
+        words.append(f"✖ {ingest.nof(k, 'original')} kept: {'it or its copy' if k == 1 else 'they or their copies'} "
+                     f"read differently the second time ({names}). The library copy may be bad: delete it, check "
+                     "the drive, card reader and cable, and ingest again from the original.")
     if other:
         k = len(other)
         words.append(f"⚠ {ingest.nof(k, 'original')} could not be deleted ({other[0][1]}); "
@@ -2085,8 +2189,11 @@ class CataloguePage:
         self.fill()
         if bad:
             self.app.set_status(f"✖ Marked {ingest.nof(done, 'result')} sent; not written for "
-                                f"{bad[0]}" + (f" (and {len(bad) - 1} more, see {settings.log_path()})"
-                                               if len(bad) > 1 else "") + ".")
+                                f"{bad[0]}" + (f" (and {len(bad) - 1} more: they are listed in the window that "
+                                               "opened)" if len(bad) > 1 else "") + ".")
+            if len(bad) > 1:                             # 1.1.0 (DATA-13): every one shown, not only in the log
+                show_list(self.app, "Not marked sent", f"{ingest.nof(len(bad), 'night')} could not be marked sent; "
+                          "nothing was written to them:", bad)
         else:
             self.app.set_status(f"Marked {ingest.nof(done, 'result')} sent ({what})."
                                 + (f" {ingest.nof(skipped, 'night')} left alone: "
@@ -2113,7 +2220,7 @@ class CataloguePage:
         self.app.jobs.run(lambda step, cancel: catalogue.read(lib, step, cancel), self.read_done, "Reading the library")
 
     def on_page(self) -> bool:
-        return getattr(self.app, "page_index", None) == PAGES.index("Catalogue")
+        return getattr(self.app, "page_index", None) == PAGES.index("Catalog")
 
     def read_done(self, cat, exc):
         line = self.app.status_var.get()
@@ -2324,8 +2431,8 @@ class CataloguePage:
         if self.app.testing:
             path = self.app.answers.pop(0) if self.app.answers else ""
         else:
-            path = filedialog.asksaveasfilename(parent=self.app, title="Export the catalogue", defaultextension=".csv",
-                                                initialfile="SHOBS-DATA catalogue.csv",
+            path = filedialog.asksaveasfilename(parent=self.app, title="Export the catalog", defaultextension=".csv",
+                                                initialfile="SHOBS-DATA catalog.csv",
                                                 filetypes=[("CSV", "*.csv")])
         if not path:
             return
@@ -2344,7 +2451,7 @@ class CataloguePage:
     def _build_night(self, f):
         top = ttk.Frame(f, style="Card.TFrame")
         top.pack(fill=tk.X)
-        ttk.Button(top, text="← Catalogue", command=self.back).pack(side=tk.LEFT)
+        ttk.Button(top, text="← Catalog", command=self.back).pack(side=tk.LEFT)
         self.night_title = tk.StringVar()
         ttk.Label(top, textvariable=self.night_title, style="Section.TLabel").pack(side=tk.LEFT, padx=(px(f, 14), 0))
         self.where_row = ttk.Frame(f, style="Card.TFrame")
@@ -2536,13 +2643,13 @@ class CataloguePage:
                 f" of {n.target}, {n.night_label}."
             got = ledger_dialog(self.app, "Mark sent", intro, to=one.to,
                                 day=ledger.date_words(one.date) if one.status == ledger.SENT else
-                                ingest.night_name(date.today()), ref=one.ref, usual=one.usual)
+                                ingest.day_name(date.today()), ref=one.ref, usual=one.usual)
         else:
             tos = {r.to for r in sel}
             fresh = all(r.status != ledger.SENT for r in sel)
             intro = f"The {len(sel)} selected rows of {n.target}, {n.night_label}."
             got = ledger_dialog(self.app, "Mark sent", intro, to=tos.pop() if len(tos) == 1 else "",
-                                day=ingest.night_name(date.today()) if fresh else "", many=True)
+                                day=ingest.day_name(date.today()) if fresh else "", many=True)
         if got is None:
             return
         keys = [r.key for r in sel]
@@ -2568,7 +2675,7 @@ class CataloguePage:
         n = self.night
         got = ledger_dialog(self.app, "Add a row", f"Something of {n.target}, {n.night_label} that was (or will be) "
                             "sent but is not a file in its Output folder.", name="", status=ledger.SENT,
-                            day=ingest.night_name(date.today()))
+                            day=ingest.day_name(date.today()))
         if got is None:
             return
         self._ledger_write(lambda nn: ledger.add(nn.folder, catalogue.result_kinds(nn), nn.work, got["name"],
@@ -3061,10 +3168,22 @@ class QualityPage:
                                                            "not touched; you are asked about its saved result)")
         extra.pack(in_=top, side=tk.LEFT, padx=(px(f, 6), 0))
         self._extra_below = False
+        # 1.1.0 (SHOBS-DATA issue #2, John 4 Dec): Group by Night / Target, as on the Catalogue; ticking a heading's
+        # box ticks every night under it. The choice is remembered (Settings file, qc_group).
+        grow = self.group_row = ttk.Frame(left, style="Card.TFrame")
+        grow.pack(anchor="w", fill=tk.X, pady=(px(f, 6), 0))
+        ttk.Label(grow, text="Group by", style="Bold.TLabel").pack(side=tk.LEFT)
+        self.group = tk.StringVar(value=app.prefs.get("qc_group") if app.prefs.get("qc_group") in ("night", "target")
+                                  else "night")
+        for val, words in (("night", "Night"), ("target", "Target")):
+            ttk.Radiobutton(grow, text=words, value=val, variable=self.group, style="Card.TRadiobutton",
+                            command=self.group_changed).pack(side=tk.LEFT, padx=(px(f, 6), 0))
+        self.groups: dict = {}                # heading iid → [night iids under it]
         tf = ttk.Frame(left, style="Card.TFrame")
         tf.pack(fill=tk.BOTH, expand=True, pady=(px(f, 8), 0))
-        self.tree = ttk.Treeview(tf, columns=("tick", "night", "quality"), show="headings", selectmode="extended",
+        self.tree = ttk.Treeview(tf, columns=("tick", "night", "quality"), show="tree headings", selectmode="extended",
                                  height=16, style="Tick.Treeview")     # its Check heading is a control
+        self.tree.column("#0", width=px(f, 22), minwidth=px(f, 22), stretch=False)   # issue #2: the open/close arrows
         for c, w, t in (("tick", 62, "Check"), ("night", 300, "Night · target"), ("quality", 150, "Quality")):
             self.tree.heading(c, text=t)
             self.tree.column(c, width=px(f, w), anchor="center" if c == "tick" else "w", stretch=c == "night")
@@ -3083,11 +3202,12 @@ class QualityPage:
         self.tree.tag_configure("marginal", foreground=style.WARN_FG)
         self.tree.tag_configure("bad", foreground=style.BAD)
         self.tree.tag_configure("none", foreground=style.HINT)
+        self.tree.tag_configure("group", background="#eef3f6", font=style.font(10, "bold"))
         style.HeadingTips(self.tree, {
             "tick": "Ticked nights are checked when you press Run checks. Click a box, or select rows (Ctrl or Shift "
                     "for several) and press Space; Ctrl+A selects them all. Click this heading to tick every night "
                     "shown that is not checked yet; click it again to untick them.",
-            "quality": "✔ worth reducing · ⚠ marginal · ✖ don't bother. A night keeps its verdict until you press "
+            "quality": "Worth reducing · Marginal · Not worth reducing. A night keeps its verdict until you press "
                        "Check again."})
         self._press_region = ""
         self.tree.bind("<ButtonPress-1>", lambda e: setattr(
@@ -3186,15 +3306,19 @@ class QualityPage:
 
     def fill(self, load: bool = True):
         sel = [self.items[i]["folder"] for i in self.tree.selection() if i in self.items]
+        keys = getattr(self, "group_keys", {})            # R1-11: closed headings stay closed, a heading stays picked
+        closed = {keys[g] for g in self.groups if g in keys and not self.tree.item(g, "open")}
+        sel_heads = {keys[g] for g in self.tree.selection() if g in keys}
         self.tree.delete(*self.tree.get_children())
         self.items = {}
         rows = []
         for n in self.library_nights():
             rows.append(dict(folder=n.folder, label=f"{n.night_label} · {n.target}", lights=n.lights_dirs,
-                             target=n.obj or n.target, library=True, when=n.night))
+                             target=n.obj or n.target, library=True, when=n.night, target_name=n.target,
+                             night_name=n.night_label))
         for p in self.outside():                         # its Lights folder (when it has one) is found by the worker
             rows.append(dict(folder=p, label=f"{os.path.basename(p) or p} (not in the library)", lights=[p],
-                             target="", library=False, when=None))
+                             target="", library=False, when=None, target_name="", night_name=""))
         rows.sort(key=lambda r: (r["when"] is None, -(r["when"].toordinal() if r["when"] else 0), r["label"].lower()))
         if load:
             self.load_results(rows)               # fresh answers from disk, away from the window
@@ -3202,6 +3326,15 @@ class QualityPage:
         self.ticked &= {r["folder"] for r in rows}        # ticks of nights that left the list go
         self._keep &= {r["folder"] for r in rows}         # check 6 N1: so do kept nights (e.g. a new library)
         self.hidden_ticked = 0
+        shown = []
+        by_target = self.group.get() == "target"
+
+        def gkey(r):
+            return ("added", "") if not r["library"] else \
+                ("target", catalogue.alnum(r["target_name"]) or r["target_name"]) if by_target else ("night", r["when"])
+        everyone: dict = {}                                # R1-11: a heading counts all its nights, shown or not
+        for r in rows:
+            everyone.setdefault(gkey(r), []).append(r)
         for r in rows:
             r["result"] = self.read_result(r["folder"], r["library"])
             checked = bool(r["result"]) and not r["result"].get("problem")
@@ -3220,14 +3353,121 @@ class QualityPage:
                 words, tag = "Not checked (" + r["result"]["problem"] + ")", "none"
             else:
                 words, tag = "Not checked", "none"
-            iid = self.tree.insert("", tk.END, values=(TICK_ON if r["folder"] in self.ticked else TICK_OFF,
-                                                       r["label"], words), tags=(tag,))
-            self.items[iid] = r
+            shown.append((r, words, tag))
+        self.groups, self.group_keys, self.group_all = {}, {}, {}
+        order, members = [], {}
+        for r, words, tag in shown:                   # issue #2: under a heading per night, or per target
+            key = gkey(r)
+            if key not in members:
+                order.append(key)
+                members[key] = []
+            members[key].append((r, words, tag))
+        if by_target:                                 # targets A to Z; the added folders last
+            order.sort(key=lambda k: (k[0] == "added", str(members[k][0][0]["target_name"]).lower()))
+        else:                                         # newest night first (as the list was); the added folders last
+            order.sort(key=lambda k: (k[0] == "added", k[1] is None, -(k[1].toordinal() if k[1] else 0)))
+        for key in order:
+            ms = members[key]
+            gid = self.tree.insert("", tk.END, open=key not in closed, values=("", "", ""), tags=("group",))
+            self.group_keys[gid] = key
+            self.group_all[gid] = everyone.get(key, [])
+            kids = []
+            for r, words, tag in ms:
+                first = (r["night_name"] if by_target else r["target_name"]) if r["library"] else r["label"]
+                iid = self.tree.insert(gid, tk.END, values=(TICK_ON if r["folder"] in self.ticked else TICK_OFF,
+                                                            first, words), tags=(tag,))
+                self.items[iid] = r
+                kids.append(iid)
+            self.groups[gid] = kids
+            self._head_row(gid)
         keep = [i for i, r in self.items.items() if r["folder"] in sel]
+        if not keep:
+            keep = [g for g, k in self.group_keys.items() if k in sel_heads]
         if keep:
             self.tree.selection_set(keep)
         # (John 4 Dec: no night is picked for you; the top night's details on their own said nothing)
         self.show_detail()
+        self._sync_head()
+        self.app.refresh_gates()
+
+    def group_changed(self):
+        self.app.prefs["qc_group"] = self.group.get()
+        settings.save(self.app.prefs)
+        self.fill(load=False)
+
+    def _head_row(self, gid: str):
+        """A heading row: its box (ticked when every night under it that can be checked is ticked), its name with the
+        count, and how its nights stand (issue #2)."""
+        kids = [i for i in self.groups.get(gid, []) if i in self.items]
+        if not kids:
+            return
+        rs = list(getattr(self, "group_all", {}).get(gid) or [self.items[i] for i in kids])   # R1-11: all its nights
+        for r in rs:                                      # the shown rows' answers are the newest (a live update)
+            fresh = next((self.items[i] for i in kids if self.items[i]["folder"] == r["folder"]), None)
+            if fresh is not None:
+                r["result"] = fresh["result"]
+        r0 = rs[0]
+        if not r0["library"]:
+            name = "Added folders (not in the library)"
+        elif self.group.get() == "target":
+            name = f"{r0['target_name']} · {ingest.nof(len(rs), 'night')}"
+        else:
+            name = (f"{ingest.night_name(r0['when'])}" if r0["when"] else "Undated") + \
+                f" · {ingest.nof(len({catalogue.alnum(r['target_name']) for r in rs}), 'target')}"
+        runnable = [i for i in kids if self.runnable(self.items[i])]
+        box = TICK_ON if runnable and all(self.items[i]["folder"] in self.ticked for i in runnable) else \
+            TICK_OFF if runnable else ""
+        done = sum(1 for r in rs if r.get("result") and r["result"] is not self.PENDING
+                   and not r["result"].get("problem"))
+        try:
+            self.tree.item(gid, values=(box, name, f"{done} of {len(rs)} checked"))
+        except tk.TclError:
+            pass
+
+    def _show_group(self, gid: str):
+        self.current, self.result = None, None
+        self.checks.delete(*self.checks.get_children())
+        for w in self.where_row.winfo_children():
+            w.destroy()
+        self.head_label.configure(foreground=style.TEXT)
+        rs = list(getattr(self, "group_all", {}).get(gid) or
+                  [self.items[i] for i in self.groups.get(gid, []) if i in self.items])   # R2-3: all its nights
+        try:
+            self.head.set(self.tree.set(gid, "night"))
+        except tk.TclError:
+            self.head.set("")
+        count = {qc.OK: 0, qc.MARGINAL: 0, qc.BAD: 0}
+        waiting = 0
+        for r in rs:
+            res = r["result"]
+            if res and res is not self.PENDING and not res.get("problem") and res.get("verdict") in count:
+                count[res["verdict"]] += 1
+            else:
+                waiting += 1
+        parts = [f"{n} {qc.VERDICT_WORDS[v].lower()}" for v, n in count.items() if n]
+        if waiting:
+            parts.append(f"{waiting} not checked")
+        self.summary.set(f"{ingest.nof(len(rs), 'night')}: " + ", ".join(parts) + ". Pick a night for its "
+                         "results; tick the heading's box to tick every night under it.")
+        self.notes.set("")
+        self.draw()
+
+    def group_of(self, iid: str):
+        return next((g for g, kids in self.groups.items() if iid in kids), None)
+
+    def toggle_group(self, gid: str):
+        """Issue #2: a heading's box ticks every night under it that can be checked, or unticks them all."""
+        if self.app.jobs.busy:
+            return
+        t = [i for i in self.groups.get(gid, []) if i in self.items and self.runnable(self.items[i])]
+        if not t:
+            self.app.set_status("No night under this heading is waiting to be checked.")
+            return
+        on = not all(self.items[i]["folder"] in self.ticked for i in t)
+        for i in t:
+            (self.ticked.add if on else self.ticked.discard)(self.items[i]["folder"])
+            self.tree.set(i, "tick", TICK_ON if on else TICK_OFF)
+        self._head_row(gid)
         self._sync_head()
         self.app.refresh_gates()
 
@@ -3281,21 +3521,53 @@ class QualityPage:
         if self.app.jobs.busy or self.tree.identify_region(e.x, e.y) != "cell" or self._press_region != "cell":
             return                                  # (a press on the heading let go over a row is not a row click)
         iid = self.tree.identify_row(e.y)
-        if iid in self.items and self.tree.identify_column(e.x) == "#1" and not (e.state & 0x0005):
-            self.toggle([iid])
+        if self.tree.identify_column(e.x) == "#1" and not (e.state & 0x0005):
+            if iid in self.items:
+                self.toggle([iid])
+            elif iid in self.groups:
+                self.toggle_group(iid)
 
     def on_space(self, _e=None):
         self.toggle(list(self.tree.selection()))
         return "break"
 
     def toggle(self, iids: list):
-        iids = [i for i in iids if i in self.items]
+        if len(iids) == 1 and iids[0] in self.groups:
+            self.toggle_group(iids[0])
+            return
+        heads = {i for i in iids if i in self.groups}
+        iids = list(dict.fromkeys(k for i in iids for k in (
+            [c for c in self.groups[i] if c in self.items and self.runnable(self.items[c])] if i in heads else [i])))
+        iids = [i for i in iids if i in self.items]       # R1-11: a heading stands for its nights not checked yet
         if not iids or self.app.jobs.busy:
             return
+        # 1.1.0 (reshoot nit): a checked night's box never ticks (the manual's rule; a tick on it only led Run checks
+        # into 'checked already'); a ticked night that has since been checked can still be unticked
+        can = [i for i in iids if self.runnable(self.items[i]) or self.items[i]["folder"] in self.ticked]
+        if not can:                                   # Fable RS-2: the reason from every row, not the first
+            rows = [self.items[i] for i in iids]
+            one = len(rows) == 1
+            if any(r["result"] is self.PENDING for r in rows):
+                why = "Still reading the nights' results: wait a moment."
+            elif all(self.kept(r) for r in rows):
+                why = ("Its results file was written by a newer SHOBS-DATA (or another program), so it is left as "
+                       "it is." if one else "Their results files were written by a newer SHOBS-DATA (or another "
+                       "program), so they are left as they are.")
+            elif not any(self.kept(r) for r in rows):
+                why = ("Checked already: select it and press Check again to check it again." if one else
+                       "Those nights are checked already: select them and press Check again.")
+            else:
+                why = ("Those nights are checked already (select them and press Check again), or their results "
+                       "files were written by a newer SHOBS-DATA, so they are left as they are.")
+            self.app.set_status(why)
+            return
+        iids = can
         on = self.items[iids[0]]["folder"] not in self.ticked
         for i in iids:
             (self.ticked.add if on else self.ticked.discard)(self.items[i]["folder"])
             self.tree.set(i, "tick", TICK_ON if on else TICK_OFF)
+        for g in {self.group_of(i) for i in iids} - {None}:
+            self._head_row(g)
         self._sync_head()
         self.app.refresh_gates()
 
@@ -3342,6 +3614,8 @@ class QualityPage:
         for i in t:
             (self.ticked.add if on else self.ticked.discard)(self.items[i]["folder"])
             self.tree.set(i, "tick", TICK_ON if on else TICK_OFF)
+        for g in self.groups:
+            self._head_row(g)
         self._sync_head()
         self.app.refresh_gates()
 
@@ -3357,7 +3631,7 @@ class QualityPage:
             return
         p = os.path.normpath(p)
         lib = self.app.prefs.get("library") or ""
-        if lib and catalogue.norm_path(p).startswith(catalogue.norm_path(lib).rstrip("\\/") + os.sep):
+        if lib and catalogue.path_inside(p, lib):     # 1.1.0 (DATA-3): was never true on Windows
             self.app.set_status("That folder is in your library: it is in the list already (read the library again "
                                 "if it is new).")
             return
@@ -3599,7 +3873,10 @@ class QualityPage:
                     vals = list(self.tree.item(i, "values"))
                     vals[2] = qc.VERDICT_WORDS[res["verdict"]]
                     self.tree.item(i, values=vals, tags=(res["verdict"],))
-                    if i in self.tree.selection():       # the right side shows the new answer too
+                    g = self.group_of(i)
+                    if g:
+                        self._head_row(g)
+                    if i in self.tree.selection() or g in self.tree.selection():   # the right side shows it too
                         self.show_detail()
                 except (tk.TclError, IndexError, KeyError):
                     pass
@@ -3629,7 +3906,12 @@ class QualityPage:
             self.app.set_status((f"Stopped after {len(got)} of {ingest.nof(total, 'night')}. " if stopped else "")
                                 + f"✖ {ingest.nof(len(bad), 'night')} not checked: {r['label']}: {err}."
                                 + (f" Checked {len(ok)}: {words}" if ok else "")
-                                + f" Details are in {settings.log_path()}.")
+                                + (" Every night not checked is listed in the window that opened." if len(bad) > 1
+                                   else ""))
+            if len(bad) > 1:                             # Fable review R1-9: every reason shown, never only the log
+                show_list(self.app, "Nights not checked", f"{ingest.nof(len(bad), 'night')} could not be checked; "
+                          "nothing was saved for them and any earlier result stays as it was:",
+                          [f"{r['label']}: {err}" for r, err in bad])
         elif stopped:
             self.app.set_status(f"Stopped after {len(got)} of {ingest.nof(total, 'night')}"
                                 + (f": {words}" if ok else ": nothing was saved") + ".")
@@ -3651,6 +3933,10 @@ class QualityPage:
     # -- the selected night
     def show_detail(self):
         sel = [self.items[i] for i in self.tree.selection() if i in self.items]
+        heads = [g for g in self.tree.selection() if g in self.groups]
+        if not sel and heads:                         # issue #2: a heading shows how its nights stand
+            self._show_group(heads[0])
+            return
         r = sel[0] if sel else None
         self.current = r
         res = r["result"] if r and r["result"] and not r["result"].get("problem") else None
@@ -3708,7 +3994,7 @@ class QualityPage:
 
     def draw(self):
         """Four strips on one time axis: starlight lost, sky level, star size, target peak; cloud-hit frames shaded,
-        gaps grey, the cloud line and the linear limit dashed."""
+        gaps gray, the cloud line and the linear limit dashed."""
         c = self.canvas
         c.delete("all")
         res = self.result
@@ -3864,6 +4150,8 @@ class App(tk.Tk):
         self._set_window_icon()
         style.setup(self)
         self.prefs = settings.load()
+        ingest.SITE["utc_offset"] = self.prefs.get("site_utc_offset")   # 1.1.0 (DATA-10a)
+        ingest.SITE["night_style"] = self.prefs.get("night_style") or "start"   # 1.1.0 (DATA-11)
         self.probe = Probe(sync=testing)
         self.gates = Gates()
         self.jobs = Jobs(self)

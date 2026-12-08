@@ -1,6 +1,6 @@
-# 10. The Catalogue
+# 10. The Catalog
 
-The **Catalogue** page lists every night in your library: what was shot, what came out of it, **where its results
+The **Catalog** page lists every night in your library: what was shot, what came out of it, **where its results
 went**, and which SHOBS-P series holds it. It only **reads** your frames and results. The things it can change are a
 night's note and its ledger (both small files you write from its page) and the name of a results folder spelled
 *Ouput* (only after asking).
@@ -8,7 +8,7 @@ night's note and its ledger (both small files you write from its page) and the n
 It finds nights by what is in the folders, not by how SHOBS-DATA would have named them, so **folders you filed by
 hand count too**: older nights, frames someone sent you, MicroObservatory nights, Matthew's loose-frame folders.
 
-![The Catalogue, grouped by night](images/10-catalogue-night.png)
+![The Catalog, grouped by night](images/10-catalogue-night.png)
 
 ## Reading the library
 
@@ -18,7 +18,7 @@ first and last light of every night. It keeps what it read (in `.shobs\data_cata
 seconds: only folders that changed are opened again. You can use the other pages while it reads.
 
 **Read the library again** reads it afresh, for example after you moved or renamed folders by hand. After an ingest,
-the Catalogue reads the library again by itself the next time you open it.
+the Catalog reads the library again by itself the next time you open it.
 
 ## What counts as a night
 
@@ -42,11 +42,15 @@ the Catalogue reads the library again by itself the next time you open it.
   *pipelineout*, *Lights_calibrated*, *process*, *stacked*…) are never read as nights, and nor are calibration folders.
 
 At the bottom, *N folders in the library are not read as nights* lists the folders that hold no night, with the
-reason (*no frames in it*, *frames still zipped (.gz)*, *no lights with a date in them*, *could not be read*). One
+reason (*no frames in it*, *frames still zipped (.gz)*, *no lights with a date in them*, *could not be read*). The
+library's other top folders are listed there too (1.1.0), by name only, as *not under Exoplanet, Variables, Discovery
+or Unsorted, where SHOBS-DATA reads nights*: a *Comets* folder or an observer's own folder is left as it is and not
+read (Darks, Bias, the Recycle Bin and folders starting with a dot or `_` are not named). Move a folder under a Work
+folder if you want its nights in the Catalog. One
 frame SHOBS-DATA cannot make sense of never stops the read: its folder is listed here, and the details are in
 `data.log`. **Show them** opens the list; each folder name is a link.
 
-If the library cannot be reached (the drive is unplugged or asleep), the status bar says *✖ W:\ is not there (is the
+If the library cannot be reached (the drive is unplugged or asleep), the status strip says *✖ W:\ is not there (is the
 drive connected?)* and nothing is listed; what SHOBS-DATA kept from the last read stays, so the next read is quick.
 
 ## Finding a night
@@ -69,13 +73,13 @@ its targets under it.
 
 **Target** shows each star as a heading, with its nights under it, newest first. The heading says how many nights,
 how many are reduced, the first and last night and **how long since the last one** (*last 1Dec26, 1 day ago*), and
-the series that holds most of its nights. Select a heading and the status bar gives the whole line: every series file
+the series that holds most of its nights. Select a heading and the status strip gives the whole line: every series file
 that holds the star's nights, the nights in no series, the newest whole-series report, and any series file in the
 star's folder that holds none of its nights (*holds no night found here*) or *could not be read*. With a heading
 selected, **Show its folder** shows the star's folder. *HD219134*, *HD 219134* and
 *HD-219134* are one star.
 
-![The Catalogue, grouped by target](images/10-catalogue-target.png)
+![The Catalog, grouped by target](images/10-catalogue-target.png)
 
 On a small screen (a 1366 × 768 laptop) the columns keep their width and a scrollbar under the table lets you slide
 sideways, here and in a night's ledger.
@@ -94,14 +98,14 @@ The columns:
 | **In a series** | The SHOBS-P series file (.cvseries) holding this night: the one that holds most nights first, and *(+2 more)* when other series files hold it too. |
 | **Size** | The night folder's size on disk. |
 
-Select a night and the status bar gives its whole results, sent and series line. Double-click a night (or select it
+Select a night and the status strip gives its whole results, sent and series line. Double-click a night (or select it
 and press **Open night**) for its own page. **Show its folder** opens the night folder. A cell too narrow for its text
 shows the whole text when you rest the pointer on it.
 
 **Mark pending as sent…** marks every pending result of the selected night as sent in one go, or, with a heading
 selected, of every night under it (a star's whole history in Group by Target). It is meant for results you sent before
 the ledger existed: leave **Sent to** empty to keep each result's own place (AAVSO, ExoFOP, ExoClock…) and the date
-empty when you don't know it. It is greyed when nothing selected has anything pending.
+empty when you don't know it. It is grayed when nothing selected has anything pending.
 
 **Export CSV…** saves the nights shown (with your filters) as a spreadsheet file, its **Sent** column included; a link to it appears beside the
 buttons.
@@ -131,15 +135,15 @@ The top line is the night folder (a link), its Work and size. Below:
 
 **Night note**: type anything about the night (*Clear until midnight, then thin cloud from the west*) and press
 **Save note**. It is kept in the night folder as `night_note.txt`, travels with the night, and **Find a star** searches
-it. Empty the box and save to remove the note. **Save note** is greyed until you change the text. If you leave the
-night (**← Catalogue**, or opening another night) with a changed note, SHOBS-DATA asks *Save the note?* (Enter saves
+it. Empty the box and save to remove the note. **Save note** is grayed until you change the text. If you leave the
+night (**← Catalog**, or opening another night) with a changed note, SHOBS-DATA asks *Save the note?* (Enter saves
 it); typed text is also kept when the page is refreshed, for example after a rename.
 
 **Rename … to …** names the folder it will rename (*Rename SHOBS-P Ouput to SHOBS-P Output…*) and is live only when one
-of the night's results folders is spelled *Ouput*. It asks first, and only the folder's name changes. It is greyed with the reason when a folder of the
+of the night's results folders is spelled *Ouput*. It asks first, and only the folder's name changes. It is grayed with the reason when a folder of the
 right name is already there. A SHOBS-P settings file that names the old folder keeps the old name.
 
-**← Catalogue** goes back to the list.
+**← Catalog** goes back to the list.
 
 ## The ledger
 
@@ -163,7 +167,7 @@ Output folder, plus any row you add.
   show what the row says now (a pending row: today's date), and what you leave in them is what it says: an empty date
   means *not known*, an empty **Sent to** means the result's usual place (written down by name, so it never changes later). For **several rows** an empty box keeps what
   each row already says (its own place, date and reference). A sent row can be marked again to change what it says.
-  **Mark sent** is greyed while the date is not a date or is still to come, with the reason under the boxes. Enter
+  **Mark sent** is grayed while the date is not a date or is still to come, with the reason under the boxes. Enter
   presses **Mark sent**, Escape (or Enter on **Cancel**) cancels.
 - **Not planned**: keeps a row out of Pending, for a result you won't send (a second AAVSO report after a re-run, a
   practice reduction, someone else's data). Its date goes (a date says when a result was sent); its reference stays,
@@ -171,12 +175,12 @@ Output folder, plus any row you add.
 - **Pending again**: back to not sent yet; its date and reference are cleared.
 - **Add a row…**: something sent that is not a file in Output, for example *Times of maximum* emailed to the Campaign
   #938 team, or a transit time sent through Exoplanet Watch. Give it a name, where it went, its status, the date (only
-  for *Sent*: the box is greyed otherwise) and a reference. **Add the row** is greyed until it has a name.
+  for *Sent*: the box is grayed otherwise) and a reference. **Add the row** is grayed until it has a name.
 - **Remove row**: only for rows you added, and for rows whose file is no longer in Output (*gone*: a sent report that
   was renamed or deleted keeps its row, so what was sent stays on record). It asks first. A result still in Output
   can't be removed, since it would only come back: mark it **Not planned** instead.
 
-Each button is greyed, with the reason on hover, until it can do something for the selected rows. Double-click a row
+Each button is grayed, with the reason on hover, until it can do something for the selected rows. Double-click a row
 for **Mark sent…**.
 
 The ledger is kept with the night as **night_ledger.json** in the night folder (beside `night_note.txt`), so it travels
@@ -184,8 +188,8 @@ with the night if you copy or move the library. Only what you said is written th
 found again from Output each time. If every row is back to plain Pending the file is removed. If the file cannot be
 read (damaged, written by a newer SHOBS-DATA, or holding a row SHOBS-DATA can't understand, such as a status typed
 *Sent* instead of *sent* or a date not written like *2026-12-02*), the page says so with a ⚠ naming the row, the
-ledger buttons are greyed, and the file is **never written over**: fix or rename it, then **Read the library again**.
-Such a night is not counted as pending (the status bar counts it apart). Anything else in a row that SHOBS-DATA does
+ledger buttons are grayed, and the file is **never written over**: fix or rename it, then **Read the library again**.
+Such a night is not counted as pending (the status strip counts it apart). Anything else in a row that SHOBS-DATA does
 not know (a key a later version adds) is kept as it is.
 
 **Rename … to …** (an *Ouput* folder) takes the night's ledger with it: its rows name the new folder at once, even
@@ -195,7 +199,7 @@ lands, that night's ledger is read again from its file.
 **Mark pending as sent…** marks only the results the list showed as pending (a row added in another window since the
 library was read is left as it is).
 
-The status bar on a night's page says what is pending (*2 results pending (ExoClock, ExoFOP).*), and on the list how
+The status strip on a night's page says what is pending (*2 results pending (ExoClock, ExoFOP).*), and on the list how
 many target-nights have results not sent yet.
 
 Previous: [9. Troubleshooting](09-troubleshooting.md) · Next: [11. The quality check](11-quality-check.md)

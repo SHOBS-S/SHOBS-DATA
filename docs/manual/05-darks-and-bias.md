@@ -10,26 +10,43 @@ Each folder holds **one set**. When you bring in a new set, it **replaces** the 
 
 ## When it asks
 
-A new set with **at least as many frames** as the old one replaces it when you press **Copy and verify**, without a
-question: the row's **State** says *Replaces the old set* beforehand, and the notes after copying say what was replaced
+A new set with **at least as many frames** as the old one, **shot at the same settings**, replaces it when you press
+**Copy and verify**, without a question: the row's **State** says *Replaces the old set* beforehand, and the notes after copying say what was replaced
 and where the old set went.
 
-![Replace with a smaller set?](images/05-replace-question.png)
+![Replace a set shot at other settings? (the library's darks at gain 0, the new ones at gain 100)](images/05-replace-question.png)
 
-A new set with **fewer** frames than the old one is asked about first, so a stray frame or two (a single test dark,
-say) never replaces a good set unasked:
+Two kinds of new set are asked about first (their row's **State** says *Asks before replacing*):
+
+- one with **fewer** frames than the old one, so a stray frame or two (a single test dark, say) never replaces a good
+  set unasked;
+- one shot at **other settings**: another camera (INSTRUME) or frame size, another gain, offset or binning, or a
+  set-point temperature more than 2 °C away (1.1.0). The old set serves lights the new one does not (your bright-variable gain and your faint-transit gain, a
+  summer and a winter set-point, a second camera), so it is never lost without your say. The question names what
+  differs between the two sets (with the cameras when the camera or frame size differs), for example *They were shot at different settings (gain 0, -20 °C in the new set; gain 100, -10 °C in the
+  library's): the old set serves lights the new one does not.* The question's title is then **Replace a set shot at
+  other settings?** (or **Replace these sets?** when both reasons apply).
+
+For a smaller set it reads:
 
 > **Replace with a smaller set?**
 > • Darks (120 s, gain 100, -10 °C): 30 new frames would replace 51 frames shot 6 Oct 2026, with SHOBS-P masters in
 > W:\Darks\120 Sec. The new set is smaller than the old one.
 >
-> A smaller set is asked about first, so a stray frame or two never replaces a good set. Replace: the new set is
+> A smaller set, or one shot at other settings, is asked about first, so a stray frame or two never replaces a good
+> set and a set you still use is never lost unasked. Replace: the new set is
 > copied and verified first; only then does the old set go to the Recycle Bin, or to a _Replaced folder beside it
 > where there is no Recycle Bin (SHOBS-P's masters made from it go too, so it builds new ones). Keep the old sets: the
 > new ones are not copied, so sets never mix.
 
-If bigger sets are replaced in the same run, the question names them too (*Also replaced, without asking …*). To keep
-the old set whatever the size, untick the new set's row before copying.
+If bigger sets at the same settings are replaced in the same run, the question names them too (*Also replaced,
+without asking (at least as many frames, same settings): …*). To keep the old set whatever the size, untick the new
+set's row before copying.
+
+> **Keeping two setups.** SHOBS-DATA keeps one set per exposure folder, because SHOBS-P stacks everything in a
+> folder. If you use two gains or two set-points at the same exposure, answer **Keep the old sets** and keep the
+> other setup's darks in a folder of your own (`Darks\120 Sec gain 0`, say), pointing SHOBS-P's Dark box at it when
+> you reduce those lights.
 
 - **Replace** (or no question, for a set at least as big): the new set is copied into a staging folder inside the Darks or Bias folder and verified. Only when
   **every** new frame has verified does the old set go to the **Recycle Bin**, together with the folders made from
@@ -61,6 +78,10 @@ leftover staging folder is cleared).
 
 A set is one exposure. If its frames differ in gain, temperature or binning, the row has a ⚠ note: *This set mixes
 gains.* Look at whether you meant to shoot it that way.
+
+The library also has to be as the scan saw it: a dark or bias folder that changed between **Scan** and **Copy and
+verify** (a set added by hand meanwhile, say) stops the copy before anything is copied, so two sets never mix (chapter
+4).
 
 ---
 

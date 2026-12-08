@@ -392,7 +392,7 @@ def app(lib):
 
 
 def _show(app):
-    app.show_page(data_app.PAGES.index("Catalogue"))
+    app.show_page(data_app.PAGES.index("Catalog"))
     assert app.jobs.wait(60)
     return app.catalogue_page
 
@@ -402,7 +402,7 @@ def test_page_lists_groups_and_opens_a_night(app):
     t = cp.tree
     heads = [t.item(i, "values")[0] for i in t.get_children()]
     assert heads[0] == "1–2 Dec 2026" and len(cp.rows) == 7
-    assert "Catalogue: 7 nights, 7 target-nights" in app.status_var.get()
+    assert "Catalog: 7 nights, 7 target-nights" in app.status_var.get()
     cp.group.set("target")
     heads = [t.item(i, "values")[0] for i in t.get_children()]
     assert heads[0] == "HD219134" and t.heading("first", "text") == "Night"
@@ -477,7 +477,7 @@ def test_catalogue_rereads_after_an_ingest(app):
     assert not cp.stale
     cp.stale = True
     app.show_page(0)
-    app.show_page(data_app.PAGES.index("Catalogue"))
+    app.show_page(data_app.PAGES.index("Catalog"))
     assert app.jobs.wait(60) and not cp.stale
 
 

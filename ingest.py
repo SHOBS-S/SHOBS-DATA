@@ -39,6 +39,7 @@ from datetime import date, datetime, timedelta, timezone
 import fitsinfo
 import lookup
 import settings
+import shobs_data_link
 
 FITS_EXT = (".fit", ".fits", ".fts")
 SOURCE_EXT = FITS_EXT + fitsinfo.GZ_EXT              # a source may hold MOBS frames gzipped (.FITS.gz)
@@ -110,16 +111,44 @@ def safe_name(name: str, fallback: str = "Unnamed") -> str:
 
 
 def norm_name(name: str) -> str:
-    """For matching target names: lower case, letters and digits only, a planet letter after a number dropped
-    ("HD 219134 b", "HD219134" → "hd219134"; "TOI-2046 b", "TOI-2046b" → "toi2046")."""
-    n = re.sub(r"[^a-z0-9]", "", str(name or "").lower())
-    return re.sub(r"(?<=\d)[b-h]$", "", n)
+    """For matching target names: the shared link file's rule (shobs_data_link.norm_name, 1.2.0), so SHOBS-DATA files a
+    target exactly as SHOBS-SCHED and the others look it up ("HD 219134 b", "HD219134" -> "hd219134"; "TOI-2046 b",
+    "TOI-2046b" -> "toi2046"; "55 Cnc e" -> "55cnc"; "SN 2024b" and "SN 2024c" stay apart)."""
+    return shobs_data_link.norm_name(name)
+
+
+SITE = {"utc_offset": None,      # 1.1.0 (DATA-10a): the site's UTC offset in hours from Settings (None: by longitude)
+        "night_style": "start"}  # 1.1.0 (DATA-11): the night-name style from Settings, for every name the app shows
+
+
+def _at_this_site(sitelong) -> bool:
+    """Fable review R1-4: the site clock (Settings) is for your own frames. A frame whose longitude puts it more than 3
+    hours of solar time from that clock (a MicroObservatory night from Arizona, a friend's frames) keeps its own
+    longitude's night. Wrapped round the date line: Samoa's -171.8° is 0.45 h from UTC+13."""
+    if sitelong is None or not -180.0 <= sitelong <= 360.0:
+        return True
+    lon = sitelong - 360.0 if sitelong > 180.0 else sitelong
+    diff = abs(lon / 15.0 - SITE["utc_offset"]) % 24.0
+    return min(diff, 24.0 - diff) <= 3.0
+
+
+def day_name(d: date) -> str:
+    """A date that is not a night (a ledger's sent date, today): 2026-12-01 for the ISO style, else 1Dec26."""
+    return d.isoformat() if SITE["night_style"] == "iso" else night_name(d, "start")
 
 
 def night_of(when: datetime | None, sitelong: float | None) -> date | None:
-    """The night a frame belongs to: the local date at the start of the night (noon to noon)."""
+    """The night a frame belongs to: the local date at the start of the night (noon to noon). The site's clock is the
+    UTC offset set in Settings when there is one (1.1.0, Fable review DATA-10: near the date line, in Samoa or
+    Kiritimati, the civil date is a day off the solar one), else the frame's longitude (local mean solar time), else
+    the computer's time zone."""
     if when is None:
         return None
+    if SITE["utc_offset"] is not None and _at_this_site(sitelong):
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        local = when.astimezone(timezone.utc) + timedelta(hours=SITE["utc_offset"])
+        return (local - timedelta(hours=12)).date()
     if sitelong is not None and -180.0 <= sitelong <= 360.0:
         lon = sitelong - 360.0 if sitelong > 180.0 else sitelong
         local = when + timedelta(hours=lon / 15.0)
@@ -128,8 +157,11 @@ def night_of(when: datetime | None, sitelong: float | None) -> date | None:
     return (local - timedelta(hours=12)).date()
 
 
-def night_name(d: date, style: str = "start") -> str:
-    """29Nov26 (start: the date the night starts, the default), 29-30Nov26 (both), 2026-11-29 (iso)."""
+def night_name(d: date, style: str | None = None) -> str:
+    """29Nov26 (start: the date the night starts, the default), 29-30Nov26 (both), 2026-11-29 (iso). With no style,
+    the one chosen in Settings (1.1.0, Fable review DATA-11: the Catalogue, the Quality list, the ledger and the
+    status lines named a night 29Nov26 though the folder on disk said 2026-11-29)."""
+    style = style or SITE["night_style"]
     if style == "iso":
         return d.isoformat()
     yy = f"{d.year % 100:02d}"
@@ -143,26 +175,11 @@ def night_name(d: date, style: str = "start") -> str:
     return f"{d.day}{MON[d.month - 1]}{yy}"
 
 
-_NIGHT_RX = re.compile(r"^\s*(\d{1,2})(?:\s*-\s*\d{1,2})?\s*([A-Za-z]{3})\s*(?:-\s*\d{1,2}\s*[A-Za-z]{3}\s*)?(\d{2})\b")
-
-
 def night_from_folder(name: str) -> date | None:
     """The night an existing night folder holds, in any of the styles (29Nov26, 29-30Nov26, "17-18Oct 26",
-    30Nov-1Dec26, 2026-11-29, "15Nov26 MOBS (Joanna)")."""
-    s = str(name or "")
-    m = re.match(r"^\s*(\d{4})-(\d{2})-(\d{2})", s)
-    if m:
-        try:
-            return date(int(m[1]), int(m[2]), int(m[3]))
-        except ValueError:
-            return None
-    m = re.match(r"^\s*(\d{1,2})(?:\s*-\s*\d{1,2})?\s*([A-Za-z]{3})(?:\s*-\s*\d{1,2}\s*[A-Za-z]{3})?\s*(\d{2})\b", s)
-    if not m:
-        return None
-    try:
-        return date(2000 + int(m[3]), [x.lower() for x in MON].index(m[2].lower()) + 1, int(m[1]))
-    except ValueError:
-        return None
+    30Nov-1Dec26, 2026-11-29, "15Nov26 MOBS (Joanna)") and as named by hand (29Nov2026, "29 Nov 2026", 20261129,
+    29Nov26_run2): the shared link file's reader, so SHOBS-DATA and the apps that read its library agree."""
+    return shobs_data_link.night_from_folder(name)
 
 
 def exposure_folder_name(seconds: float) -> str:
@@ -359,6 +376,8 @@ class Group:
     flats: list = field(default_factory=list)            # target rows: Frame (flats + dark flats)
     folder: str = ""             # the night folder / Darks\\<exp> / Bias / Unsorted\\<night>
     old_set: list = field(default_factory=list)          # darks/bias: what a replacement takes away
+    setup_change: str = ""                                # 1.1.0 (DATA-2): what differs, "gain 100 in the new set; gain 0 in the library's"
+    old_frames: int = 0                                   # 1.1.0 reshoot nit: the library set's frame count at scan time
     names: dict = field(default_factory=dict)            # source path → file name in the library (unique per folder)
     note: str = ""
     checks: list = field(default_factory=list)           # M2: (short words for the table, the full sentence)
@@ -402,6 +421,7 @@ class Plan:
     site: float | None = None                            # the source's site longitude (its lights' SITELONG)
     cut_short: list = field(default_factory=list)        # M2: (path, why) cut short on the source: stay there
     unzipped: str = ""                                    # a .zip source (MOBS): the working folder it was unpacked to
+    library_seen: dict = field(default_factory=dict)      # 1.1.0 (DATA-1): what the scan saw of the library
 
     @property
     def files(self) -> int:
@@ -720,6 +740,9 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
     if why:
         plan.notes.append("✖ " + why)
         return plan
+    if library and not os.path.isdir(library):        # 1.1.0 (DATA-1): a scan without the library would take every
+        plan.notes.append(f"✖ {LIBRARY_AWAY.format(library=library)}")   # target for new and every set for empty
+        return plan
     if not is_zip(source):
         clear_unzipped()                              # an earlier zip's working copy, never needed again
     else:
@@ -807,6 +830,9 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
         for g in plan.groups:
             if g.kind in ("darks", "bias"):
                 g.old_set = old_set(g.folder, g, step, cancel)
+                g.setup_change = setup_change(g) if g.old_set else ""
+                g.old_frames = old_count(g) if g.old_set else 0
+        plan.library_seen = library_seen(plan)
     except Cancelled:
         plan.groups.clear()
         plan.fixes.clear()
@@ -1905,10 +1931,101 @@ def old_count(g: Group) -> int:
         return sum(1 for p in g.old_set if p.lower().endswith(FITS_EXT))
 
 
+def _setup_of(frames) -> dict:
+    """The camera setup most of these frames were shot at: gain, offset, binning and set-point temperature (None where
+    no frame says)."""
+    out = {}
+    for key in ("gain", "offset", "binning", "temp"):
+        vals = [getattr(f, key) for f in frames if getattr(f, key) is not None]
+        if key == "temp":
+            vals = [round(v) for v in vals]
+        out[key] = max(set(vals), key=vals.count) if vals else None
+    return out
+
+
+def setup_words(su: dict) -> str:
+    parts = []
+    if su.get("gain") is not None:
+        parts.append(f"gain {su['gain']:g}")
+    if su.get("offset") is not None:
+        parts.append(f"offset {su['offset']:g}")
+    if su.get("binning") not in (None, 1):
+        parts.append(f"bin {su['binning']}")
+    if su.get("temp") is not None:
+        parts.append(f"{su['temp']:g} °C")
+    if su.get("camera_name"):
+        parts.insert(0, su["camera_name"])
+    if su.get("size"):
+        parts.append(f"{su['size'][0]}×{su['size'][1]}")
+    return ", ".join(parts) or "an unknown setup"
+
+
+def setup_change(g: Group) -> str:
+    """1.1.0 (Fable review DATA-2): '' when the new set was shot at the library set's gain, offset, binning and (within
+    DARK_TEMP_NOTE) temperature; else what differs, in words, for each set. A set at another setup serves other lights, so replacing
+    it is always asked (an observer with two gains or a summer and a winter set-point keeps both on purpose)."""
+    olds = []
+    for p in [p for p in g.old_set if p.lower().endswith(FITS_EXT) and os.path.isfile(p)][:8]:
+        try:
+            f = frame_from_header(p, fitsinfo.read_header(p), 0)
+        except Exception:                                 # a damaged old frame: judged from the others
+            continue
+        if f is not None:
+            olds.append(f)
+    if not olds or not g.frames:
+        return ""
+    new, old = _setup_of(g.frames), _setup_of(olds)
+    new.update(_camera_of([f.path for f in g.frames]))     # Fable review R1-5: another camera or frame size too
+    old.update(_camera_of([f.path for f in olds]))
+    keys = [k for k in ("camera", "gain", "offset", "binning", "size")
+            if new[k] is not None and old[k] is not None and new[k] != old[k]]
+    if new["temp"] is not None and old["temp"] is not None and abs(new["temp"] - old["temp"]) > DARK_TEMP_NOTE:
+        keys.append("temp")
+    if not keys:
+        return ""
+    # 1.1.0 reshoot nit: only what differs is named ("gain 100 in the new set; gain 0 in the library's"), as the
+    # manual shows; the rest of the setup is the same and only buried the difference
+    if "camera" in keys or "size" in keys:             # another camera or frame size: name the cameras too
+        keys.append("camera_name")
+    def pick(su: dict) -> dict:
+        out = {k: (su.get(k) if k in keys else None) for k in ("gain", "offset", "temp", "camera_name", "size")}
+        # Fable RS-1: when the binning differs, both sides say it (bin 1 too; setup_words skips a plain 1)
+        out["binning"] = f"{su['binning']}" if "binning" in keys else 1
+        return out
+    return f"{setup_words(pick(new))} in the new set; {setup_words(pick(old))} in the library's"
+
+
+def _camera_of(paths: list) -> dict:
+    """The camera (INSTRUME) and frame size (NAXIS1 x NAXIS2) most of these frames (up to 8 read) say."""
+    cams, sizes = [], []
+    for p in paths[:8]:
+        try:
+            h = fitsinfo.read_header(p)
+        except Exception:
+            continue
+        c = str(h.get("INSTRUME") or "").strip()
+        if c:
+            cams.append(c)
+        try:
+            sizes.append((int(h["NAXIS1"]), int(h["NAXIS2"])))
+        except (KeyError, TypeError, ValueError):
+            pass
+    pick = (lambda v: max(set(v), key=v.count) if v else None)
+    cam = pick(cams)
+    return {"camera": cam.lower() if cam else None, "camera_name": cam, "size": pick(sizes)}
+
+
 def replaces_quietly(g: Group) -> bool:
     """John (1 Dec 2026): a new dark/bias set replaces the library's set without asking only when it has at least as
-    many frames as the old one (one stray dark never replaces a 50-frame set unasked)."""
-    return len(g.frames) >= old_count(g)
+    many frames as the old one (one stray dark never replaces a 50-frame set unasked). 1.1.0 (DATA-2): and only when
+    it was shot at the same setup (gain, offset, binning, temperature)."""
+    return len(g.frames) >= old_frames(g) and not g.setup_change
+
+
+def old_frames(g: Group) -> int:
+    """Fable RS-3: the library set's frame count as the scan saw it (the table's State, the question and the quiet
+    replacement all go by it; a library changed since the scan stops the copy anyway, DATA-1)."""
+    return g.old_frames if g.old_frames else old_count(g)
 
 
 def describe_old_set(paths: list[str], sitelong: float | None = None) -> str:
@@ -1957,10 +2074,12 @@ def _name_files(plan: Plan) -> None:
             sub = _sub(g, f)
             name = safe_name(_library_name(f.path))
             key = (sub, name.lower())
-            if key in used and used[key] != f.path:
+            taken = (key in used and used[key] != f.path) or _taken_by_another(g, f, sub, name)
+            if taken:
                 stem, ext = os.path.splitext(name)
                 k = 2
-                while (sub, f"{stem} ({k}){ext}".lower()) in used:
+                while ((sub, f"{stem} ({k}){ext}".lower()) in used
+                       or _taken_by_another(g, f, sub, f"{stem} ({k}){ext}")):
                     k += 1
                 name = f"{stem} ({k}){ext}"
                 key = (sub, name.lower())
@@ -1969,7 +2088,40 @@ def _name_files(plan: Plan) -> None:
             g.names[f.path] = name
     if renamed:
         plan.notes.append(f"{nof(renamed, 'frame')} {'shares' if renamed == 1 else 'share'} a file name with another "
-                          "frame going to the same folder: both are kept, the second as \"name (2).fit\".")
+                          "frame going to the same folder, or with a different file already there: both are kept, "
+                          "the new one as \"name (2).fit\".")
+
+
+def _taken_by_another(g: Group, f: Frame, sub: str, name: str) -> bool:
+    """1.1.0 (Fable review DATA-8): the night folder already holds a different file under this name (a second capture
+    program numbering from 0001 again, the night coming in from two sources). Dark and bias sets are not renamed:
+    their folder is compared as a whole set (old_set). The copy of this same frame (an earlier ingest) is not
+    'another': it is found again as already there."""
+    if g.kind in ("darks", "bias") or not g.folder:
+        return False
+    there = os.path.join(g.folder, sub, name)
+    try:
+        if not os.path.isfile(there):
+            return False
+        if os.path.samefile(f.path, there):
+            return False
+        # Another exposure only when both say when they were taken and the times differ (Fable review R1-1: a library
+        # copy whose header was touched after ingest, by a plate solver say, is the same exposure: it must not be
+        # filed a second time as "name (2)"). Can't tell: keep the name; the copy then refuses to overwrite a
+        # different file (✖, nothing added), as before 1.1.0.
+        a, b = _exposure_time(f.path), _exposure_time(there)
+        return a is not None and b is not None and a != b
+    except Exception:
+        return False
+
+
+def _exposure_time(p: str):
+    """When a frame was taken, to the second (DATE-OBS, else DATE-OBS + TIME-OBS), or None."""
+    h = fitsinfo.read_header(p)
+    t, date_only = fitsinfo.date_obs_info(h)
+    if t is None or date_only:
+        return None
+    return t.replace(microsecond=0)
 
 
 def group_site(g: Group, plan: Plan | None = None) -> float | None:
@@ -2129,23 +2281,31 @@ def fixed_bytes(src: str, new_obj: str, old_obj: str, cancel=None) -> tuple[byte
     return out, hashlib.sha256(data).hexdigest()
 
 
-def copy_verified(src: str, dst: str, cancel=None, fix: tuple[str, str] | None = None) -> tuple[str, str]:
+def copy_verified(src: str, dst: str, cancel=None, fix: tuple[str, str] | None = None,
+                  proof: dict | None = None) -> tuple[str, str]:
     """Copy src to dst and prove the copy. Returns (state, why): state is 'copied', 'already' (an identical file was
     already there) or 'failed' (why says what; nothing is left at dst then, and an existing different file is never
     overwritten). The source and the destination being one file is a failure, never 'already'.
     fix = (new OBJECT, OBJECT as shot): M2's name fix, written into the copy only; the copy is then proven against
-    the fixed bytes (its pixel data proven identical to the original's)."""
+    the fixed bytes (its pixel data proven identical to the original's).
+    proof (1.1.0, Fable review DATA-5): filled with "copy", the SHA-256 the library copy must have, and "orig", the
+    SHA-256 of the original as original_sum() reads it, so the copy and the original can each be read again from
+    the disk just before the original is deleted (delete_originals)."""
+    proof = proof if proof is not None else {}
     if fix:
-        return _copy_fixed(src, dst, fix, cancel)
+        return _copy_fixed(src, dst, fix, cancel, proof)
     if fitsinfo.is_gz(src):
-        return _copy_unpacked(src, dst, cancel)
+        return _copy_unpacked(src, dst, cancel, proof)
     part = dst + ".part"
     try:
         if os.path.exists(dst):
             if os.path.samefile(src, dst):
                 return "failed", "the source and the library are the same file"
-            if os.path.getsize(dst) == os.path.getsize(src) and sha256_file(dst, cancel) == sha256_file(src, cancel):
-                return "already", ""
+            if os.path.getsize(dst) == os.path.getsize(src):
+                have = sha256_file(dst, cancel)
+                if have == sha256_file(src, cancel):
+                    proof.update(copy=have, orig=have)
+                    return "already", ""
             return "failed", "a different file with this name is already there (left as it is)"
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         h = hashlib.sha256()
@@ -2172,6 +2332,7 @@ def copy_verified(src: str, dst: str, cancel=None, fix: tuple[str, str] | None =
         if os.path.exists(dst):                       # appeared meanwhile: never overwrite
             raise OSError("a file with this name appeared in the library meanwhile (left as it is)")
         os.replace(part, dst)
+        proof.update(copy=h.hexdigest(), orig=h.hexdigest())
         try:
             st = os.stat(src)
             os.utime(dst, (st.st_atime, st.st_mtime))
@@ -2202,7 +2363,7 @@ def _gz_sha256(src: str, cancel=None) -> tuple[str, int]:
     return h.hexdigest(), n
 
 
-def _copy_unpacked(src: str, dst: str, cancel=None) -> tuple[str, str]:
+def _copy_unpacked(src: str, dst: str, cancel=None, proof: dict | None = None) -> tuple[str, str]:
     """A .FITS.gz (MicroObservatory) goes to the library unpacked, and the copy is proven against the original's
     unpacked bytes: gzip's own CRC-32 and length check on the way in, then the copy read back and compared by
     SHA-256 with a second, separate unpacking of the original, then decoded as FITS."""
@@ -2213,6 +2374,8 @@ def _copy_unpacked(src: str, dst: str, cancel=None) -> tuple[str, str]:
                 return "failed", "the source and the library are the same file"
             want, n = _gz_sha256(src, cancel)
             if os.path.getsize(dst) == n and sha256_file(dst, cancel) == want:
+                if proof is not None:
+                    proof.update(copy=want, orig=want)
                 return "already", ""
             return "failed", "a different file with this name is already there (left as it is)"
         os.makedirs(os.path.dirname(dst), exist_ok=True)
@@ -2239,6 +2402,8 @@ def _copy_unpacked(src: str, dst: str, cancel=None) -> tuple[str, str]:
         if os.path.exists(dst):
             raise OSError("a file with this name appeared in the library meanwhile (left as it is)")
         os.replace(part, dst)
+        if proof is not None:
+            proof.update(copy=h.hexdigest(), orig=h.hexdigest())
         try:
             st = os.stat(src)
             os.utime(dst, (st.st_atime, st.st_mtime))
@@ -2253,15 +2418,17 @@ def _copy_unpacked(src: str, dst: str, cancel=None) -> tuple[str, str]:
         return "failed", str(exc) or type(exc).__name__
 
 
-def _copy_fixed(src: str, dst: str, fix: tuple[str, str], cancel=None) -> tuple[str, str]:
+def _copy_fixed(src: str, dst: str, fix: tuple[str, str], cancel=None, proof: dict | None = None) -> tuple[str, str]:
     part = dst + ".part"
     try:
         if os.path.exists(dst) and os.path.samefile(src, dst):
             return "failed", "the source and the library are the same file"
-        want, _orig = fixed_bytes(src, fix[0], fix[1], cancel)
+        want, orig_sum = fixed_bytes(src, fix[0], fix[1], cancel)
         want_sum = hashlib.sha256(want).hexdigest()
         if os.path.exists(dst):
             if os.path.getsize(dst) == len(want) and sha256_file(dst, cancel) == want_sum:
+                if proof is not None:
+                    proof.update(copy=want_sum, orig=orig_sum)
                 return "already", ""
             return "failed", "a different file with this name is already there (left as it is)"
         os.makedirs(os.path.dirname(dst), exist_ok=True)
@@ -2279,6 +2446,8 @@ def _copy_fixed(src: str, dst: str, fix: tuple[str, str], cancel=None) -> tuple[
         if os.path.exists(dst):
             raise OSError("a file with this name appeared in the library meanwhile (left as it is)")
         os.replace(part, dst)
+        if proof is not None:
+            proof.update(copy=want_sum, orig=orig_sum)
         try:
             st = os.stat(src)
             os.utime(dst, (st.st_atime, st.st_mtime))
@@ -2390,6 +2559,10 @@ class Result:
     proven: list = field(default_factory=list)            # those frames' sources (verified_sources minus held ones)
     held: int = 0                                         # proven, but an unticked row still wants it: not deletable
     files_failed: int = 0
+    stale: str = ""                                       # 1.1.0 (DATA-1): the library changed since the scan
+    logged: tuple = ("", "")                              # 1.1.0 (DATA-14): (when, source) of its Ingest history entry
+    copy_sums: dict = field(default_factory=dict)         # 1.1.0 (DATA-5): library file → the SHA-256 it was proven at
+    orig_sums: dict = field(default_factory=dict)         # 1.1.0 (DATA-5): original → its SHA-256 (original_sum)
 
     @property
     def verified(self) -> int:
@@ -2402,6 +2575,72 @@ def _dest_for(g: Group, f: Frame, staging: bool) -> str:
     return os.path.join(base, sub, g.names.get(f.path) or safe_name(_library_name(f.path)))
 
 
+LIBRARY_AWAY = ("The library {library} cannot be reached (is its drive plugged in?). Scan once it is there: the scan "
+                "must see what the library holds, or every target looks new and every dark or bias set empty.")
+LIBRARY_CHANGED = ("The library changed since the scan ({what}): nothing was copied. Press Scan again so the plan "
+                   "matches what the library holds now.")
+
+
+def _listing(folder: str, fits_only: bool = False):
+    """A folder's entries as (name, size, mtime), or None when it can't be listed (not there, or the drive away).
+    Folders are (name, -1, None): what is inside them, and their times, do not count. Hidden files (.DS_Store,
+    Thumbs.db, desktop.ini) never count. fits_only (a dark or bias folder): only its FITS frames and its folders
+    (Fable review R1-3: a note dropped beside a set, or SHOBS-P building a master, is not the set changing)."""
+    try:
+        out = []
+        with os.scandir(folder) as it:
+            for e in it:
+                n = e.name
+                if n.startswith(".") or n.lower() in ("thumbs.db", "desktop.ini"):
+                    continue
+                try:
+                    if e.is_dir():
+                        out.append((n, -1, None))
+                        continue
+                    if fits_only and not n.lower().endswith(FITS_EXT):
+                        continue
+                    st = e.stat()
+                    out.append((n, st.st_size, round(st.st_mtime, 3)))
+                except OSError:
+                    out.append((n, None, None))
+        return sorted(out)
+    except OSError:
+        return None
+
+
+def library_seen(plan: Plan) -> dict:
+    """1.1.0 (Fable review DATA-1): what the scan decided from, read again just before copying: the target folders
+    under each work folder (which target a night is filed in) and every dark/bias folder a set goes into (whether a
+    set is there to replace). A library that changed between Scan and Copy stops the copy (LIBRARY_CHANGED)."""
+    if not plan.library:
+        return {}
+    seen = {"lib": os.path.isdir(plan.library)}
+    for w in LIBRARY_DIRS:
+        lst = _listing(os.path.join(plan.library, w))
+        seen["dir:" + w] = None if lst is None else sorted(n for n, size, _t in lst if size == -1)
+    for g in plan.groups:
+        if g.kind in ("darks", "bias") and g.on and g.frames:   # R1-3: an unticked set is not copied, not asked
+            seen["set:" + g.folder] = _listing(g.folder, fits_only=True)
+    return seen
+
+
+def library_changed(plan: Plan) -> str:
+    """'' when the library is as the scan saw it; else a few words on what changed (DATA-1)."""
+    if not plan.library_seen:                         # R1-13: a plan made without reading the library is never copied
+        return "the scan did not read it" if plan.library else ""
+    now = library_seen(plan)
+    if not now.get("lib"):
+        return "it cannot be reached now"
+    for k, v in now.items():                          # (a set unticked since the scan is not in now: not asked)
+        if k != "lib" and plan.library_seen.get(k, v) != v:
+            if k.startswith("dir:"):
+                return f"the {k[4:]} folder"
+            if k.startswith("set:"):
+                return f"the set in {k[4:]}"
+            return "the library folder"
+    return ""
+
+
 def run(plan: Plan, step=None, cancel=None, replace: set | None = None, group_done=None) -> Result:
     """Copy and verify every group's frames. replace: the labels of dark/bias groups whose old set may be replaced
     (asked up front); a set not in it is skipped, so two sets never mix in one folder.
@@ -2410,6 +2649,14 @@ def run(plan: Plan, step=None, cancel=None, replace: set | None = None, group_do
     replace = replace or set()
     res = Result()
     t0 = time.time()
+    step("Looking at the library")
+    changed = library_changed(plan)
+    if changed:                                       # DATA-1: a plan made from another library state copies nothing
+        res.stale = LIBRARY_CHANGED.format(what=changed)
+        settings.log("✖ " + res.stale)
+        for g in plan.groups:
+            g.state = "Not copied (scan again)"
+        return res
     todo = []
     for g in plan.groups:
         if g.kind in ("darks", "bias"):
@@ -2432,7 +2679,11 @@ def run(plan: Plan, step=None, cancel=None, replace: set | None = None, group_do
             staging = g.kind in ("darks", "bias") and bool(g.old_set)
             dst = _dest_for(g, f, staging)
             fix = (f.new_obj, f.shot_as) if f.new_obj and f.kind == "light" else None
-            state, why = copy_verified(f.path, dst, cancel, fix)
+            proof: dict = {}
+            state, why = copy_verified(f.path, dst, cancel, fix, proof)
+            if state != "failed" and proof.get("copy"):
+                res.copy_sums[dst] = proof["copy"]
+                res.orig_sums[f.path] = proof["orig"]
             if state == "failed":
                 res.failed.append((f.path, why))
                 g.failed += 1
@@ -2548,6 +2799,8 @@ def _finish_group(plan: Plan, g: Group, res: Result, step, placed: list) -> None
             if os.path.exists(final) and not _identical(dst, final):
                 raise OSError(f"{os.path.basename(final)} is there and differs")
             os.replace(dst, final)
+            if dst in res.copy_sums:
+                res.copy_sums[final] = res.copy_sums.pop(dst)
             moved.append((src, final, state, size))
         except OSError as exc:
             trouble = str(exc)
@@ -2599,6 +2852,7 @@ def _write_logs(plan: Plan, res: Result) -> None:
                 fh.write("\n".join(lines) + "\n\n")
         except OSError as exc:
             settings.log(f"ingest log in {g.folder}: {exc!r}")
+    res.logged = (stamp, plan.source)                  # DATA-14: note_deleted finds this entry by it
     entry = {"when": stamp, "source": plan.source, "library": plan.library, "files": plan.unique_files,
              "copies": plan.files, "copied": res.copied, "already": res.already, "verified": res.files_ok,
              "failed": res.files_failed, "cancelled": res.cancelled,
@@ -2661,26 +2915,74 @@ def read_ingest_log() -> list[dict]:
     return out
 
 
-def note_deleted(n: int) -> None:
-    """Mark the newest ingest log entry with how many originals were deleted afterwards."""
-    entries = read_ingest_log()
-    if not entries:
-        return
-    entries[-1]["deleted_originals"] = n
+def note_deleted(n: int, when: str = "", source: str = "") -> None:
+    """Mark an ingest log entry with how many originals were deleted afterwards: the entry with this when and source
+    (Result.logged), else the newest. 1.1.0 (Fable review DATA-14): the file is written whole or not at all (a temp
+    file, then replace), every other line kept byte for byte (one that can't be read too), so a crash or a full disk
+    can never empty the Ingest history, and a second window's newer ingest is never the one marked."""
+    path = settings.ingest_log_path()
     try:
-        with open(settings.ingest_log_path(), "w", encoding="utf-8") as fh:
-            for e in entries:
-                fh.write(json.dumps(e, ensure_ascii=False) + "\n")
+        with open(path, encoding="utf-8") as fh:
+            lines = fh.read().split("\n")             # R1-10: as read_ingest_log splits (never splitlines)
+        if lines and lines[-1] == "":
+            lines.pop()
+    except OSError:
+        return
+    found = None
+    for i in range(len(lines) - 1, -1, -1):
+        try:
+            e = json.loads(lines[i])
+        except ValueError:
+            continue
+        if not isinstance(e, dict):
+            continue
+        if not when or (e.get("when") == when and e.get("source") == source):
+            found = (i, e)
+            break
+    if found is None:
+        return
+    i, e = found
+    e["deleted_originals"] = n
+    lines[i] = json.dumps(e, ensure_ascii=False)
+    folder = os.path.dirname(path) or "."
+    try:
+        import tempfile
+        fd, tmp = tempfile.mkstemp(prefix=".tmp_", dir=folder)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write("\n".join(lines) + "\n")
+            try:
+                os.chmod(tmp, os.stat(path).st_mode & 0o777)    # R1-10: the file keeps its own permissions
+            except OSError:
+                pass
+            os.replace(tmp, path)
+        except BaseException:
+            _rm(tmp)
+            raise
     except OSError as exc:
         settings.log(f"ingest log: {exc!r}")
 
 
+def original_sum(p: str, cancel=None) -> str:
+    """The SHA-256 a copy of p is proven against: of its unpacked bytes for a .FITS.gz, else of the file."""
+    return _gz_sha256(p, cancel)[0] if fitsinfo.is_gz(p) else sha256_file(p, cancel)
+
+
+REREAD_COPY = "its copy in the library read back differently from the disk just now: kept (check the library drive)"
+REREAD_ORIG = ("it read differently the second time (a flaky card reader or cable?): kept, as its copy may hold the "
+               "bad read")
+
+
 def delete_originals(paths: list[str], dests: dict | None = None, step=None, cancel=None,
-                     sizes: dict | None = None) -> tuple[int, list]:
+                     sizes: dict | None = None, copy_sums: dict | None = None,
+                     orig_sums: dict | None = None) -> tuple[int, list]:
     """Delete the source files whose copies are proven (Result.verified_sources). Just before each delete, every copy
     of it (dests) must still be in the library at its proven size (sizes; else the original's size), and must not be
     the original itself; a file that fails that check is kept. Stops between files on cancel.
-    Returns (deleted, [(path, why) kept])."""
+    1.1.0 (Fable review DATA-5): with copy_sums and orig_sums (Result.copy_sums / orig_sums) each copy is read again
+    from the library and the original read a second, separate time, and both must still give the SHA-256 the copy was
+    proven at: the copy's first read-back may have come from the computer's memory, and one bad read of the original
+    would have been copied faithfully. Returns (deleted, [(path, why) kept])."""
     kept, deleted = [], 0
     uniq = list(dict.fromkeys(paths))
     for i, p in enumerate(uniq):
@@ -2688,7 +2990,7 @@ def delete_originals(paths: list[str], dests: dict | None = None, step=None, can
             kept.extend((q, "not deleted: stopped") for q in uniq[i:])
             break
         if step and (i % 10 == 0 or i == len(uniq) - 1):
-            step(f"Deleting the originals: {i + 1} of {len(uniq)}")
+            step(f"Checking each copy again and deleting the originals: {i + 1} of {len(uniq)}")
         try:
             size = os.path.getsize(p)
         except FileNotFoundError:
@@ -2707,6 +3009,20 @@ def delete_originals(paths: list[str], dests: dict | None = None, step=None, can
                     ok = False
             if not ok:
                 kept.append((p, "its copy in the library is not where it was proven"))
+                continue
+        if copy_sums is not None or orig_sums is not None:
+            try:
+                if any(sha256_file(c, cancel) != (copy_sums or {}).get(c) for c in copies):
+                    kept.append((p, REREAD_COPY))
+                    continue
+                if original_sum(p, cancel) != (orig_sums or {}).get(p):
+                    kept.append((p, REREAD_ORIG))
+                    continue
+            except Cancelled:
+                kept.extend((q, "not deleted: stopped") for q in uniq[i:])
+                break
+            except (OSError, EOFError, zlib.error) as exc:
+                kept.append((p, f"could not be read again ({exc})"))
                 continue
         try:
             os.remove(p)

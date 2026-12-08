@@ -3,7 +3,7 @@
 0.2.0 batch (1 Dec 2026): the Ingest table changed (Copy tick-boxes on the far left, a ↳ Flats row per flat set, dark/bias
 nights), so 3, 5, 9 and the replace question (6, now 'Replace with a smaller set?') are shot fresh; 12 is new.
 
-1. 03-welcome.png: the Welcome page on a fresh start (library empty, Use this library greyed)
+1. 03-welcome.png: the Welcome page on a fresh start (library empty, Use this library grayed)
 2. 03-welcome-filled.png: the Welcome page with W:\ chosen and the "Found Exoplanet, Variables and Discovery" line
 3. 04-ingest-ready.png: the Ingest page after scanning the SSD
 4. 04-work-dropdown.png: a target's Work drop-down open
@@ -18,14 +18,14 @@ nights), so 3, 5, 9 and the replace question (6, now 'Replace with a smaller set
 12. 04-ticks.png: the Ingest page of a real night with two flat sets (each under its target) and one row unticked
     (☐, State 'Left on the source'), the notes naming the night
 
-0.3.0 (M3, 2 Dec 2026): the sidebar now has four pages (Catalogue is page 2), so every shot showing the sidebar is
+0.3.0 (M3, 2 Dec 2026): the sidebar now has four pages (Catalog is page 2), so every shot showing the sidebar is
 reshot (1-12), plus three new:
 
-13. 10-catalogue-night.png: the Catalogue on W:\ grouped by Night, the newest nights open
-14. 10-catalogue-target.png: the Catalogue grouped by Target, HD219134 selected (its series line on the status bar)
+13. 10-catalogue-night.png: the Catalog on W:\ grouped by Night, the newest nights open
+14. 10-catalogue-target.png: the Catalog grouped by Target, HD219134 selected (its series line on the status strip)
 15. 10-night.png: one night's page (an ingested night with Output, a series and a note)
 
-0.4.0 (M4, 3 Dec 2026): the sidebar is now Ingest · Quality check · Catalogue · Settings (Quality check greyed), so
+0.4.0 (M4, 3 Dec 2026): the sidebar is now Ingest · Quality check · Catalog · Settings (Quality check grayed), so
 every shot showing the sidebar is reshot again (1-15); 8 becomes the Ingest history window (07-log.png, opened from
 the Ingest page), 13-15 show the Sent column and the night page's ledger, plus one new:
 
@@ -33,7 +33,7 @@ the Ingest page), 13-15 show the Sent column and the night page's ledger, plus o
     package pending, a row added by hand
 
 
-0.5.0 (M5, 3 Dec 2026): Quality check is live in the sidebar (no longer greyed), so every shot showing the sidebar is
+0.5.0 (M5, 3 Dec 2026): Quality check is live in the sidebar (no longer grayed), so every shot showing the sidebar is
 reshot again at release (screenshots wait for the release build, after M6), plus three new:
 
 17. 11-quality.png: the Quality check page with 2Dec26 · HD219134 selected (⚠ Marginal, the four strips, the checks
@@ -73,3 +73,49 @@ together).
 (W:\DATA shots\Library3, ten 0.75 s darks and ten bias); 11-quality-mobs is WASP-43 on Library2, re-checked by 1.0.1;
 10-ledger's two marked rows were made for the shot and the ledger file then taken back out of the real night folder.
 04-name-fixes and 04-work-dropdown (a crop above the version line) are unchanged from 1.0.0: nothing on them changed.
+
+1.1.0 reshoot (the list; done 8 Dec 2026, record below; John's PC, 2884 x 1731). The sidebar now reads "Catalog" (X-22 word
+list) and "Version 1.1.0", so EVERY shot is shot again; nothing from 1.0.1 is reused:
+- every shot with the sidebar: 03-welcome, 03-welcome-filled, 04-ingest-ready, 04-ticks, 04-copying, 04-mobs,
+  07-settings (also: the new "Local time at the telescope: UTC … hours" row; the Quality check rows read "Night is
+  Marginal…", "Night is Not worth reducing…", minimum 3), 10-catalogue-night, 10-catalogue-target, 10-night, 10-ledger
+  (a "Catalog" back button), 11-quality (Group by Night, a heading row, plain verdict words in color, ⚠ only on a
+  target note), 11-running, 11-quality-mobs, 13-credits ("SHOBS apps" section);
+- 04-work-dropdown (a crop above the version line, but the page title says Catalog nowhere on it: shoot it anyway,
+  the scan table changed nothing but John's rule is one session, every shot);
+- 04-name-fixes;
+- 05-replace-question: shoot the new question "Replace a set shot at other settings?" (a library set at gain 0 and a
+  new set at gain 100, same exposure) instead of the smaller-set one; chapter 5 quotes both;
+- 06-delete-question, 07-log (dialogs: no version line, but shot in the same session so all 1.1.0);
+New in 1.1.0:
+23. 11-quality-target.png: the Quality check page grouped by Target, one target's heading selected (the right side's
+    "N nights: … worth reducing, … not checked." line). Link it from chapter 11 under step 1.
+24. 04-checks.png (DATA-15 item 10): the notes under the Ingest table with a name fix and a dark check, cropped to the
+    notes, so chapter 4's "The checks" section has a picture of what it describes. Link it there.
+25. 04-failed-files.png (optional): the Failed files… window after a copy with a failed file (the self-test's damaged
+    frame on a scratch library).
+
+1.1.0 reshoot done (8 Dec 2026, 03:46-04:05 EST, on 83cf04b plus the three reshoot nits below, John's PC, 2884 x 1731,
+data_shots rig). EVERY shot above was taken again in one session; nothing from 1.0.1 is reused. 22 images:
+03-welcome, 03-welcome-filled (fresh home), 04-ingest-ready, 04-work-dropdown (crop 1897 x 700 of the window from a
+whole-screen grab, so the drop-down list shows), 04-name-fixes, 04-ticks (Bias unticked), 05-replace-question (the
+NEW question, 'Replace a set shot at other settings?'), 04-copying (file 3 of 49), 06-delete-question (answered Keep
+them), 07-log (the 3 Dec D:\ ingest selected), 04-mobs, 07-settings, 10-catalogue-night, 10-catalogue-target
+(HD219134 heading selected), 10-night (2Dec26 HD219134), 10-ledger (TOI-4427 b 1Dec26), 11-running (Check again on
+2Dec26 HD219134, frame 10 of 210), 11-quality (2Dec26 HD219134 selected, three unchecked nights ticked: Run checks (3
+nights)), 11-quality-target (NEW: grouped by Target, the 2MASS J02481220+5052548 heading selected), 11-quality-mobs
+(WASP-43 on Library2, checked again by 1.1.0), 13-credits; and 04-checks (NEW: the table's rows and the notes under it
+from the 04-ingest-ready screen, the empty middle of the table left out). 04-failed-files (optional) not taken.
+Ingest shots used a new scratch library, W:\DATA shots\Library4: Bias = 5 bias of 22 Aug (same settings as the
+SSD's, so 'Replaces the old set' without asking) and Darks\.75 Sec = the SSD's 5 darks with GAIN rewritten to 0 in
+the copies (made for the shot, so the darks row asks: 'Asks before replacing', and the question names the gain).
+The SSD ingest was copied into Library4 (the old darks and bias went to the Recycle Bin) and the originals kept.
+10-ledger's two marked rows were made for the shot; the ledger file was then moved out of the real night folder to
+W:\DATA shots\_to_delete\ledger_TOI-4427b_1Dec26_110. 11-running rewrote night_quality.json in
+W:\Variables\HD219134\2Dec26 (same verdict, Marginal; now 'by SHOBS-DATA 1.1.0').
+Three nits found while shooting, fixed before the shots they touch (tests in tests/test_fable_110.py, test_m5.py):
+(1) a darks/bias row that will be asked about said 'Replaces the old set' beforehand: now 'Asks before replacing'
+(ch 4, ch 5); (2) the other-settings question listed both whole setups (camera, gain, offset, size): now only what
+differs, as chapter 5 shows; (3) a checked night's tick box ticked (only to be ignored by Run checks): now it does
+not, and the status line says to use Check again (ch 11). Not a bug: Scan and Zip clicks that seemed to do nothing
+were landing on the Claude app's panel over that corner of the screen; the window was moved left for the shots.

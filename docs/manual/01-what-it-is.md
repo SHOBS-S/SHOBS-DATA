@@ -37,9 +37,9 @@ New in 0.2.0 (M2, fixing what the capture got wrong; chapter 4, *The checks*):
 - **Frames cut short on the source itself**, and frames that are **already calibrated**, are kept apart from the raw
   data.
 
-New in 0.3.0 (M3, the catalogue; chapter 10):
+New in 0.3.0 (M3, the catalog; chapter 10):
 
-- **The Catalogue page** lists every night in your library, including folders filed by hand: what was shot, what is in
+- **The Catalog page** lists every night in your library, including folders filed by hand: what was shot, what is in
   its Output folder, which SHOBS-P series holds it, grouped by night or by target (with how long since a star's last
   night).
 - **Find a star** by name or any part of a folder name; a **note** for each night, kept in its folder.
@@ -50,16 +50,17 @@ New in 0.4.0 (M4, the ledger; chapter 10, *The ledger*):
 - **Where each night's results went**: every AAVSO report, ExoFOP package, ExoClock file and times-of-extremum file in
   a night's Output gets a ledger row, **Pending** until you mark it **Sent** (where, when, a reference) or **Not
   planned**; add a row for anything sent another way. Kept with the night (`night_ledger.json`).
-- The Catalogue's **Sent** column, a **Pending (not sent yet)** choice in its Results filter, and **Mark pending as
+- The Catalog's **Sent** column, a **Pending (not sent yet)** choice in its Results filter, and **Mark pending as
   sent…** for results sent before the ledger existed.
-- The sidebar has its final four pages: **Ingest · Quality check · Catalogue · Settings**. The Ingest log page became
+- The sidebar has its final four pages: **Ingest · Quality check · Catalog · Settings**. The Ingest log page became
   **Ingest history…** on the Ingest page.
 
 New in 0.5.0 (M5, the quality check; chapter 11):
 
 - **The Quality check page** looks at every light frame of the nights you tick, before you reduce them: starlight lost
   to cloud, the sky, star size and shape, the target (on the frame, under the linear limit) and gaps (the meridian flip
-  named). Each night gets **✔ Worth reducing**, **⚠ Marginal** or **✖ Don't bother**, with plots and a table of checks.
+  named). Each night gets **Worth reducing**, **Marginal** or **Not worth reducing** (1.1.0 words), with plots and a
+  table of checks.
 - It runs only when you press **Run checks**, never touches a frame, and writes one small file in the night folder.
   Its limits are on the Settings page.
 - **Flats:** a night that has its own flats that suit it is no longer offered another night's flats that carry no
@@ -79,18 +80,43 @@ New in 1.0.0 (M6, the other programs read your library; chapter 12):
   page before reducing it: the poor delivered nights are what started SHOBS-DATA.
 - Every time SHOBS-DATA shows is your computer's clock time.
 
+New in 1.1.0 (the four-app review; chapters 2 to 13):
+
+- **Safer with darks, bias and the originals.** Scan waits for the library drive, and a library that changed between
+  Scan and Copy stops the copy (scan again), so dark and bias sets never mix and a night never lands in a second
+  target folder. A dark or bias set shot at another gain, offset, binning or temperature is never replaced without
+  asking. Before an original is deleted, its library copy and the original are each read again from the disk and must
+  still match.
+- **The Quality check page groups nights by Night or by Target**, as the Catalog does; ticking a heading's box ticks
+  every night under it. The verdict is a plain word in its own color (**Worth reducing**, **Marginal**, **Not worth
+  reducing**), the same words SHOBS-P and SHOBS-FLUX show; a short clear run (3 frames for an AAVSO point, 12 long
+  exposures) is worth reducing.
+- **Night names** follow your Settings choice on every page, and a **site clock** setting (UTC offset) serves sites
+  near the date line. Night folders named by hand (`29Nov2026`, `20261129`, `29Nov26_run2`) are read too.
+- **A frame name already taken** in a night folder by another exposure gets `name (2).fit` instead of failing; the
+  library's other top folders (`Comets`, an observer's own folder) are named on the Catalog page instead of being
+  left out without a word; every failed file is listed (**Failed files…**).
+- **The same setup and start files as SHOBS-P and SHOBS-SCHED** (Python 3.13, 3.12 and 3.11 tried first, ready-made
+  packages only; a Mac app with **Create shortcut.command**), and a self-test that checks them.
+
 ## How it was built
 
 | Milestone | What it adds |
 |---|---|
 | M2 (0.2.0, done) | Fixing what the capture got wrong: lights under the wrong OBJECT name (caught by sky position), flats matched by focus and camera angle, dark-library checks for each night |
-| M3 (0.3.0, done) | A catalogue: every night in the library, searchable |
+| M3 (0.3.0, done) | A catalog: every night in the library, searchable |
 | M4 (0.4.0, done) | A ledger: where each night's results were reported (AAVSO, ExoClock, ExoFOP…) and what is still pending |
 | M5 (0.5.0, done) | The **Quality check** page: checking a night's frames (yours and others') **before** anyone spends time reducing it |
 | M6 (1.0.0, done) | SHOBS-P and SHOBS-FLUX open their folder pickers in your library and read each night's quality check |
+| 1.1.0 | The four-app review's fixes; SHOBS-SCHED finds a night's lights in your library; Group by on the Quality check page |
 
 ## With the other SHOBS programs
 
 SHOBS-DATA works on its own: you need nothing else to use it. With the others, the chain is: SHOBS-SCHED plans the
-night, SHOBS-DATA brings the frames in, SHOBS-P reduces them, SHOBS-FLUX learns your system from them. SHOBS-DATA keeps
-its settings in the same SHOBS data folder (`.shobs` in your user folder) as the others.
+night, SHOBS-DATA brings the frames in, SHOBS-P reduces them, SHOBS-FLUX learns your system from them. SHOBS-SCHED
+finds a night's lights in your library when you mark a block done (chapter 12). SHOBS-DATA keeps its settings in the
+SHOBS data folder (`.shobs` in your user folder), as SHOBS-FLUX does.
+
+---
+
+Back to the [contents](README.md) · Next: [2. Installing and starting](02-installing.md)

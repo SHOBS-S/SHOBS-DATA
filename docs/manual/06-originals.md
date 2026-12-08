@@ -16,17 +16,27 @@ not copied and stay too, and so does a flat set copied to one target but unticke
 how many of each).
 
 - **Keep them** is the first choice, and the answer for Enter, Escape or closing the window. Nothing is deleted.
-- **Delete the 506 originals** deletes exactly those files from the source. The busy bar says *Deleting the
-  originals: 120 of 506…*, and the status strip then says *✔ Deleted 506 originals from the source.* **Cancel**
+- **Delete the 506 originals** deletes exactly those files from the source. The busy bar says *Checking each copy
+  again and deleting the originals: 120 of 506…*, and the status strip then says *✔ Deleted 506 originals from the source.* **Cancel**
   stops between files (*Stopped: 120 originals deleted, 386 kept.*).
 
 Just before deleting each original, SHOBS-DATA looks again for its copy in the library, at the size it was proven at
 (the original's size, or a little more for a light whose OBJECT was fixed). If a
-copy has gone (moved by hand in the meantime, say), that original is kept. That is SHOBS-DATA doing its job, not a
+copy has gone (moved by hand in the meantime, say), that original is kept.
+
+From 1.1.0 it also **reads each copy again from the library drive, and the original a second time**, and both must
+still give the SHA-256 checksum the copy was proven at. The first read-back during the copy may have come from the
+computer's memory rather than the drive, and one bad read of the original (a flaky card reader or cable) would have
+been copied faithfully; this second, separate reading catches both. It makes deleting take about as long again as
+the copy's reading did (the busy bar says *Checking each copy again and deleting the originals: 120 of 506…*). That is SHOBS-DATA doing its job, not a
 failure, so it is said in plain words:
 *Deleted 290 originals from the source. 101 originals kept on the source: their library copies were moved or changed
 after the copy was proven, so SHOBS-DATA would not delete them.* Only an
-original Windows itself would not delete (in use, say) gets a ⚠, and it is still on the source.
+original the computer itself would not delete (in use, say) gets a ⚠, and it is still on the source.
+
+An original whose copy, or which itself, **read differently the second time** is kept, with a ✖, because that needs
+you: *✖ 1 original kept: it or its copy read differently the second time (Light_0042.fit). The library copy may be
+bad: delete it, check the drive, card reader and cable, and ingest again from the original.*
 
 What is never deleted:
 
