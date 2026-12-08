@@ -2084,10 +2084,6 @@ def _taken_by_another(g: Group, f: Frame, sub: str, name: str) -> bool:
     try:
         if not os.path.isfile(there):
             return False
-        if f.new_obj and f.kind == "light":            # its copy carries the fixed OBJECT: compared as written
-            want, _o = fixed_bytes(f.path, f.new_obj, f.shot_as)
-            return not (os.path.getsize(there) == len(want)
-                        and sha256_file(there) == hashlib.sha256(want).hexdigest())
         if os.path.samefile(f.path, there):
             return False
         # Another exposure only when both say when they were taken and the times differ (Fable review R1-1: a library

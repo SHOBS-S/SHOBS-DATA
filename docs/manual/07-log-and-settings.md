@@ -32,7 +32,9 @@ every file by name. It is appended to, never rewritten.
 - **Local time at the telescope: UTC … hours** (1.1.0): empty (the usual) dates each night by the longitude in the
   frames. Type the site's standard-time UTC offset (*+13*, *-9.5*, *+5.75*; -12 to +14 in quarter hours) only where
   the date at the telescope is a day off that, near the date line, or when the capture program writes no longitude
-  (chapter 3). A change takes effect at the next scan.
+  (chapter 3). It dates your own frames only: frames whose longitude is more than 3 hours of solar time from it
+  (a MicroObservatory night, a friend's frames) keep their own longitude's night. A change takes effect at the next
+  scan, and the Catalog reads the library again.
 - **Flats** (not shown on the first-run Welcome page): *Flats go with lights within N focuser steps of their focus*
   (FOCUSPOS), as well as at their camera angle; 250 unless you change it. A whole number from 1 to 1,000,000 (*1,250*
   is fine). A change takes effect at the next scan. See *Choosing the flat focus window* below.

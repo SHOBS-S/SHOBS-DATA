@@ -437,3 +437,19 @@ def test_r1_13_a_plan_without_its_library_snapshot_is_not_copied(world):
     plan.library_seen = {}
     res = ingest.run(plan)
     assert res.stale and res.copied == 0
+
+
+def test_r2_1_a_name_fixed_light_touched_later_is_not_filed_twice(world, monkeypatch):
+    from astropy.io import fits
+    src, lib = world
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    g = next(g for g in plan.groups if "HD" in g.label and g.kind == "target")
+    f = g.frames[0]
+    f.new_obj, f.shot_as, f.kind = "HD 219134", "HD 219134 b", "light"   # as a name fix leaves it
+    there = os.path.join(g.folder, "Lights", g.names[f.path])
+    os.makedirs(os.path.dirname(there), exist_ok=True)
+    shutil.copy(f.path, there)
+    with fits.open(there, mode="update") as hd:
+        hd[0].header["OBJECT"] = "HD 219134"
+        hd[0].header["PLTSOLVD"] = True
+    assert not ingest._taken_by_another(g, f, "Lights", g.names[f.path])

@@ -62,7 +62,8 @@ with the cloud-hit frames listed, kept in `night_quality.json` in the night fold
 SHOBS-DATA reads its linear limit (chapter 11).
 
 **Site clock** — **Local time at the telescope** on the Settings page: a UTC offset that dates every night by the
-site's own clock instead of its longitude, for sites near the date line (chapter 3).
+site's own clock instead of its longitude, for sites near the date line (chapter 3). Frames from more than 3 hours of
+solar time away keep their own longitude's night.
 
 **Source** — Where an ingest reads frames from: the ASIAIR's SSD, the camera's own storage, any capture folder, or a
 MicroObservatory zip (chapter 4).

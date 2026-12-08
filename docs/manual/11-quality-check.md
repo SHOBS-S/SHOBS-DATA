@@ -68,8 +68,8 @@ result** (adding the folder again brings the verdict back) or **Take off and del
 changes nothing).
 
 **When a night can't be checked, nothing is saved.** If its Lights folder is not there (a drive not connected, say),
-or more than half its frames can't be read, the night is *not checked*, the status line says why, and any earlier
-result stays as it was. **Run checks** and **Check again** are grayed for a night whose Lights folder is not there
+or more than half its frames can't be read, the night is *not checked*, the status line says why (with more than one
+such night, a **Nights not checked** window lists each with its reason), and any earlier result stays as it was. **Run checks** and **Check again** are grayed for a night whose Lights folder is not there
 (*Its Lights folder is not there any more (is the drive connected?).*). Whether a folder is there is asked away from
 the window, so a sleeping drive never freezes it (*Looking for that folder…* for a moment). A results file written by a **newer SHOBS-DATA** (or one another
 program put there under the same name) is never written over: the night shows *Not checked (its results file was

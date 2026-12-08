@@ -721,7 +721,7 @@ class SettingsPage:
         ttk.Label(box, text="Leave it empty and the local time comes from the longitude in the frames (SITELONG), "
                             "right almost everywhere. Fill it in where the date at the telescope is a day off that, "
                             "near the date line (Samoa +13, Kiritimati +14, Chatham Islands +12.75), or when the "
-                            "capture program writes no longitude.",
+                            "capture program writes no longitude. Frames from another site (3 hours or more away) keep their own.",
                   style="Hint.TLabel", wraplength=px(f, 720), justify=tk.LEFT).pack(anchor="w", pady=(px(f, 4), 0))
         # Flats: not on the first-run page (one thing at a time there, and the page stays short)
         self.fbox = ttk.LabelFrame(f, text="Flats", style="Group.TLabelframe", padding=px(f, 12))
@@ -3426,7 +3426,8 @@ class QualityPage:
         for w in self.where_row.winfo_children():
             w.destroy()
         self.head_label.configure(foreground=style.TEXT)
-        rs = [self.items[i] for i in self.groups.get(gid, []) if i in self.items]
+        rs = list(getattr(self, "group_all", {}).get(gid) or
+                  [self.items[i] for i in self.groups.get(gid, []) if i in self.items])   # R2-3: all its nights
         try:
             self.head.set(self.tree.set(gid, "night"))
         except tk.TclError:
