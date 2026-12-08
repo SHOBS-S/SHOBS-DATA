@@ -26,12 +26,14 @@ Per frame:
                   raw pixel of its own pixels, so one hot pixel can't count) against the linear limit
 Per night: gaps between frames (end of one to start of the next; a gap where the field turns ~180° is named as the
 meridian flip), and the verdict:
-  ✖ Don't bother   cloud-hit frames above the "don't bother" share, fewer usable frames than the minimum, or no
-                   stars on any frame
-  ⚠ Marginal       cloud-hit frames above the "marginal" share, the target off the frame / over the linear limit on
-                   more than that share, or clouds not judged at all
-  ✔ Worth reducing otherwise
-Everything else is a plain note (house rule: ⚠/✖ only for the night's verdict)."""
+  Not worth reducing  cloud-hit frames above the "not worth reducing" share, fewer usable frames than the minimum
+                      (3 by default), or no stars on any frame
+  Marginal            cloud-hit frames above the "marginal" share, the target off the frame / over the linear limit
+                      on more than that share, or clouds not judged at all
+  Worth reducing      otherwise
+1.1.0 (Fable review S-11, X-18, DATA-12): the verdict is a plain word in its own color, as SHOBS-P and SHOBS-FLUX show
+it (clouds are not a fault: no ✔/⚠/✖). ⚠ is kept for what needs the user: the target off the frame or over the
+linear limit. Everything else is a plain note."""
 from __future__ import annotations
 
 import hashlib
@@ -48,19 +50,21 @@ import numpy as np
 
 import fitsinfo
 import settings
+import shobs_data_link
 
 RESULT_NAME = "night_quality.json"
 FORMAT = "shobs-data-quality"
 FORMAT_VERSION = 1
 OK, MARGINAL, BAD = "ok", "marginal", "bad"
-VERDICT_WORDS = {OK: "✔ Worth reducing", MARGINAL: "⚠ Marginal", BAD: "✖ Don't bother"}
+VERDICT_WORDS = dict(shobs_data_link.VERDICT_WORDS)      # 1.1.0: one set of plain words in every app (S-11 / X-18)
 
 # the limits on the Settings page: key → (default, low, high, whole number?, what the box is called)
 LIMITS = {
     "qc_cloud_mag": (0.50, 0.05, 5.0, False, "cloud-hit"),
-    "qc_marginal_pct": (20, 1, 99, True, "⚠ Marginal share"),
-    "qc_bother_pct": (80, 2, 100, True, "✖ Don't bother share"),
-    "qc_min_usable": (20, 1, 100000, True, "usable frames"),
+    "qc_marginal_pct": (20, 1, 99, True, "Marginal share"),
+    "qc_bother_pct": (80, 2, 100, True, "Not worth reducing share"),
+    "qc_min_usable": (3, 1, 100000, True, "usable frames"),       # 1.1.0 (DATA-12): was 20, which condemned every
+                                                                  # short clear run (12 x 600 s, an AAVSO snapshot)
     "qc_gap_min": (10, 1, 1440, True, "gap"),
     "qc_grow_pct": (30, 5, 500, True, "star growth"),
     "qc_elong": (1.5, 1.05, 10.0, False, "stretched stars"),
@@ -1193,7 +1197,7 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
         chk.append(["Target on the frame", words if not noff else
                     f"Off the frame on {noff} of {nj} (from {local_hm(times[off.index(True)])})"])
         if noff:
-            notes.append(f"The target is off the frame on {_nof(noff, 'frame')}.")
+            notes.append(f"⚠ The target is off the frame on {_nof(noff, 'frame')}.")
     peaks = [t[1] for t in tgt if t[1] is not None]
     if peaks:
         if lin_adu:
@@ -1202,7 +1206,7 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
                         (f"under the linear limit ({lin_adu:,.0f}, {lin_words}) on every frame" if not no else
                          f"at or over the linear limit ({lin_adu:,.0f}, {lin_words}) on {_nof(no, 'frame')}")])
             if no:
-                notes.append(f"The target is at or over the linear limit on {_nof(no, 'frame')}.")
+                notes.append(f"⚠ The target is at or over the linear limit on {_nof(no, 'frame')}.")
         else:
             chk.append(["Target brightness", f"Peak {min(peaks):,.0f}–{max(peaks):,.0f} ADU (no linear limit: "
                                              f"{lin_words}; type one in Settings)"])
@@ -1294,8 +1298,8 @@ def summary(res: dict, runs, times) -> str:
                     + (f"; only {nu} usable (the minimum is {lim['qc_min_usable']})" if nu < lim["qc_min_usable"]
                        else "") + ". Not worth reducing.")
         if n < lim["qc_min_usable"] and nu == n:
-            return (f"A short run: {_nof(n, 'frame')}, fewer than the {lim['qc_min_usable']} usable frames a night "
-                    "needs (Settings). Not worth reducing.")
+            return (f"A short run: {_nof(n, 'frame')}, fewer than the {lim['qc_min_usable']} usable frames set as the "
+                    "minimum (Settings). Not worth reducing.")
         why = []
         if nc:
             why.append(f"{nc} cloud-hit")

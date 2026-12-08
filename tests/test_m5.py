@@ -353,8 +353,8 @@ def test_quality_page_runs_checks_and_shows_the_night(app, tmp_path):
     assert sorted(os.listdir(os.path.join(folder, "Lights"))) == before
     assert os.path.exists(os.path.join(folder, qc.RESULT_NAME))
     iid = next(iter(q.items))
-    assert q.tree.set(iid, "quality") == "✖ Don't bother"                 # 10 of 22 usable < 20
-    assert "Don't bother" in q.head.get() and q.checks.get_children()
+    assert q.tree.set(iid, "quality") == "Marginal"     # 10 of 22 cloud-hit (1.1.0: plain words; minimum 3)
+    assert "Marginal" in q.head.get() and q.checks.get_children()
     app.update()
     assert q.canvas.find_all()                                          # the strips were drawn
     # checked: Run checks greyed for it, Check again works on the selection
@@ -633,15 +633,41 @@ def test_review_s9_nan_in_a_box_greys_save(app, tmp_path):
     sp.save()
     assert sp.save_why() == "Nothing has changed."                     # N11: kept as it is stored
     sp.qvars["qc_marginal_pct"].set("150")
-    assert sp.save_why() == "The ⚠ Marginal share box must be 1 to 99."
+    assert sp.save_why() == "The Marginal share box must be 1 to 99."
 
 
 # ---- check 2's cases (Fable, 3 Dec 2026) ----------------------------------------------------------------------------
 def test_check2_s1_a_short_clear_night_is_not_called_cloudy(tmp_path):
     folder, paths = night(tmp_path, n=10)
     r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
-    assert r["verdict"] == qc.BAD and r["summary"].startswith("A short run: 10 frames"), r["summary"]
+    assert r["verdict"] == qc.OK, r["summary"]          # 1.1.0 (DATA-12): a short clear run is worth reducing
     assert "Cloud" not in r["summary"]
+    r = qc.check(paths, "2MASS J02481220+5052548", {"qc_min_usable": 20}, ask=no_simbad)
+    assert r["verdict"] == qc.BAD and r["summary"].startswith("A short run: 10 frames"), r["summary"]
+
+
+def test_data12_three_frames_for_an_aavso_point_are_enough(tmp_path):
+    folder, paths = night(tmp_path, n=3)
+    r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=no_simbad)
+    assert r["verdict"] == qc.OK and qc.VERDICT_WORDS[r["verdict"]] == "Worth reducing", r["summary"]
+
+
+def test_data12_an_old_saved_minimum_of_20_goes_once(tmp_path, monkeypatch):
+    monkeypatch.setenv("SHOBS_DATA_HOME", str(tmp_path))
+    settings.save({"qc_min_usable": 20})
+    p = settings.load()
+    assert "qc_min_usable" not in p and qc.limits(p)["qc_min_usable"] == 3
+    p["qc_min_usable"] = 20                           # typed again after 1.1.0: kept
+    settings.save(p)
+    assert settings.load()["qc_min_usable"] == 20
+
+
+def test_s11_verdict_words_are_plain_and_target_trouble_keeps_its_warning():
+    assert qc.VERDICT_WORDS == {qc.OK: "Worth reducing", qc.MARGINAL: "Marginal", qc.BAD: "Not worth reducing"}
+    assert not any(c in w for w in qc.VERDICT_WORDS.values() for c in "✔⚠✖")
+    src = open(qc.__file__, encoding="utf-8").read()
+    assert 'notes.append(f"⚠ The target is off the frame' in src and \
+        'notes.append(f"⚠ The target is at or over the linear limit' in src
 
 
 def test_check2_s2_no_wcs_night_with_a_flip(tmp_path):
@@ -949,15 +975,15 @@ def test_shots_each_night_shows_its_verdict_as_soon_as_it_is_saved(app, tmp_path
             break
         time.sleep(0.05)
     assert app.jobs.busy, "the run should still be going"
-    assert sorted(seen) == ["Not checked", "✖ Don't bother"], seen
+    assert sorted(seen) == ["Marginal", "Not checked"], seen
     first = next(i for i in q.items if q.tree.set(i, "quality") != "Not checked")
     q.tree.selection_set([first])
     app.update()
-    assert "Don't bother" in q.head.get()                      # the right side has the new answer while it runs
+    assert "Marginal" in q.head.get()                      # the right side has the new answer while it runs
     gate.set()
     assert app.jobs.wait(120)
     app.update()
-    assert [q.tree.set(i, "quality") for i in q.items] == ["✖ Don't bother"] * 2
+    assert [q.tree.set(i, "quality") for i in q.items] == ["Marginal"] * 2
     assert app.status_var.get().startswith("Checked 2 nights."), app.status_var.get()   # not wiped by the re-read
 
 
@@ -991,7 +1017,7 @@ def test_fable_n3_a_night_selected_before_the_run_refreshes_live(app, tmp_path, 
     pick = list(q.items)[0]
     q.tree.selection_set([pick])
     app.update()
-    assert "Don't bother" not in q.head.get()
+    assert "Marginal" not in q.head.get()
     q.run_button.invoke()
     t0 = time.time()
     while time.time() - t0 < 60 and q.tree.set(pick, "quality") == "Not checked":
@@ -999,7 +1025,7 @@ def test_fable_n3_a_night_selected_before_the_run_refreshes_live(app, tmp_path, 
         time.sleep(0.05)
     assert first_folder and os.path.normpath(first_folder[0]) == os.path.normpath(q.items[pick]["folder"])
     assert q.tree.selection() == (pick,)                       # never re-selected by the test
-    assert "Don't bother" in q.head.get(), q.head.get()
+    assert "Marginal" in q.head.get(), q.head.get()
     gate.set()
     assert app.jobs.wait(120)
 
@@ -1170,7 +1196,7 @@ def test_john_a_night_just_checked_stays_listed_until_refresh(app, tmp_path):
     assert q.tree.selection() == (shown[want],)
     assert q.tree.set(shown[want], "quality") != "Not checked"
     words = qc.VERDICT_WORDS[q.items[shown[want]]["result"]["verdict"]]
-    assert words.split(" ", 1)[1] in q.head.get(), (words, q.head.get())     # the right side has its answer
+    assert words in q.head.get(), (words, q.head.get())     # the right side has its answer
     q.show.set("Not checked")                                     # changing Show keeps it too (until Refresh)
     q.fill(load=False)
     assert want in [r["folder"] for r in q.items.values()]

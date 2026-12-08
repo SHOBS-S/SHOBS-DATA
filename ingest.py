@@ -39,6 +39,7 @@ from datetime import date, datetime, timedelta, timezone
 import fitsinfo
 import lookup
 import settings
+import shobs_data_link
 
 FITS_EXT = (".fit", ".fits", ".fts")
 SOURCE_EXT = FITS_EXT + fitsinfo.GZ_EXT              # a source may hold MOBS frames gzipped (.FITS.gz)
@@ -110,10 +111,10 @@ def safe_name(name: str, fallback: str = "Unnamed") -> str:
 
 
 def norm_name(name: str) -> str:
-    """For matching target names: lower case, letters and digits only, a planet letter after a number dropped
-    ("HD 219134 b", "HD219134" → "hd219134"; "TOI-2046 b", "TOI-2046b" → "toi2046")."""
-    n = re.sub(r"[^a-z0-9]", "", str(name or "").lower())
-    return re.sub(r"(?<=\d)[b-h]$", "", n)
+    """For matching target names: the shared link file's rule (shobs_data_link.norm_name, 1.2.0), so SHOBS-DATA files a
+    target exactly as SHOBS-SCHED and the others look it up ("HD 219134 b", "HD219134" -> "hd219134"; "TOI-2046 b",
+    "TOI-2046b" -> "toi2046"; "55 Cnc e" -> "55cnc"; "SN 2024b" and "SN 2024c" stay apart)."""
+    return shobs_data_link.norm_name(name)
 
 
 def night_of(when: datetime | None, sitelong: float | None) -> date | None:
@@ -143,26 +144,11 @@ def night_name(d: date, style: str = "start") -> str:
     return f"{d.day}{MON[d.month - 1]}{yy}"
 
 
-_NIGHT_RX = re.compile(r"^\s*(\d{1,2})(?:\s*-\s*\d{1,2})?\s*([A-Za-z]{3})\s*(?:-\s*\d{1,2}\s*[A-Za-z]{3}\s*)?(\d{2})\b")
-
-
 def night_from_folder(name: str) -> date | None:
     """The night an existing night folder holds, in any of the styles (29Nov26, 29-30Nov26, "17-18Oct 26",
-    30Nov-1Dec26, 2026-11-29, "15Nov26 MOBS (Joanna)")."""
-    s = str(name or "")
-    m = re.match(r"^\s*(\d{4})-(\d{2})-(\d{2})", s)
-    if m:
-        try:
-            return date(int(m[1]), int(m[2]), int(m[3]))
-        except ValueError:
-            return None
-    m = re.match(r"^\s*(\d{1,2})(?:\s*-\s*\d{1,2})?\s*([A-Za-z]{3})(?:\s*-\s*\d{1,2}\s*[A-Za-z]{3})?\s*(\d{2})\b", s)
-    if not m:
-        return None
-    try:
-        return date(2000 + int(m[3]), [x.lower() for x in MON].index(m[2].lower()) + 1, int(m[1]))
-    except ValueError:
-        return None
+    30Nov-1Dec26, 2026-11-29, "15Nov26 MOBS (Joanna)") and as named by hand (29Nov2026, "29 Nov 2026", 20261129,
+    29Nov26_run2): the shared link file's reader, so SHOBS-DATA and the apps that read its library agree."""
+    return shobs_data_link.night_from_folder(name)
 
 
 def exposure_folder_name(seconds: float) -> str:

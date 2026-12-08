@@ -81,6 +81,12 @@ def load() -> dict:
     if out.get("night_style") not in NIGHT_STYLES:
         out["night_style"] = "start"
     out["flat_focus_steps"] = flat_focus_steps(out.get("flat_focus_steps"))
+    # 1.1.0 (Fable review DATA-12): the quality check's minimum usable frames went from 20 to 3. A 20 saved by an
+    # earlier version is that old default, not a choice: it goes, once (a 20 typed after 1.1.0 is kept).
+    if not out.get("qc_min_seen_110"):
+        if out.get("qc_min_usable") in (20, 20.0, "20"):
+            out.pop("qc_min_usable", None)
+        out["qc_min_seen_110"] = True
     return out
 
 

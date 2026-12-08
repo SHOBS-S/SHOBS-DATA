@@ -701,9 +701,9 @@ class SettingsPage:
         self.qvars: dict = {}
         rows = (("qc_cloud_mag", "A frame is cloud-hit when its stars lose", "mag",
                  "Against the night's clearest frames. 0.5 mag is about 37 % of the light gone."),
-                ("qc_marginal_pct", "Night is ⚠ Marginal when cloud-hit frames pass", "%",
-                 "Below this, with nothing else wrong: ✔ Worth reducing."),
-                ("qc_bother_pct", "Night is ✖ Don't bother when cloud-hit frames pass", "%", ""),
+                ("qc_marginal_pct", "Night is Marginal when cloud-hit frames pass", "%",
+                 "Below this, with nothing else wrong: Worth reducing."),
+                ("qc_bother_pct", "Night is Not worth reducing when cloud-hit frames pass", "%", ""),
                 ("qc_min_usable", "… or when usable frames are fewer than", "frames",
                  "Usable: not cloud-hit, has stars, target on the frame, under the linear limit."),
                 ("qc_gap_min", "Note a gap between frames longer than", "min",
@@ -777,7 +777,7 @@ class SettingsPage:
                 return None, f"The {name} box must be {lo:g} to {hi:g}."
             out[key] = int(v) if whole else round(v, 3)
         if out["qc_bother_pct"] <= out["qc_marginal_pct"]:
-            return None, "The ✖ Don't bother share must be bigger than the ⚠ Marginal share."
+            return None, "The Not worth reducing share must be bigger than the Marginal share."
         out["qc_linear"] = self.qc_linear.get()
         adu = self.qc_linear_adu.get().strip()
         out["qc_linear_adu"] = qc.linear_typed(adu) if adu else None
@@ -3087,7 +3087,7 @@ class QualityPage:
             "tick": "Ticked nights are checked when you press Run checks. Click a box, or select rows (Ctrl or Shift "
                     "for several) and press Space; Ctrl+A selects them all. Click this heading to tick every night "
                     "shown that is not checked yet; click it again to untick them.",
-            "quality": "✔ worth reducing · ⚠ marginal · ✖ don't bother. A night keeps its verdict until you press "
+            "quality": "Worth reducing · Marginal · Not worth reducing. A night keeps its verdict until you press "
                        "Check again."})
         self._press_region = ""
         self.tree.bind("<ButtonPress-1>", lambda e: setattr(

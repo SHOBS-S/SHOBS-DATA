@@ -10,11 +10,12 @@ import shobs_data_link as link
 
 
 def test_version():
-    assert link.SHOBS_DATA_LINK_VERSION == "1.1.0"
+    assert link.SHOBS_DATA_LINK_VERSION == "1.2.0"
 
 
 @pytest.mark.parametrize("name", ["29Nov26", "29-30Nov26", "17-18Oct 26", "30Nov-1Dec26", "30Dec26-1Jan27",
-                                  "2026-11-29", "15Nov26 MOBS (Joanna)", "Series", "Output", "31Feb26", ""])
+                                  "2026-11-29", "15Nov26 MOBS (Joanna)", "Series", "Output", "31Feb26", "",
+                                  "29Nov2026", "29 Nov 2026", "20261129", "29Nov26_run2"])
 def test_night_parse_matches_data(name):
     assert link.night_from_folder(name) == ingest.night_from_folder(name)
 
@@ -65,3 +66,29 @@ def test_night_lights_no_library(tmp_path, monkeypatch):
         link.forget_library()
     assert link.night_lights(["x"], "not a date", str(tmp_path)) == ""
     assert link.night_lights([], date(2026, 12, 4), str(tmp_path)) == ""
+
+
+# ---- 1.2.0 (Fable review X-12, DATA-10b): names and hand-named night folders ------------------------------------
+@pytest.mark.parametrize("name,night", [("29Nov2026", date(2026, 11, 29)), ("29 Nov 2026", date(2026, 11, 29)),
+                                        ("20261129", date(2026, 11, 29)), ("29Nov26_run2", date(2026, 11, 29)),
+                                        ("30Dec26-1Jan27", date(2026, 12, 30)), ("12345678", None),
+                                        ("2MASS J0248", None), ("20261332", None)])
+def test_hand_named_night_folders(name, night):
+    assert link.night_from_folder(name) == night
+
+
+@pytest.mark.parametrize("a,b,same", [("HD 219134 b", "HD219134", True), ("TOI-2046b", "TOI-2046 b", True),
+                                      ("55 Cnc e", "55 Cnc", True), ("SN 2024b", "SN 2024c", False),
+                                      ("Alpha Cen B", "Alpha Cen A", False), ("HAT-P-32 b", "HAT-P-32", True)])
+def test_names_match_or_stay_apart(a, b, same):
+    assert (link.norm_name(a) == link.norm_name(b)) is same
+
+
+def test_verdict_words_are_plain():
+    """S-11 / X-18: clouds are not a fault; one set of plain words in every app."""
+    assert link.VERDICT_WORDS == {"ok": "Worth reducing", "marginal": "Marginal", "bad": "Not worth reducing"}
+
+
+def test_ingest_uses_the_link_rules():
+    for n in ("SN 2024b", "55 Cnc e", "TOI-2046b"):
+        assert ingest.norm_name(n) == link.norm_name(n)

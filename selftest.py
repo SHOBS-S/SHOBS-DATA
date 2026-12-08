@@ -1,7 +1,8 @@
 """SHOBS-DATA self-test: checks this copy with the Python the shortcuts use. It changes no data: everything it writes
 goes to a temporary folder (SHOBS_DATA_HOME and a synthetic SSD and library), never to your ~/.shobs or your library.
 
-The log goes to selftest_log.txt next to this file and a copy to Downloads\\SHOBS-DATA_selftest_log.txt.
+The log goes to selftest_log.txt next to this file and a copy to the Downloads folder (SHOBS-DATA_selftest_log.txt).
+The last line is 'RESULT: ALL PASSED' or 'RESULT: N FAILED: ...'; exit 0 passed, 10 checks failed, 11 crashed.
 Sections:
   1 environment (Python, NumPy, SciPy, Astropy, Tkinter)
   2 names and nights (noon to noon from the site longitude, the night-folder styles, Windows-safe names)
@@ -10,6 +11,7 @@ Sections:
   3e the quality check (M5) on synthetic star fields: clear, clouded, a meridian flip; the frames never changed
   4 the window (every page) — needs a display
   5 your settings and library (read only; reported, never a failure)
+  6 the shared files (re-hashed against shared_manifest.json)
 """
 from __future__ import annotations
 
@@ -365,7 +367,39 @@ def s5_yours():
             say(f"    {sub}: " + (f"{len(os.listdir(d))} item(s)" if os.path.isdir(d) else "not there yet"))
 
 
-def main() -> int:
+def _downloads() -> str:
+    """Fable review X-5 (as SHOBS-P and SHOBS-SCHED): the user's Downloads folder, Windows' Downloads known folder even
+    when it was moved to another drive; else ~/Downloads, else the home folder."""
+    if os.name == "nt":
+        try:
+            import ctypes
+            import uuid
+            from ctypes import wintypes
+
+            class GUID(ctypes.Structure):
+                _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD), ("Data3", wintypes.WORD),
+                            ("Data4", ctypes.c_ubyte * 8)]
+            u = uuid.UUID("{374DE290-123F-4565-9164-39C4925E467B}")      # FOLDERID_Downloads
+            g = GUID(u.fields[0], u.fields[1], u.fields[2], (ctypes.c_ubyte * 8).from_buffer_copy(u.bytes[8:]))
+            buf = ctypes.c_wchar_p()
+            if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(g), 0, None, ctypes.byref(buf)) == 0:
+                path = buf.value
+                ctypes.windll.ole32.CoTaskMemFree(buf)
+                if path and os.path.isdir(path):
+                    return path
+        except Exception:
+            pass
+    p = os.path.join(os.path.expanduser("~"), "Downloads")
+    return p if os.path.isdir(p) else os.path.expanduser("~")
+
+
+def s6_shared():
+    import shared_check
+    problems = shared_check.check()
+    check("shared files match shared_manifest.json", problems == [], "; ".join(problems))
+
+
+def main() -> None:
     import settings
     say(f"SHOBS-DATA self-test, version {settings.APP_VERSION}, {time.strftime('%Y-%m-%d %H:%M')}")
     section("1  Environment", s1_environment)
@@ -377,20 +411,36 @@ def main() -> int:
     section("3e M5: the quality check", s3m5_quality)
     section("4  The window", s4_window)
     section("5  Your settings and library (read only)", s5_yours)
+    section("6  The shared files", s6_shared)
+
+
+def finish() -> int:
+    """Kit 1.0.3 contract (Fable review X-5): a 'RESULT: ...' last line and exit 0 all passed, 10 some checks failed,
+    11 the test itself crashed; the launchers read both. The log goes beside this file and to the Downloads folder."""
     say("")
-    say("ALL PASSED" if not FAILS else f"FAILED: {len(FAILS)}: " + "; ".join(FAILS))
+    say("RESULT: " + ("ALL PASSED" if not FAILS else f"{len(FAILS)} FAILED: " + "; ".join(FAILS)))
     text = OUT.getvalue()
-    for path in (os.path.join(HERE, "selftest_log.txt"),
-                 os.path.join(os.path.expanduser("~"), "Downloads", "SHOBS-DATA_selftest_log.txt")):
+    for path in (os.path.join(HERE, "selftest_log.txt"), os.path.join(_downloads(), "SHOBS-DATA_selftest_log.txt")):
         try:
-            if os.path.isdir(os.path.dirname(path)):
-                with open(path, "w", encoding="utf-8") as fh:
-                    fh.write(text)
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(text)
         except OSError:
             pass
     shutil.rmtree(TMP, ignore_errors=True)
-    return 0 if not FAILS else 1
+    return 0 if not FAILS else (11 if "crash" in FAILS else 10)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        main()
+    except Exception:
+        say("")
+        say("CRASHED:")
+        say(traceback.format_exc())
+        FAILS.append("crash")
+    code = finish()
+    if code == 0:
+        sys.exit(0)
+    if code == 11:
+        sys.exit(11)
+    sys.exit(10)

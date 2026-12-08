@@ -492,6 +492,22 @@ def _vsb(tree):
                 if w.winfo_class() == "TScrollbar" and str(w.cget("orient")) == "vertical")
 
 
+def _laptop_size(a, p):
+    """The 1366x768 laptop's window (1120x688). Fonts differ between machines: where the columns still fit at that
+    width (a cloud test machine's narrower font), the window is narrowed until they do not, so the test always looks
+    at a window too narrow for the columns (found 7 Dec 2026: the Catalogue's floors were 928 px in a 934 px tree)."""
+    w = 1120
+    a.geometry(f"{style.px(a, w)}x{style.px(a, 688)}")
+    for _ in range(4):
+        a.update()
+    floors = lambda: sum(int(p.tree.column(c, "minwidth")) for c in _cols(p.tree))   # noqa: E731
+    while floors() <= p.tree.winfo_width() and w > 600:
+        w -= 40
+        a.geometry(f"{style.px(a, w)}x{style.px(a, 688)}")
+        for _ in range(4):
+            a.update()
+
+
 @pytest.mark.parametrize("page", ["catalogue", "ingest"])
 def test_fable_check2_tables_start_right_on_a_small_screen(tmp_path, monkeypatch, page):
     """Fable check 2 S-a: opened straight onto a 1366x768 laptop's window, the sideways bar shows AND the up-down bar
@@ -508,6 +524,7 @@ def test_fable_check2_tables_start_right_on_a_small_screen(tmp_path, monkeypatch
         for _ in range(4):
             a.update()
         p = a.catalogue_page if page == "catalogue" else a.ingest_page
+        _laptop_size(a, p)
         assert p.hsb.winfo_manager() == "grid" and p.hsb.winfo_ismapped()
         assert _vsb(p.tree).winfo_ismapped()
     finally:
@@ -525,9 +542,7 @@ def test_fable_s2_columns_keep_their_width_and_scroll_on_a_small_screen(app, pag
     app.show_page(data_app.PAGES.index("Catalogue") if page == "catalogue" else 0)
     app.jobs.wait(30)
     designed = {c: int(p.tree.column(c, "minwidth")) for c in p.tree["columns"]}
-    app.geometry(f"{style.px(app, 1120)}x{style.px(app, 688)}")       # the window on a 1366x768 laptop
-    for _ in range(4):
-        app.update()
+    _laptop_size(app, p)                                               # the window on a 1366x768 laptop
     assert all(int(p.tree.column(c, "width")) >= designed[c] for c in designed)
     assert p.hsb.winfo_ismapped() and _vsb(p.tree).winfo_ismapped()
     app.geometry(f"{style.px(app, 2400)}x{style.px(app, 800)}")

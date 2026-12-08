@@ -196,14 +196,6 @@ def test_writing_a_result_never_touches_a_frame(tmp_path):
 
 
 # ---- 1.0.0 (John 3 Dec 2026): the new-version check and Credits and sources, as SHOBS-P and FLUX ----------------------
-def test_shared_update_module_is_flux_s(tmp_path):
-    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    sibling = os.path.join(os.path.dirname(here), "shobs-flux", "shobs_update.py")
-    if not os.path.exists(sibling):
-        pytest.skip("no SHOBS-FLUX checkout beside this one")
-    assert open(os.path.join(here, "shobs_update.py"), "rb").read() == open(sibling, "rb").read()
-
-
 def test_credits_and_new_version(tmp_path):
     import data_app
     import credits as cr
