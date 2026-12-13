@@ -1047,7 +1047,8 @@ class NameFixDialog:
                      "instead.")
         if any(fx.library for fx in plan.fixes):      # Fable D120R4-2
             intro.append("A grayed row is already in the library with the name as shot (an earlier ingest with the "
-                         "fix unticked), so it stays as shot and cannot be ticked.")
+                         "fix unticked, a merged night, or a CHECKSUM card), so it stays as shot and cannot be "
+                         "ticked.")
         ttk.Label(body, text=" ".join(intro),
                   style="Card.TLabel", wraplength=px(app, 820), justify=tk.LEFT).pack(anchor="w", fill=tk.X)
         holder = ttk.Frame(body, style="Card.TFrame")
@@ -1103,8 +1104,9 @@ class NameFixDialog:
                                     "" if not fx.kept_obj else
                                     "\n(OBJECT left as shot)" if fx.kept_obj >= len(fx.paths) else
                                     f"\n(OBJECT left as shot for {fx.kept_obj})")))
-            for c, t in enumerate(cells, start=1):
-                ttk.Label(grid, text=t, style="Card.TLabel", justify=tk.LEFT).grid(row=r, column=c, sticky="nw",
+            for c, t in enumerate(cells, start=1):         # Fable D120R5-4: a library row reads grayed
+                ttk.Label(grid, text=t, style="Hint.TLabel" if fx.library else "Card.TLabel",
+                          justify=tk.LEFT).grid(row=r, column=c, sticky="nw",
                                                                                     padx=px(app, 6),
                                                                                     pady=px(app, 3))
         ttk.Label(body, text="A fixed frame's library copy gets the new OBJECT, with the old name kept as ORIGOBJ in "
@@ -1802,7 +1804,8 @@ class IngestPage:
         if left:                                     # Fable D120R2-2: worded from each file's own reason
             why = {ingest.MERGE_CLASH: "a file of that name was already there",
                    ingest.MERGE_STOPPED: "stopped before it was reached",
-                   ingest.MERGE_OTHER_DRIVE: "the folders are on different drives"}
+                   ingest.MERGE_OTHER_DRIVE: "the folders are on different drives",
+                   ingest.MERGE_BLOCKED: "a file stands where its night folder would go"}
             counts: dict = {}
             for _p, w in left:
                 k = why.get(w, "it could not be moved")

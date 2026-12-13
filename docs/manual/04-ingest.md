@@ -254,14 +254,19 @@ order they were taken, by name and by place (the plate solution, else RA/DEC):
    whole name's (the same night ingested under both names), the button is not offered; a ⚠ note says to compare them
    and remove the cut-name folder's copies by hand. Once it is empty, the next scan removes its empty folders; when
    all that is left is a night's `ingest_log.txt`, the button is offered again, so the merge adds that log to the
-   other and the folder goes.
+   other and the folder goes. When a file (not a folder) in the whole name's folder has a night's name, that night
+   cannot be merged: a ⚠ note says *… cannot be merged whole into the folder of the whole name, …: a file stands
+   where a night folder would go (…). Move or rename that file, then scan again.*
 
-   If you ingested a night with the cut-name fix unticked, its lights may already be in the whole name's folder with
-   the name as shot. Scanning the same source again then leaves the fix off for those lights alone (*… so the fix is
-   left off for them and the copy finds them there (Name fixes… shows them)*), so the copy finds them already there
-   instead of failing on them. New lights of the same run, shot after that ingest, still get their fix. In **Name
-   fixes…** those lights are a grayed row (*already in the library as shot*) that cannot be ticked. Lights ingested
-   the ordinary way (fix on) are found as they are: the fix stays on.
+   Lights may already be in the whole name's folder with the name as shot: a night ingested with the cut-name fix
+   unticked, a night brought in by **Merge cut-name folders…**, or lights with a CHECKSUM card. Scanning the same
+   source again then leaves the fix off for those lights alone and files them in that folder (*… already in the whole
+   name's folder with the name as shot (an earlier ingest with the fix unticked, a merged night, or a CHECKSUM card),
+   so the fix is left off for them and the copy finds them there (Name fixes… shows them)*), so the copy finds them
+   already there instead of failing on them. New lights of the same run, shot after that ingest, still get their fix,
+   in the same row. In **Name fixes…** those lights are a grayed row (*already in the library as shot*) that cannot
+   be ticked, whatever you tick for the rest. Lights ingested the ordinary way (fix on) are found as they are: the
+   fix stays on.
 
 Nothing else moves: lights of the right name, going back to a target after a carried run or after a long pause, two
 names shot at one place, a target revisited later in the night, a meridian flip, dithering, a comet whose library

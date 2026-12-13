@@ -141,7 +141,7 @@ def test_r4_5_a_folder_holding_only_its_log_is_offered_and_cleared(tmp_path):
         _mk(os.path.join(d, "N1", "Lights", "x.fit"))
         _mk(os.path.join(d, "N1", "ingest_log.txt"), os.path.basename(d).encode())
     os.remove(os.path.join(a, "N1", "Lights", "x.fit"))
-    assert ingest.merge_plan(a, b) == (1, 0)
+    assert ingest.merge_plan(a, b) == (1, 0, 0)
     assert ingest.stuck_leftovers([(a, b)])[0] == [(a, b)]
     moved, left = ingest.merge_folder(a, b)
     assert moved == 1 and not left and not os.path.exists(a)
@@ -154,7 +154,7 @@ def test_r4_5_a_log_beside_a_clash_is_not_offered(tmp_path):
     for d in (a, b):
         _mk(os.path.join(d, "N1", "Lights", "x.fit"))
         _mk(os.path.join(d, "N1", "ingest_log.txt"))
-    assert ingest.merge_plan(a, b) == (0, 1)
+    assert ingest.merge_plan(a, b) == (0, 1, 0)
     assert ingest.stuck_leftovers([(a, b)])[1] == [(a, b)]
 
 
@@ -162,11 +162,13 @@ def test_r4_5_a_night_name_taken_by_a_file_is_a_clash(tmp_path):
     a, b = str(tmp_path / "cut"), str(tmp_path / "whole")
     _mk(os.path.join(a, "N1", "Lights", "x.fit"))
     _mk(os.path.join(b, "N1"))                         # a file where the night folder would go
-    assert ingest.merge_plan(a, b) == (0, 1)
-    go, stuck, _drives = ingest.stuck_leftovers([(a, b)])
-    assert not go and stuck == [(a, b)]
+    assert ingest.merge_plan(a, b) == (0, 0, 1)
+    blocked = []
+    go, stuck, _drives = ingest.stuck_leftovers([(a, b)], blocked=blocked)
+    assert not go and not stuck and blocked == [(a, b, [os.path.join(b, "N1")])]   # its own note (Fable D120R5-3)
+    assert os.path.isdir(a)                            # not swept: it holds the only copy
     moved, left = ingest.merge_folder(a, b)
-    assert moved == 0 and left == [(os.path.join(a, "N1", "Lights", "x.fit"), ingest.MERGE_CLASH)]
+    assert moved == 0 and left == [(os.path.join(a, "N1", "Lights", "x.fit"), ingest.MERGE_BLOCKED)]
     assert os.path.isfile(os.path.join(b, "N1"))
 
 
@@ -174,4 +176,4 @@ def test_r4_5_a_log_whose_other_side_is_a_folder_is_a_clash(tmp_path):
     a, b = str(tmp_path / "cut"), str(tmp_path / "whole")
     _mk(os.path.join(a, "N1", "ingest_log.txt"))
     os.makedirs(os.path.join(b, "N1", "ingest_log.txt"))
-    assert ingest.merge_plan(a, b) == (0, 1)
+    assert ingest.merge_plan(a, b) == (0, 1, 0)
