@@ -1088,6 +1088,7 @@ class NameFixDialog:
                      fx.shot_as,
                      ra_dec_words(fx.ra, fx.dec) if fx.ra is not None and fx.dec is not None else "not in the header",
                      (f"{fx.to_deg:.2f}° from {fx.filed_as}" if fx.to_deg is not None else
+                      "no pointing to compare" if fx.ra is None or fx.dec is None else    # Fable D120R2-6
                       f"{fx.filed_as} has no light yet to compare")
                      + ("\n(the name cut short)" if fx.kind == "cut" else
                         f"\n{fx.off_deg:.1f}° from your library's {fx.shot_as}" if fx.kind == "first" else
@@ -1207,15 +1208,19 @@ class IngestPage:
             self.tree.bind(ev, lambda _e: self.close_work_box(), add="+")
         self.work_box = None
         self.notes = tk.StringVar()
-        self.notes_label = ttk.Label(f, textvariable=self.notes, style="Card.TLabel", wraplength=px(f, 900),
+        # 1.2.0 (Fable R2 follow-up): the notes and the buttons under the table get their room first and the table
+        # gives way, so long notes never push Copy and verify off a short window
+        low = self.lower = ttk.Frame(f, style="Card.TFrame")
+        low.pack(side=tk.BOTTOM, fill=tk.X, before=tf)
+        self.notes_label = ttk.Label(low, textvariable=self.notes, style="Card.TLabel", wraplength=px(f, 900),
                                      justify=tk.LEFT)
         self.notes_label.pack(anchor="w", fill=tk.X, pady=(px(f, 10), px(f, 6)))
         style_follow(self.notes_label, f)
-        self.failed_button = ttk.Button(f, text="Failed files…", command=self.show_failed)   # DATA-13
-        self.kept_button = ttk.Button(f, text="Kept originals…", command=self.show_kept)    # Fable D120-2
+        self.failed_button = ttk.Button(low, text="Failed files…", command=self.show_failed)   # DATA-13
+        self.kept_button = ttk.Button(low, text="Kept originals…", command=self.show_kept)    # Fable D120-2
         self.delete_kept: list = []
         self.delete_lines: list = []                     # the last delete's outcome, kept in the notes
-        btns = ttk.Frame(f, style="Card.TFrame")
+        btns = ttk.Frame(low, style="Card.TFrame")
         btns.pack(anchor="w", pady=(px(f, 6), 0))
         self.go_button = style.green_button(btns, "Copy and verify", self.go)
         self.go_button.pack(side=tk.LEFT)
@@ -1227,7 +1232,7 @@ class IngestPage:
         self.fixes_button.pack(side=tk.LEFT, padx=(px(f, 24), 0))
         app.gates.add(self.fixes_button, self.fixes_why, "Lights filed under another name than the one they were "
                       "shot with: named for one target but pointing at another, or a name the camera cut short")
-        self.merge_button = ttk.Button(btns, text="Merge cut-name folders…", command=self.merge_cut)   # 1.2.0
+        self.merge_button = ttk.Button(low, text="Merge cut-name folders…", command=self.merge_cut)   # 1.2.0
         app.gates.add(self.merge_button, self.merge_why, "Move the nights in a folder named with a name the camera cut "
                       "short into the folder of the whole name")
         self.work_choice: dict = {}                      # (target label, night) → Work the user chose (kept over a rescan)
@@ -1655,8 +1660,8 @@ class IngestPage:
 
     # -- 1.2.0 (John, 13 Dec 2026): a leftover folder of a cut name, merged into the whole name's
     def show_merge_button(self):
-        if self.plan is not None and self.plan.cut_leftovers:
-            self.merge_button.pack(side=tk.LEFT, padx=(px(self.frame, 8), 0), after=self.fixes_button)
+        if self.plan is not None and self.plan.cut_leftovers:   # its own row under the notes (Fable D120R2-3)
+            self.merge_button.pack(anchor="w", after=self.notes_label, pady=(0, px(self.frame, 4)))
         else:
             self.merge_button.pack_forget()
 
@@ -1698,9 +1703,18 @@ class IngestPage:
         moved = sum(m for _c, _w, m, _l in got)
         left = [x for _c, _w, _m, lft in got for x in lft]
         self.reset("The library changed (folders merged): scan again.")
-        if left:
-            self.app.set_status(f"⚠ Merged: {ingest.nof(moved, 'file')} moved; {ingest.nof(len(left), 'file')} "
-                                "stayed in the cut-name folder (a file of that name was already there). Scan again.")
+        if left:                                     # Fable D120R2-2: worded from each file's own reason
+            why = {ingest.MERGE_CLASH: "a file of that name was already there",
+                   ingest.MERGE_STOPPED: "stopped before it was reached",
+                   ingest.MERGE_OTHER_DRIVE: "the folders are on different drives"}
+            counts: dict = {}
+            for _p, w in left:
+                k = why.get(w, "it could not be moved")
+                counts[k] = counts.get(k, 0) + 1
+            reasons = "; ".join(f"{n}: {k}" for k, n in counts.items())
+            head = "Merging stopped" if ingest.MERGE_STOPPED in {w for _p, w in left} else "Merged"
+            self.app.set_status(f"⚠ {head}: {ingest.nof(moved, 'file')} moved; {ingest.nof(len(left), 'file')} "
+                                f"stayed in the cut-name folder ({reasons}). Scan again.")
             show_list(self.app, "Not moved", f"{ingest.nof(len(left), 'file')} stayed where "
                       f"{'it was' if len(left) == 1 else 'they were'}; each reason says why.",
                       [f"{p}  —  {why}" for p, why in left])
@@ -1824,7 +1838,7 @@ class IngestPage:
     def own_job(self) -> bool:
         """A job of this page's own is running (a scan or a copy), not another page's (a library read, a check)."""
         j = self.app.jobs
-        return j.busy and j.label.startswith(("Scanning", "Copying"))
+        return j.busy and j.label.startswith(("Scanning", "Copying", "Merging"))
 
     def cancel(self):
         # 1.2.0 (Fable D120-1): the background delete is stopped on its own, whatever else runs: a library read
@@ -3266,11 +3280,16 @@ class LogPage:
                            f"point at {x.get('filed_as')}: {how}{obj}")
             for line in e.get("left_on_source", []):
                 out.append(f"⚠ Left on the source: {line}")
-            if e.get("delete_stopped"):
-                out.append("The delete of the originals was stopped before the end.")
-            for p, why in e.get("kept_originals", []):     # 1.2.0 (Fable D120-2)
-                mark = "✖" if why == ingest.REREAD_COPY or why == ingest.REREAD_ORIG else "⚠"
-                out.append(f"{mark} Original kept: {p}  ({why})")
+            stopped = e.get("delete_stopped")
+            if stopped:
+                n = stopped if isinstance(stopped, int) and stopped is not True else 0
+                out.append("The delete of the originals was stopped before the end"
+                           + (f": {ingest.nof(n, 'original')} not reached {'is' if n == 1 else 'are'} still on the "
+                              "source." if n else "."))
+            for p, why in e.get("kept_originals", []):     # 1.2.0 (Fable D120-2); a mark only where it needs you
+                mark = ("✖ " if why in (ingest.REREAD_COPY, ingest.REREAD_ORIG) else
+                        "" if why in (GUARD, ingest.STOPPED) else "⚠ ")
+                out.append(f"{mark}Original kept: {p}  ({why})")
             self.detail.insert("1.0", "\n".join(out))
         self.detail.configure(state="disabled")
         self.app.refresh_gates()

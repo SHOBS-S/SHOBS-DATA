@@ -453,10 +453,12 @@ BUSY_BAR_STYLES = ("Horizontal.TProgressbar", "Card.Horizontal.TProgressbar", "S
 
 class BusyBar(ttk.Frame):
     """The window's (or dialog's) busy bar. begin(words) → token; words(token, text) changes them; end(token) ends
-    that job (idempotent). Several jobs at once: every job's words show, oldest first (SHOBS-DATA 1.2.0, Fable
-    D120-15: a background job's progress is never hidden by a newer job); the bar goes when none is left."""
+    that job (idempotent). Several jobs at once: every job's words show, oldest first, one under the other (SHOBS-DATA
+    1.2.0, Fable D120-15: a background job's progress is never hidden by a newer job; D120R2-1: never wider than
+    MAX_SHARE of the window, so the status words beside it keep their room); the bar goes when none is left."""
 
     SHOW_AFTER_MS = 250          # a job shorter than this never flashes the bar
+    MAX_SHARE = 0.45             # the words wrap at this share of the window's width
 
     def __init__(self, parent, label_style: str = "Card.TLabel", frame_style: str = "Card.TFrame",
                  bar_style: str = "Card.Horizontal.TProgressbar"):
@@ -492,12 +494,16 @@ class BusyBar(ttk.Frame):
     @property
     def text(self) -> str:
         """The words now showing ("" when idle); tests read this."""
-        return "   ·   ".join(self.jobs.values())
+        return "\n".join(self.jobs.values())
 
     def _refresh(self) -> None:
         try:
             if self.jobs:
                 self.var.set(self.text)
+                width = self.winfo_toplevel().winfo_width()
+                if width > 1:
+                    room = int(width * self.MAX_SHARE) - self.bar.winfo_reqwidth() - px(self, 24)
+                    self.label.configure(wraplength=max(px(self, 150), room))
                 if not self.shown and self._show_job is None:
                     self._show_job = self.after(self.SHOW_AFTER_MS, self._show)
             else:

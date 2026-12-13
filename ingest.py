@@ -434,6 +434,7 @@ class Plan:
     unzipped: str = ""                                    # a .zip source (MOBS): the working folder it was unpacked to
     library_seen: dict = field(default_factory=dict)      # 1.1.0 (DATA-1): what the scan saw of the library
     cut_leftovers: list = field(default_factory=list)     # 1.2.0: (cut-name folder, whole-name folder) to merge
+    cut_stuck: list = field(default_factory=list)         # … holding only files already in the whole name's folder
 
     @property
     def files(self) -> int:
@@ -845,7 +846,7 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
                 g.setup_change = setup_change(g) if g.old_set else ""
                 g.old_frames = old_count(g) if g.old_set else 0
         plan.library_seen = library_seen(plan)
-        plan.cut_leftovers = cut_leftovers(plan)
+        plan.cut_leftovers, plan.cut_stuck = stuck_leftovers(cut_leftovers(plan))
     except Cancelled:
         plan.groups.clear()
         plan.fixes.clear()
@@ -876,6 +877,10 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
         plan.notes.append(f"⚠ Your library has a folder named with a name the camera cut short, {cut_dir}, beside the "
                           f"folder of the whole name, {whole_dir}. Merge cut-name folders… moves its nights into the "
                           "whole name's folder, so the star's nights are all in one place.")
+    for cut_dir, whole_dir in plan.cut_stuck:
+        plan.notes.append(f"⚠ Your library's folder of a name the camera cut short, {cut_dir}, holds only files that "
+                          f"are already in the folder of the whole name, {whole_dir} (the same night under both "
+                          "names). Compare them and remove the cut-name folder's copies by hand.")
     bad = [s for s in plan.skipped if s[1].startswith("unreadable")]
     if bad:
         plan.notes.append(f"⚠ {nof(len(bad), 'FITS file')} could not be read and will not be "
@@ -1227,7 +1232,7 @@ def _name_fixes(plan: Plan, rows: dict, keep: set) -> None:
                                      f"nothing showed which name is right, so {'it stays' if one else 'they stay'} "
                                      f"under {sg[0].obj}: check {'it' if one else 'them'}."))
     taken = {id(f) for m in moves_out for f in m[0]}
-    cuts = _cut_name_moves(plan, rows, taken, keep)
+    cuts = _cut_name_moves(plan, rows, taken)
     # Fable D120-9: lights carried onto a cut name's run go where that run goes (its whole name), when its fix is on,
     # so one star is never split over the cut and the whole name
     whole_of = {row_key(c[1]): c[2] for c in cuts if not any(f.path in keep for f in c[0])}
@@ -1268,7 +1273,20 @@ def cut_leftovers(plan: "Plan") -> list:
     return out
 
 
-def _cut_name_moves(plan: Plan, rows: dict, taken: set, keep: set = frozenset()) -> list:
+def stuck_leftovers(pairs: list) -> tuple[list, list]:
+    """Fable D120R2-5: (pairs a merge can still move something from, pairs holding only files already in the whole
+    name's folder: those need a look by hand, and are not offered again)."""
+    go, stuck = [], []
+    for c, w in pairs:
+        movable, clash = merge_plan(c, w)
+        if movable:
+            go.append((c, w))
+        elif clash:
+            stuck.append((c, w))
+    return go, stuck
+
+
+def _cut_name_moves(plan: Plan, rows: dict, taken: set) -> list:
     """1.2.0 (John, 12 Dec 2026, nit 4): the ASIAIR cuts a long OBJECT short ('2MASS J02481220+5052548' is shot as
     '2MASS J02481220+5052'), so the night was filed as a new Discovery target and its quality check could not place
     the star. Lights whose name is cut (is_cut_of: exactly 20 characters, the literal start of the longer name) of
@@ -1306,6 +1324,8 @@ def _cut_name_moves(plan: Plan, rows: dict, taken: set, keep: set = frozenset())
         if len(cands) != 1:
             continue                                  # none, or more than one name it could be: left as shot
         whole, tra, tdec = next(iter(cands.values()))
+        if norm_name(whole) == cut:
+            continue                                  # Fable D120R2-9: one name to the shared rule ('… b'): no cut
         # a library folder that is this name under another folder name (its lights say it), and is not the whole
         # name's: the library knows the name as it is, so it is not cut
         if any(_is_name(t, cut, plan.targets) and exact_name(t.name) != exact_name(g.label)
@@ -2641,11 +2661,34 @@ def _copy_fixed(src: str, dst: str, fix: tuple[str, str], cancel=None, proof: di
         return "failed", str(exc) or type(exc).__name__
 
 
+MERGE_LOG = "ingest_log.txt"                         # a night folder's append-only log: joined, never a clash
+MERGE_CLASH = "a file of this name is already in the whole name's folder"
+MERGE_STOPPED = "not moved: stopped"
+MERGE_OTHER_DRIVE = "the two folders are on different drives: move it by hand"
+
+
+def merge_plan(src: str, dst: str) -> tuple[int, int]:
+    """(files a merge of src into dst would move, files it would leave because dst has one of that name)."""
+    movable = clash = 0
+    for root, _dirs, files in os.walk(src):
+        for n in files:
+            to = os.path.join(dst, os.path.relpath(os.path.join(root, n), src))
+            if n == MERGE_LOG or not os.path.lexists(to):
+                movable += 1
+            else:
+                clash += 1
+    return movable, clash
+
+
 def merge_folder(src: str, dst: str, step=None, cancel=None) -> tuple[int, list]:
     """1.2.0 (John, 13 Dec 2026): move everything in a cut-name target folder (src) into its whole name's folder (dst),
-    night folders and all. A file is moved only where dst has no file of that name; a file already there is left in
-    src and listed, never overwritten or deleted. Folders left empty in src are removed, and src itself when it is
-    empty. Returns (files moved, [(path left, why)])."""
+    night folders and all. A file is moved only where dst has no file of that name (on a case-blind drive a name
+    differing only in case counts as one); a file already there is left in src and listed, never overwritten or
+    deleted. A night's ingest_log.txt, kept in both, is added to the end of dst's (Fable D120R2-5). Files are moved by
+    renaming only, so nothing is copied unproven: a pair of folders on two drives moves nothing (Fable D120R2-4).
+    Folders left empty in src are removed, and src itself when it is empty.
+    Returns (files moved, [(path left, why)])."""
+    import errno
     moved, left = 0, []
     todo = []
     for root, _dirs, files in os.walk(src):
@@ -2653,20 +2696,34 @@ def merge_folder(src: str, dst: str, step=None, cancel=None) -> tuple[int, list]
             todo.append(os.path.join(root, n))
     for i, p in enumerate(todo):
         if cancel is not None and cancel.is_set():
-            left.extend((q, "not moved: stopped") for q in todo[i:])
+            left.extend((q, MERGE_STOPPED) for q in todo[i:])
             break
         if step and (i % 10 == 0 or i == len(todo) - 1):
             step(f"Merging the folders: file {i + 1} of {len(todo)}")
         to = os.path.join(dst, os.path.relpath(p, src))
+        if os.path.basename(p) == MERGE_LOG and os.path.isfile(to):
+            try:                                      # the two logs of one night: the cut name's after the other's
+                with open(p, "rb") as fh:
+                    extra = fh.read()
+                with open(to, "ab") as fh:
+                    fh.write(b"\n" + extra)
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                os.remove(p)
+                moved += 1
+            except OSError as exc:
+                left.append((p, str(exc)))
+            continue
         if os.path.lexists(to):
-            left.append((p, f"a file of this name is already in {os.path.dirname(to)}"))
+            left.append((p, MERGE_CLASH))
             continue
         try:
             os.makedirs(os.path.dirname(to), exist_ok=True)
-            shutil.move(p, to)
+            os.rename(p, to)                          # never a copy: same drive, or nothing happens
             moved += 1
         except OSError as exc:
-            left.append((p, str(exc)))
+            left.append((p, MERGE_OTHER_DRIVE if exc.errno == errno.EXDEV or getattr(exc, "winerror", 0) == 17
+                         else str(exc)))
     for root, _dirs, _files in sorted(os.walk(src), key=lambda x: -len(x[0])):   # deepest first
         try:
             os.rmdir(root)                            # only an empty folder goes
@@ -3167,10 +3224,13 @@ def note_deleted(n: int, when: str = "", source: str = "", kept: list | None = N
     i, e = found
     e["deleted_originals"] = n
     # 1.2.0 (Fable D120-2): which originals were kept and why, so Ingest history says it after the status line is gone
-    if kept:
-        e["kept_originals"] = [[p, why] for p, why in kept]
-    if stopped:
-        e["delete_stopped"] = True
+    # Fable D120R2-9: the originals a stop left unreached are counted, not listed one by one
+    listed = [[p, why] for p, why in (kept or []) if why != STOPPED]
+    if listed:
+        e["kept_originals"] = listed
+    n_stopped = sum(1 for _p, why in (kept or []) if why == STOPPED)
+    if stopped or n_stopped:
+        e["delete_stopped"] = n_stopped or True
     lines[i] = json.dumps(e, ensure_ascii=False)
     folder = os.path.dirname(path) or "."
     try:

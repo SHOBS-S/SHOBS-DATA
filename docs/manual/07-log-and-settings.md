@@ -14,7 +14,8 @@ bias set, how many verified, its state and its folder, then each **Name fix** (h
 where they point, whether they were filed by pointing; for a name the camera cut short, *(the camera cut the name
 short)* and whether it was filed under the whole name), any frame **Left on the source** because it was cut short
 there, and from 1.2.0 each **Original kept** when the originals were deleted, with the reason (✖ when its copy may be
-bad), and whether that delete was stopped before the end. A scan that found only cut-short frames is listed too (once, however often you scan it), so they are on
+bad, no mark when its library copy had been moved), and whether that delete was stopped before the end (with how
+many originals it did not reach: they are still on the source). A scan that found only cut-short frames is listed too (once, however often you scan it), so they are on
 record. **Open this folder** opens the
 first folder that ingest filled. The history file is rewritten whole or not at all when **Originals deleted** is
 filled in, so a crash or a full disk at that moment can never empty it (1.1.0).

@@ -999,7 +999,8 @@ def short_groups_note(frames: list, why: list) -> str:
         parts.append(f"{_nof(nflip, 'frame')} shot on one side of the meridian flip"
                      + (f" (in {gf} places)" if gf > 1 else ""))
     if nown:
-        parts.append(f"{_nof(nown, 'frame')} shot at a pointing of their own (before or after a recenter)"
+        parts.append(f"{_nof(nown, 'frame')} shot at a pointing of {'its' if nown == 1 else 'their'} own (before or "
+                     "after a recenter)"
                      + (f" (in {go} places)" if go > 1 else ""))
     return " and ".join(parts) + ", too few there to judge: not judged for clouds."
 

@@ -475,7 +475,7 @@ def test_d120_11_each_short_group_is_named_for_what_it_is():
     frames = flip + main + own                          # 2 before the flip, 1 at a recentered pointing much later
     why = ["few in filter"] * 2 + [""] * 20 + ["few in filter"]
     note = qc.short_groups_note(frames, why)
-    assert note == ("2 frames shot on one side of the meridian flip and 1 frame shot at a pointing of their own "
+    assert note == ("2 frames shot on one side of the meridian flip and 1 frame shot at a pointing of its own "
                     "(before or after a recenter), too few there to judge: not judged for clouds.")
     assert "recentre" not in note
     frames2 = flip + main + flip
@@ -505,4 +505,168 @@ def test_d120_18_time_rechecks_reads_gz_and_a_one_file_folder(tmp_path, capsys):
     assert tr.files_in(str(d)) == [str(d / "a.fits.gz")]
     assert tr.main(["t", str(d), str(d)]) == 0
     out = capsys.readouterr().out
-    assert " 0 files" not in out and "1 files" in out
+    assert " 0 files" not in out and "read once, alone" in out and out.count("1 files") == 2
+
+
+# ---- Fable round 2 -----------------------------------------------------------------------------------------------
+@needs_display
+@pytest.mark.parametrize("geo", ["1068x700", "1280x800"])
+def test_r2_1_two_jobs_leave_the_status_line_room(app, geo):
+    app.geometry(geo)
+    app.update()
+    hold = threading.Event()
+    app.jobs.run(lambda step, cancel: hold.wait(10), lambda *_a: None, "Deleting the originals", background=True)
+    tok = list(app.busy_bar.jobs)[-1]
+    app.busy_bar.words(tok, "Checking each copy again and deleting the originals: 120 of 506…")
+    app.jobs.run(lambda step, cancel: hold.wait(10), lambda *_a: None, "Checking")
+    tok2 = list(app.busy_bar.jobs)[-1]
+    app.busy_bar.words(tok2, "Checking 2Dec26 · HD219134: frame 61 of 210…")
+    app.set_status("Stopping the delete after the current file (the rest of the originals stay)…")
+    time.sleep(0.4)
+    app.update()
+    strip = app.status_label.master.winfo_width()
+    assert app.busy_bar.winfo_width() <= strip * 0.55
+    assert app.status_label.winfo_ismapped() and app.status_label.winfo_width() >= strip * 0.4
+    hold.set()
+    assert app.jobs.wait(20)
+
+
+def _leftover_world(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    _lib_light(lib, "Variables", FULL, FULL, STAR)
+    _lib_light(lib, "Discovery", CUT, CUT, STAR, night="9Dec26")
+    _lights(src, CUT, STAR, 4, _t0())
+    return src, lib
+
+
+def _scanned(app, src, lib):
+    sp = app.settings_page
+    sp.library.set(lib)
+    app.probe.now(lib)
+    sp.update_hint()
+    sp.save_button.invoke()
+    ip = app.ingest_page
+    ip.source.set(src)
+    ip.scan()
+    assert app.jobs.wait(30)
+    return ip
+
+
+@needs_display
+def test_r2_2_cancel_stops_a_merge_and_says_so(app, tmp_path, monkeypatch):
+    src, lib = _leftover_world(tmp_path)
+    for i in range(5):                                   # more files to move
+        _lib_light(lib, "Discovery", CUT, CUT, STAR, night=f"1{i}Nov26")
+    ip = _scanned(app, src, lib)
+    real = ingest.merge_folder
+    started = threading.Event()
+
+    def held(a, b, step=None, cancel=None):
+        started.set()
+        t0 = time.time()
+        while not cancel.is_set() and time.time() - t0 < 10:
+            time.sleep(0.01)
+        return real(a, b, step, cancel)
+    monkeypatch.setattr(ingest, "merge_folder", held)
+    app.answers = ["merge"]
+    ip.merge_button.invoke()
+    assert _pump(app, started.is_set)
+    app.refresh_gates()
+    assert not ip.cancel_button.instate(["disabled"])
+    ip.cancel_button.invoke()
+    assert app.jobs.wait(30)
+    s = app.status_var.get()
+    assert s.startswith("⚠ Merging stopped: 0 files moved; 6 files stayed") and "stopped before it was reached" in s
+    assert "already there" not in s
+
+
+@needs_display
+def test_r2_3_the_merge_button_sits_under_the_notes_and_the_row_fits(app, tmp_path):
+    app.geometry("1068x700")
+    app.update()
+    src, lib = _leftover_world(tmp_path)
+    ip = _scanned(app, src, lib)
+    app.update()
+    assert ip.merge_button.master is ip.lower and ip.merge_button.winfo_ismapped() and ip.go_button.winfo_ismapped()
+    row = ip.go_button.master
+    assert row.winfo_reqwidth() <= ip.frame.winfo_width()
+
+
+def test_r2_4_a_merge_across_drives_copies_nothing(tmp_path, monkeypatch):
+    import errno
+    a, b = str(tmp_path / "cut"), str(tmp_path / "whole")
+    os.makedirs(os.path.join(a, "N1", "Lights"))
+    os.makedirs(b)
+    open(os.path.join(a, "N1", "Lights", "x.fit"), "wb").write(b"x" * 1000)
+
+    def cross(_s, _d):
+        raise OSError(errno.EXDEV, "Invalid cross-device link")
+    monkeypatch.setattr(ingest.os, "rename", cross)
+    moved, left = ingest.merge_folder(a, b)
+    assert moved == 0 and left == [(os.path.join(a, "N1", "Lights", "x.fit"), ingest.MERGE_OTHER_DRIVE)]
+    assert not os.path.exists(os.path.join(b, "N1", "Lights", "x.fit"))
+    assert os.path.getsize(os.path.join(a, "N1", "Lights", "x.fit")) == 1000
+
+
+def test_r2_5_logs_are_joined_and_a_merge_of_only_clashes_is_not_offered(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    _lib_light(lib, "Variables", FULL, FULL, STAR)
+    cut_dir, whole_dir = os.path.join(lib, "Discovery", CUT), os.path.join(lib, "Variables", FULL)
+    for d, words in ((cut_dir, "cut log"), (whole_dir, "whole log")):
+        os.makedirs(os.path.join(d, "8Dec26"), exist_ok=True)
+        open(os.path.join(d, "8Dec26", "ingest_log.txt"), "w").write(words)
+    _lib_light(lib, "Discovery", CUT, CUT, STAR)                      # the same night under both names
+    moved, left = ingest.merge_folder(cut_dir, whole_dir)
+    assert moved == 1 and [os.path.basename(p) for p, _w in left] == ["a.fit"]
+    log = open(os.path.join(whole_dir, "8Dec26", "ingest_log.txt")).read()
+    assert log.startswith("whole log") and log.endswith("cut log")
+    _lights(src, CUT, STAR, 4, _t0())
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert plan.cut_leftovers == [] and plan.cut_stuck == [(cut_dir, whole_dir)]
+    assert any("holds only files that are already in the folder of the whole name" in n for n in plan.notes)
+    assert not any("Merge cut-name folders" in n for n in plan.notes)
+
+
+def test_r2_7_one_frame_of_its_own():
+    import qc
+    main = [{"rotation": 0.0, "pix_flip": False} for _ in range(20)]
+    note = qc.short_groups_note(main + main[:1], [""] * 20 + ["few in filter"])
+    assert note.startswith("1 frame shot at a pointing of its own (before or after a recenter)")
+
+
+@needs_display
+def test_r2_8_closing_during_a_delete_stops_it_and_closes(app, world, monkeypatch):
+    gate = threading.Event()
+    _start_held_delete(app, world, monkeypatch, gate)
+    app.answers = ["stop"]
+    gone = []
+    monkeypatch.setattr(app, "destroy", lambda: gone.append(1))
+    app.close()                                          # asks, then stops the delete and waits for it
+    assert app.jobs.bg_cancel.is_set() and not gone
+    gate.set()                                           # the delete reaches its first file: stopped there
+    assert _pump(app, lambda: bool(gone), 30)
+    assert not app.jobs.deleting
+    assert os.path.isfile(os.path.join(world[0], "Autorun", "Dark", "Dark_120.0s_0000.fit"))
+    assert ingest.read_ingest_log()[-1].get("delete_stopped")
+
+
+def test_r2_9_a_stopped_delete_is_counted_in_history(world):
+    plan, res = _ingested(world)
+    paths = list(res.verified_sources)
+    cancel = threading.Event()
+    cancel.set()
+    n, kept = ingest.delete_originals(paths, res.dests, cancel=cancel, sizes=res.sizes, copy_sums=res.copy_sums,
+                                      orig_sums=res.orig_sums)
+    entry = ingest.read_ingest_log()[-1]
+    ingest.note_deleted(n, entry["when"], entry["source"], kept=kept, stopped=True)
+    e = ingest.read_ingest_log()[-1]
+    assert e["delete_stopped"] == len(paths) and "kept_originals" not in e
+
+
+def test_r2_9_a_host_without_its_letter_is_no_cut(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    host = "TIC 123456789012345"                                     # 19 characters
+    _lib_light(lib, "Exoplanet", host + " b", host + " b", STAR)
+    _lights(src, host, STAR, 4, _t0())
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert not plan.fixes

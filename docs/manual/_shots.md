@@ -124,6 +124,6 @@ were landing on the Claude app's panel over that corner of the screen; the windo
 is taken again; nothing from 1.1.0 is reused. Pages that changed in 1.2.0 besides the version: the Quality check right
 side (Frames row with local time, Star size row "on 90% of frames", graph range with its unit, the footer's legend,
 "Times: local (…)" and the wrapped HFR/FWHM line, the Notes line), the Name fixes window (its intro now names a cut
-name), the Ingest buttons row (Merge cut-name folders… shows only when the scan finds a leftover cut-name folder) and
+name), the Ingest notes (Merge cut-name folders… shows under them only when the scan finds a leftover cut-name folder) and
 the Ingest notes after a delete ("Deleting the originals (ended …): …", Kept originals…). Optional new shot:
 06-deleting.png, the Ingest page while the originals are deleted in the background (status strip and busy bar).

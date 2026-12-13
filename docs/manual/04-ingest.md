@@ -241,13 +241,17 @@ order they were taken, by name and by place (the plate solution, else RA/DEC):
    **A leftover cut-name folder.** Before 1.2.0 such a night was filed as a new target under the cut name (usually
    in Discovery). When your library has a folder of the cut name beside the folder of the whole name, new nights
    still go to the whole name, and a ⚠ note says *Your library has a folder named with a name the camera cut short,
-   …, beside the folder of the whole name, …*. **Merge cut-name folders…** (beside Name fixes…) asks first, then
+   …, beside the folder of the whole name, …*. **Merge cut-name folders…** (under the notes) asks first, then
    moves every night folder (and any other file) from the cut-name folder into the whole name's folder. Nothing is
    overwritten or deleted: a file of the same name already there stays in the cut-name folder and is listed
-   afterwards (*Not moved*). The moved frames keep their OBJECT as shot (the cut name). The cut-name folder goes once
-   it is empty. Merging changes the library, so scan again afterwards (*✔ Merged: 12 files moved into the whole name's
-   folder. Scan again.*). It is grayed while a job runs, while the originals are deleted, and after a copy (scan
-   again first).
+   afterwards (*Not moved*); a night's `ingest_log.txt`, kept in both, is added to the end of the other. Files are
+   moved, never copied, so both folders must be on the same drive (a work folder linked to another drive moves
+   nothing: move those by hand). The moved frames keep their OBJECT as shot (the cut name). The cut-name folder goes
+   once it is empty. **Cancel** stops between files. Merging changes the library, so scan again afterwards (*✔ Merged:
+   12 files moved into the whole name's folder. Scan again.*). It is grayed while a job runs, while the originals are
+   deleted, and after a copy (scan again first). When the cut-name folder holds only files that are already in the
+   whole name's (the same night ingested under both names), the button is not offered; a ⚠ note says to compare them
+   and remove the cut-name folder's copies by hand.
 
 Nothing else moves: lights of the right name, going back to a target after a carried run or after a long pause, two
 names shot at one place, a target revisited later in the night, a meridian flip, dithering, a comet whose library

@@ -57,11 +57,18 @@ def main(argv: list[str]) -> int:
     if not a:
         print(f"No FITS files in {argv[1]}")
         return 1
-    # each folder is split in two halves (a half read once is not read again from the cache); a folder of one file
-    # reads that file in both runs (Fable D120-18: it reported 0 files)
+    # each folder is split in two halves, so no file is read twice (a second read would come from the cache).
+    # Fable D120-18 / D120R2-9: a folder of one file cannot be split: it is read once, alone
+    if len(a) < 2 or (b and len(b) < 2):
+        print("1 file in a folder: read once, alone (give folders of a few GB for the side-by-side timing).")
+        for label, fl in (("A alone", a), ("B alone", b)):
+            if fl:
+                n, s = read_all(fl)
+                print(words(label, len(fl), n, s))
+        return 0
     half = len(a) // 2
-    a1, a2 = a[:half] or a, a[half:] or a
-    b1, b2 = b[:len(b) // 2] or b, b[len(b) // 2:] or b
+    a1, a2 = a[:half], a[half:]
+    b1, b2 = b[:len(b) // 2], b[len(b) // 2:]
     print(f"Reading only (nothing is changed). A = {argv[1]}" + (f"\n                                B = {argv[2]}" if b else ""))
     n, s = read_all(a1)
     print(words("A alone (first half)", len(a1), n, s))
