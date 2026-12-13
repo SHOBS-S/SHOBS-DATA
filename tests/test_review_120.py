@@ -505,7 +505,8 @@ def test_d120_18_time_rechecks_reads_gz_and_a_one_file_folder(tmp_path, capsys):
     assert tr.files_in(str(d)) == [str(d / "a.fits.gz")]
     assert tr.main(["t", str(d), str(d)]) == 0
     out = capsys.readouterr().out
-    assert " 0 files" not in out and "read once, alone" in out and out.count("1 files") == 2
+    assert " 0 files" not in out and "read once, alone" in out and "Reading only" in out
+    assert out.count("   1 file ") == 2
 
 
 # ---- Fable round 2 -----------------------------------------------------------------------------------------------
@@ -587,7 +588,8 @@ def test_r2_3_the_merge_button_sits_under_the_notes_and_the_row_fits(app, tmp_pa
     src, lib = _leftover_world(tmp_path)
     ip = _scanned(app, src, lib)
     app.update()
-    assert ip.merge_button.master is ip.lower and ip.merge_button.winfo_ismapped() and ip.go_button.winfo_ismapped()
+    assert ip.merge_button.master is ip.extras and ip.extras.master is ip.lower
+    assert ip.merge_button.winfo_ismapped() and ip.go_button.winfo_ismapped()
     row = ip.go_button.master
     assert row.winfo_reqwidth() <= ip.frame.winfo_width()
 
@@ -670,3 +672,125 @@ def test_r2_9_a_host_without_its_letter_is_no_cut(tmp_path):
     _lights(src, host, STAR, 4, _t0())
     plan = ingest.scan(src, lib, ask_vsx=no_vsx)
     assert not plan.fixes
+
+
+# ---- Fable round 3 ----------------------------------------------------------------------------------------------
+@needs_display
+@pytest.mark.parametrize("geo", ["1067x584", "1280x720"])
+def test_r3_1_table_and_buttons_both_keep_their_room(app, tmp_path, geo):
+    app.geometry(geo)
+    app.update()
+    src, lib = _leftover_world(tmp_path)
+    ip = _scanned(app, src, lib)
+    ip.notes.set(ip.notes.get() + "\n" + "\n".join(f"⚠ Extra note {i}: a long line of words to wrap, about as long "
+                                                   "as the notes under a real night are." for i in range(20)))
+    ip.failed_button.pack(side=tk.LEFT)
+    ip.kept_button.pack(side=tk.LEFT)
+    for _ in range(10):
+        app.update()
+        time.sleep(0.03)
+    row = int(tk.ttk.Style(app).lookup("Treeview", "rowheight") or 20)
+    assert ip.tree.winfo_ismapped() and ip.tree.winfo_height() >= 4 * row
+    assert ip.go_button.winfo_ismapped() and ip.go_button.winfo_height() >= ip.go_button.winfo_reqheight()
+    assert ip.merge_button.winfo_ismapped() and ip.notes_label.sb.winfo_ismapped()
+
+
+@needs_display
+def test_r3_2_one_job_one_line_and_a_resize_rewraps(app):
+    app.geometry("1280x800")
+    app.update()
+    hold = threading.Event()
+    app.jobs.run(lambda step, cancel: hold.wait(10), lambda *_a: None, "Deleting the originals", background=True)
+    tok = list(app.busy_bar.jobs)[-1]
+    app.busy_bar.words(tok, "Checking each copy again and deleting the originals: 120 of 506…")
+    time.sleep(0.4)
+    app.update()
+    assert int(app.busy_bar.label.cget("wraplength") or 0) == 0 and "•" not in app.busy_bar.text
+    app.jobs.run(lambda step, cancel: hold.wait(10), lambda *_a: None, "Checking")
+    app.update()
+    assert app.busy_bar.text.count("• ") == 2
+    wide = int(app.busy_bar.label.cget("wraplength"))
+    app.geometry("1067x700")
+    for _ in range(5):
+        app.update()
+        time.sleep(0.03)
+    assert int(app.busy_bar.label.cget("wraplength")) < wide
+    hold.set()
+    assert app.jobs.wait(20)
+
+
+def test_r3_3_two_drives_make_nothing_and_are_not_offered(tmp_path, monkeypatch):
+    a, b = str(tmp_path / "cut"), str(tmp_path / "whole")
+    os.makedirs(os.path.join(a, "N1", "Lights"))
+    os.makedirs(b)
+    open(os.path.join(a, "N1", "Lights", "x.fit"), "wb").write(b"x")
+    real = os.stat
+
+    class St:
+        def __init__(self, st, dev):
+            self.st_dev, self.st_mtime, self.st_size, self.st_mode = dev, st.st_mtime, st.st_size, st.st_mode
+
+    monkeypatch.setattr(ingest.os, "stat", lambda p, *k, **kw: St(real(p, *k, **kw), 2 if str(p) == b else 1)
+                        if str(p) in (a, b) else real(p, *k, **kw))
+    moved, left = ingest.merge_folder(a, b)
+    assert moved == 0 and left[0][1] == ingest.MERGE_OTHER_DRIVE and os.listdir(b) == []
+    go, stuck, drives = ingest.stuck_leftovers([(a, b)])
+    assert go == [] and stuck == [] and drives == [(a, b)]
+
+
+def test_r3_3_a_failed_rename_leaves_no_empty_folder(tmp_path, monkeypatch):
+    a, b = str(tmp_path / "cut"), str(tmp_path / "whole")
+    os.makedirs(os.path.join(a, "N1", "Lights"))
+    os.makedirs(b)
+    open(os.path.join(a, "N1", "Lights", "x.fit"), "wb").write(b"x")
+
+    def no(_s, _d):
+        raise PermissionError(13, "Access is denied")
+    monkeypatch.setattr(ingest.os, "rename", no)
+    moved, left = ingest.merge_folder(a, b)
+    assert moved == 0 and len(left) == 1 and os.listdir(b) == []
+
+
+def test_r3_4_a_rescan_after_an_unticked_ingest_finds_the_copies_there(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    _lib_light(lib, "Variables", FULL, FULL, STAR)                  # near enough to be filed there by pointing
+    lights = _lights(src, CUT, STAR, 4, _t0())
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx, keep_names=set(lights))
+    res = ingest.run(plan, replace=set())
+    assert res.files_ok == 4
+    plan2 = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert plan2.kept_as_shot == 4 and all(not x.on for x in plan2.fixes)
+    assert any("the fix is left off for them and the copy finds them there" in n for n in plan2.notes)
+    assert not any("Merge cut-name folders" in n for n in plan2.notes)
+    res2 = ingest.run(plan2, replace=set())
+    assert not res2.failed and res2.already == 4
+
+
+def test_r3_5_no_merge_named_where_none_is_offered(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    _lib_light(lib, "Variables", FULL, FULL, (STAR[0] + 0.7, STAR[1]))
+    lights = _lights(src, CUT, STAR, 4, _t0())
+    ingest.run(ingest.scan(src, lib, ask_vsx=no_vsx, keep_names=set(lights)), replace=set())   # into Discovery/CUT
+    first = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert first.cut_leftovers                                         # offered, but copied without merging first
+    ingest.run(first, replace=set())
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    assert plan.cut_stuck and not plan.cut_leftovers
+    cut_notes = [n for n in plan.notes if "under the cut name" in n]
+    assert cut_notes and all("Merge cut-name folders" not in n and "by hand" in n for n in cut_notes)
+
+
+def test_r3_6_log_joined_once_and_an_empty_leftover_swept(tmp_path, monkeypatch):
+    a, b = str(tmp_path / "cut"), str(tmp_path / "whole")
+    for d, words in ((a, "cut log"), (b, "whole log")):
+        os.makedirs(os.path.join(d, "N1"))
+        open(os.path.join(d, "N1", "ingest_log.txt"), "w").write(words)
+    real = os.remove
+    monkeypatch.setattr(ingest.os, "remove", lambda p: (_ for _ in ()).throw(PermissionError(13, "read-only")))
+    ingest.merge_folder(a, b)
+    monkeypatch.setattr(ingest.os, "remove", real)
+    ingest.merge_folder(a, b)
+    assert open(os.path.join(b, "N1", "ingest_log.txt")).read().count("cut log") == 1
+    assert not os.path.exists(a)
+    os.makedirs(os.path.join(a, "N2", "Lights"))                           # emptied by hand
+    assert ingest.stuck_leftovers([(a, b)]) == ([], [], []) and not os.path.exists(a)

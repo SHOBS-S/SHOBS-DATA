@@ -245,13 +245,17 @@ order they were taken, by name and by place (the plate solution, else RA/DEC):
    moves every night folder (and any other file) from the cut-name folder into the whole name's folder. Nothing is
    overwritten or deleted: a file of the same name already there stays in the cut-name folder and is listed
    afterwards (*Not moved*); a night's `ingest_log.txt`, kept in both, is added to the end of the other. Files are
-   moved, never copied, so both folders must be on the same drive (a work folder linked to another drive moves
-   nothing: move those by hand). The moved frames keep their OBJECT as shot (the cut name). The cut-name folder goes
+   moved, never copied, so both folders must be on the same drive: when they are not (a work folder linked to
+   another drive) the button is not offered and a ⚠ note says to move the nights by hand. The moved frames keep their OBJECT as shot (the cut name). The cut-name folder goes
    once it is empty. **Cancel** stops between files. Merging changes the library, so scan again afterwards (*✔ Merged:
    12 files moved into the whole name's folder. Scan again.*). It is grayed while a job runs, while the originals are
    deleted, and after a copy (scan again first). When the cut-name folder holds only files that are already in the
    whole name's (the same night ingested under both names), the button is not offered; a ⚠ note says to compare them
-   and remove the cut-name folder's copies by hand.
+   and remove the cut-name folder's copies by hand. Once it is empty, the next scan removes its empty folders.
+
+   If you ingested a night with the cut-name fix unticked, its lights may already be in the whole name's folder with
+   the name as shot. Scanning the same source again then leaves the fix off for those lights (*… so the fix is left
+   off for them and the copy finds them there*), so the copy finds them already there instead of failing on them.
 
 Nothing else moves: lights of the right name, going back to a target after a carried run or after a long pause, two
 names shot at one place, a target revisited later in the night, a meridian flip, dithering, a comet whose library

@@ -20,6 +20,7 @@ import traceback
 import tkinter as tk
 from datetime import date, datetime
 from tkinter import filedialog, ttk
+from tkinter import font as tkfont
 
 import catalogue
 import credits as cr
@@ -1088,8 +1089,7 @@ class NameFixDialog:
                      fx.shot_as,
                      ra_dec_words(fx.ra, fx.dec) if fx.ra is not None and fx.dec is not None else "not in the header",
                      (f"{fx.to_deg:.2f}° from {fx.filed_as}" if fx.to_deg is not None else
-                      "no pointing to compare" if fx.ra is None or fx.dec is None else    # Fable D120R2-6
-                      f"{fx.filed_as} has no light yet to compare")
+                      "no pointing to compare")                  # Fable D120R2-6, D120R3-7: either side
                      + ("\n(the name cut short)" if fx.kind == "cut" else
                         f"\n{fx.off_deg:.1f}° from your library's {fx.shot_as}" if fx.kind == "first" else
                         f"\n{fx.off_deg:.1f}° from the {fx.shot_as} lights before"),
@@ -1142,6 +1142,70 @@ def local_hm(when, lon=None) -> str:
         return when.astimezone().strftime("%H:%M")
     except (ValueError, OverflowError, OSError, AttributeError):
         return ""
+
+
+class NotesBox(ttk.Frame):
+    """1.2.0 (Fable D120R3-1): the Ingest page's notes, as a label would show them, but never taller than the room it
+    is given: past that it scrolls. set_style('Warn.TLabel' | 'Card.TLabel') colors it as those label styles."""
+
+    def __init__(self, parent, var: tk.StringVar):
+        super().__init__(parent, style="Card.TFrame")
+        self.var = var
+        self.text = tk.Text(self, wrap="word", height=1, relief="flat", borderwidth=0, highlightthickness=0,
+                            font="TkDefaultFont", background=style.CARD, foreground=style.TEXT, cursor="arrow",
+                            padx=0, pady=0, takefocus=0)
+        self.sb = ttk.Scrollbar(self, orient=tk.VERTICAL, command=self.text.yview)
+        self.text.configure(yscrollcommand=self.sb.set)
+        self.text.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self.text.configure(state="disabled")
+        self.most = 0                                    # the height (pixels) it may take; 0: as tall as it needs
+        var.trace_add("write", lambda *_a: self.show())
+        self.text.bind("<Configure>", lambda _e: self.after_idle(self.size), add="+")
+        self.show()
+
+    def set_style(self, name: str):
+        warn = name == "Warn.TLabel"
+        self.text.configure(background=style.WARN_BG if warn else style.CARD,
+                            foreground=style.WARN_FG if warn else style.TEXT)
+
+    def cget_text(self) -> str:
+        return self.var.get()
+
+    def show(self):
+        try:
+            self.text.configure(state="normal")
+            self.text.delete("1.0", tk.END)
+            self.text.insert("1.0", self.var.get())
+            self.text.configure(state="disabled")
+            self.size()
+        except tk.TclError:
+            pass
+
+    def fit(self, most_px: int):
+        self.most = max(0, int(most_px))
+        self.size()
+
+    def size(self):
+        try:
+            if not self.var.get():
+                self.text.configure(height=1)
+                self.sb.pack_forget()
+                return
+            line = max(1, tkfont.nametofont("TkDefaultFont").metrics("linespace"))
+            try:
+                need = int(self.text.count("1.0", "end-1c", "displaylines")[0]) + 1
+            except (tk.TclError, TypeError, IndexError):
+                need = self.var.get().count("\n") + 1
+            fit = need if not self.most else max(2, min(need, self.most // line))
+            if int(self.text.cget("height")) != fit:
+                self.text.configure(height=fit)
+            if fit < need:
+                if not self.sb.winfo_manager():
+                    self.sb.pack(side=tk.RIGHT, fill=tk.Y, before=self.text)
+            elif self.sb.winfo_manager():
+                self.sb.pack_forget()
+        except tk.TclError:
+            pass
 
 
 class IngestPage:
@@ -1208,16 +1272,19 @@ class IngestPage:
             self.tree.bind(ev, lambda _e: self.close_work_box(), add="+")
         self.work_box = None
         self.notes = tk.StringVar()
-        # 1.2.0 (Fable R2 follow-up): the notes and the buttons under the table get their room first and the table
-        # gives way, so long notes never push Copy and verify off a short window
+        # 1.2.0 (Fable R2/R3): the buttons under the table always keep their room, the table keeps at least
+        # TABLE_FLOOR_ROWS rows, and the notes take what is left, with their own scrollbar when they need more
         low = self.lower = ttk.Frame(f, style="Card.TFrame")
         low.pack(side=tk.BOTTOM, fill=tk.X, before=tf)
-        self.notes_label = ttk.Label(low, textvariable=self.notes, style="Card.TLabel", wraplength=px(f, 900),
-                                     justify=tk.LEFT)
+        self.tf = tf
+        self.notes_label = NotesBox(low, self.notes)
         self.notes_label.pack(anchor="w", fill=tk.X, pady=(px(f, 10), px(f, 6)))
-        style_follow(self.notes_label, f)
-        self.failed_button = ttk.Button(low, text="Failed files…", command=self.show_failed)   # DATA-13
-        self.kept_button = ttk.Button(low, text="Kept originals…", command=self.show_kept)    # Fable D120-2
+        self.extras = ttk.Frame(low, style="Card.TFrame")                    # Failed files…, Kept originals…, Merge…
+        self.extras.pack(anchor="w", fill=tk.X)
+        f.bind("<Configure>", lambda _e: self.fit_notes(), add="+")
+        self.notes.trace_add("write", lambda *_a: self.frame.after_idle(self.fit_notes))
+        self.failed_button = ttk.Button(self.extras, text="Failed files…", command=self.show_failed)   # DATA-13
+        self.kept_button = ttk.Button(self.extras, text="Kept originals…", command=self.show_kept)    # D120-2
         self.delete_kept: list = []
         self.delete_lines: list = []                     # the last delete's outcome, kept in the notes
         btns = ttk.Frame(low, style="Card.TFrame")
@@ -1232,7 +1299,7 @@ class IngestPage:
         self.fixes_button.pack(side=tk.LEFT, padx=(px(f, 24), 0))
         app.gates.add(self.fixes_button, self.fixes_why, "Lights filed under another name than the one they were "
                       "shot with: named for one target but pointing at another, or a name the camera cut short")
-        self.merge_button = ttk.Button(low, text="Merge cut-name folders…", command=self.merge_cut)   # 1.2.0
+        self.merge_button = ttk.Button(self.extras, text="Merge cut-name folders…", command=self.merge_cut)
         app.gates.add(self.merge_button, self.merge_why, "Move the nights in a folder named with a name the camera cut "
                       "short into the folder of the whole name")
         self.work_choice: dict = {}                      # (target label, night) → Work the user chose (kept over a rescan)
@@ -1256,6 +1323,28 @@ class IngestPage:
         app.gates.add(self.history_button, lambda: "" if os.path.exists(settings.ingest_log_path()) else
                       "No ingests yet: every Copy and verify is listed here.", "Every ingest: when, from where, how "
                       "many files, and anything that did not verify")
+
+    TABLE_FLOOR_ROWS = 4
+
+    def fit_notes(self):
+        """The notes box's height: all of them when they fit, else what leaves the table its floor (Fable D120R3-1)."""
+        try:
+            f, nb = self.frame, self.notes_label
+            if f.winfo_height() <= 1:
+                return
+            row = int(ttk.Style(f).lookup("Treeview", "rowheight") or 0) or px(f, 24)
+            floor = px(f, 30) + self.TABLE_FLOOR_ROWS * row + self.hsb_height()
+            top = self.tf.winfo_y()                      # everything above the table
+            rest = self.lower.winfo_reqheight() - nb.winfo_reqheight()
+            nb.fit(f.winfo_height() - top - floor - rest - px(f, 22))
+        except tk.TclError:
+            pass
+
+    def hsb_height(self) -> int:
+        try:
+            return self.hsb.winfo_reqheight() if self.hsb is not None else 0
+        except (AttributeError, tk.TclError):
+            return 0
 
     def refresh(self):
         self.fill()
@@ -1575,7 +1664,7 @@ class IngestPage:
         lines += self.delete_lines                       # Fable D120-2: the last delete's outcome stays
         self.notes.set("\n".join(lines))
         try:
-            self.notes_label.configure(style="Warn.TLabel" if any(x.startswith(("⚠", "✖")) for x in lines)
+            self.notes_label.set_style("Warn.TLabel" if any(x.startswith(("⚠", "✖")) for x in lines)
                                        else "Card.TLabel")
         except tk.TclError:
             pass
@@ -1661,7 +1750,7 @@ class IngestPage:
     # -- 1.2.0 (John, 13 Dec 2026): a leftover folder of a cut name, merged into the whole name's
     def show_merge_button(self):
         if self.plan is not None and self.plan.cut_leftovers:   # its own row under the notes (Fable D120R2-3)
-            self.merge_button.pack(anchor="w", after=self.notes_label, pady=(0, px(self.frame, 4)))
+            self.merge_button.pack(side=tk.LEFT, padx=(0, px(self.frame, 8)), pady=(0, px(self.frame, 4)))
         else:
             self.merge_button.pack_forget()
 
@@ -1684,8 +1773,9 @@ class IngestPage:
         key = ask(self.app, "Merge the cut-name folders?",
                   f"{lines}\n\nEvery night folder (and any other file) moves into the whole name's folder. A file "
                   "that is already there under the same name stays where it is and is listed afterwards; nothing is "
-                  "overwritten or deleted. The frames' OBJECT stays as shot (the cut name). The cut-name folder goes "
-                  "once it is empty.",
+                  "overwritten. A night's ingest_log.txt, kept in both, is added to the end of the other. Files are "
+                  "moved, never copied, so both folders must be on the same drive. The frames' OBJECT stays as shot "
+                  "(the cut name). The cut-name folder goes once it is empty.",
                   [("cancel", "Cancel"), ("merge", "Merge")], safe="cancel", green="merge")
         if key != "merge":
             return
@@ -1928,14 +2018,14 @@ class IngestPage:
         if len(res.failed) > 12:
             lines.append(f"✖ … and {len(res.failed) - 12} more: Failed files… lists every one.")
         if res.failed:                                   # 1.1.0 (DATA-13): the whole list, never only the log
-            self.failed_button.pack(anchor="w", after=self.notes_label, pady=(0, px(self.frame, 4)))
+            self.failed_button.pack(side=tk.LEFT, padx=(0, px(self.frame, 8)), pady=(0, px(self.frame, 4)))
         else:
             self.failed_button.pack_forget()
         if res.files_ok:
             lines.append("An ingest log is in each night folder (ingest_log.txt).")
         self.notes.set("\n".join(lines))
         try:
-            self.notes_label.configure(style="Warn.TLabel" if any(x.startswith("✖") for x in lines)
+            self.notes_label.set_style("Warn.TLabel" if any(x.startswith("✖") for x in lines)
                                        else "Card.TLabel")
         except tk.TclError:
             pass
@@ -2028,14 +2118,14 @@ class IngestPage:
         if kept:
             who = "The original kept is" if len(kept) == 1 else f"The {len(kept)} originals kept are"
             self.delete_lines.append(f"{who} listed in Kept originals… with the reason for each.")
-            self.kept_button.pack(anchor="w", after=self.notes_label, pady=(0, px(self.frame, 4)))
+            self.kept_button.pack(side=tk.LEFT, padx=(0, px(self.frame, 8)), pady=(0, px(self.frame, 4)))
         else:
             self.kept_button.pack_forget()
         lines = [x for x in self.notes.get().split("\n") if x and x not in old] + self.delete_lines
         self.notes.set("\n".join(lines))
         try:
             warn = style.kind_of(line) != "ok" or any(x.startswith(("✖", "⚠")) for x in lines)
-            self.notes_label.configure(style="Warn.TLabel" if warn else "Card.TLabel")
+            self.notes_label.set_style("Warn.TLabel" if warn else "Card.TLabel")
         except tk.TclError:
             pass
 

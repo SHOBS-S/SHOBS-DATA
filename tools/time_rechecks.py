@@ -45,7 +45,8 @@ def read_all(paths: list[str]) -> tuple[int, float]:
 
 def words(label: str, n: int, nbytes: int, secs: float) -> str:
     mb = nbytes / 1e6
-    return f"{label:28s} {n:4d} files  {mb:9,.0f} MB  {secs:7.1f} s  {mb / max(secs, 1e-9):7.1f} MB/s"
+    return (f"{label:28s} {n:4d} {'file ' if n == 1 else 'files'}  {mb:9,.0f} MB  {secs:7.1f} s  "
+            f"{mb / max(secs, 1e-9):7.1f} MB/s")
 
 
 def main(argv: list[str]) -> int:
@@ -59,8 +60,11 @@ def main(argv: list[str]) -> int:
         return 1
     # each folder is split in two halves, so no file is read twice (a second read would come from the cache).
     # Fable D120-18 / D120R2-9: a folder of one file cannot be split: it is read once, alone
+    print(f"Reading only (nothing is changed). A = {argv[1]}"
+          + (f"\n                                B = {argv[2]}" if b else ""))
     if len(a) < 2 or (b and len(b) < 2):
-        print("1 file in a folder: read once, alone (give folders of a few GB for the side-by-side timing).")
+        print("A folder with 1 file cannot be split in two: each folder is read once, alone (give folders of a few "
+              "GB for the side-by-side timing).")
         for label, fl in (("A alone", a), ("B alone", b)):
             if fl:
                 n, s = read_all(fl)
@@ -69,7 +73,6 @@ def main(argv: list[str]) -> int:
     half = len(a) // 2
     a1, a2 = a[:half], a[half:]
     b1, b2 = b[:len(b) // 2], b[len(b) // 2:]
-    print(f"Reading only (nothing is changed). A = {argv[1]}" + (f"\n                                B = {argv[2]}" if b else ""))
     n, s = read_all(a1)
     print(words("A alone (first half)", len(a1), n, s))
     if b:

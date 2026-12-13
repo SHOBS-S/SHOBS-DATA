@@ -1,5 +1,6 @@
 """SHOBS-DATA look: colors, fonts and the ttk styles (House Style shared with SHOBS-P, SHOBS-SCHED and SHOBS-FLUX; copied
-from SHOBS-FLUX's style.py, BusyBar unchanged). Buttons follow the House rule (John 21 Nov 2026): every button goes
+from SHOBS-FLUX's style.py; SHOBS-DATA 1.2.0 changed the BusyBar for two jobs at once:
+see its docstring). Buttons follow the House rule (John 21 Nov 2026): every button goes
 clearly DARKER and looks pushed in while pressed, and a disabled one is greyed, never live (button_map).
 
 Blue frame (sidebar and status strip) around a white center; the three target-type colors (navy = Variable,
@@ -453,9 +454,11 @@ BUSY_BAR_STYLES = ("Horizontal.TProgressbar", "Card.Horizontal.TProgressbar", "S
 
 class BusyBar(ttk.Frame):
     """The window's (or dialog's) busy bar. begin(words) → token; words(token, text) changes them; end(token) ends
-    that job (idempotent). Several jobs at once: every job's words show, oldest first, one under the other (SHOBS-DATA
-    1.2.0, Fable D120-15: a background job's progress is never hidden by a newer job; D120R2-1: never wider than
-    MAX_SHARE of the window, so the status words beside it keep their room); the bar goes when none is left."""
+    that job (idempotent). One job: its words on one line, as in the other SHOBS apps. Several jobs at once
+    (SHOBS-DATA 1.2.0): every job's words show, oldest first, one under the other, each led by a bullet (Fable
+    D120-15: a background job's progress is never hidden by a newer job), wrapped at MAX_SHARE of the window and
+    again whenever the window is resized (D120R2-1, D120R3-2), so the status words beside them keep their room. The
+    bar goes when none is left."""
 
     SHOW_AFTER_MS = 250          # a job shorter than this never flashes the bar
     MAX_SHARE = 0.45             # the words wrap at this share of the window's width
@@ -474,6 +477,26 @@ class BusyBar(ttk.Frame):
         self._next = 1
         self._show_job = None
         self.shown = False
+        try:
+            self.winfo_toplevel().bind("<Configure>", self._resized, add="+")
+        except tk.TclError:
+            pass
+
+    def _resized(self, e) -> None:
+        if e.widget is self.winfo_toplevel() and len(self.jobs) > 1:
+            self._wrap()
+
+    def _wrap(self) -> None:
+        try:
+            if len(self.jobs) < 2:
+                self.label.configure(wraplength=0)
+                return
+            width = self.winfo_toplevel().winfo_width()
+            if width > 1:
+                room = int(width * self.MAX_SHARE) - self.bar.winfo_reqwidth() - px(self, 24)
+                self.label.configure(wraplength=max(px(self, 150), room))
+        except tk.TclError:
+            pass
 
     def begin(self, words: str) -> int:
         tok = self._next
@@ -494,16 +517,15 @@ class BusyBar(ttk.Frame):
     @property
     def text(self) -> str:
         """The words now showing ("" when idle); tests read this."""
-        return "\n".join(self.jobs.values())
+        if len(self.jobs) < 2:
+            return "".join(self.jobs.values())
+        return "\n".join("• " + w for w in self.jobs.values())
 
     def _refresh(self) -> None:
         try:
             if self.jobs:
                 self.var.set(self.text)
-                width = self.winfo_toplevel().winfo_width()
-                if width > 1:
-                    room = int(width * self.MAX_SHARE) - self.bar.winfo_reqwidth() - px(self, 24)
-                    self.label.configure(wraplength=max(px(self, 150), room))
+                self._wrap()
                 if not self.shown and self._show_job is None:
                     self._show_job = self.after(self.SHOW_AFTER_MS, self._show)
             else:
