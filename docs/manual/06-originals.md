@@ -30,7 +30,7 @@ how many of each).
 
   Since you may be on another page when it ends, **the outcome is kept**: the line *Deleting the originals (ended
   21:42): …* stays in the notes under the Ingest page's table until the next scan, any original kept is listed with
-  its reason in **Kept originals…** (beside the notes) and in **Ingest history…** (*✖ Original kept: …*), and
+  its reason in **Kept originals…** (under the notes) and in **Ingest history…** (*✖ Original kept: …*), and
   `data.log` names each one (*kept: … (…)*). A line with a ✖ or ⚠ leads with it, so it stays on the status strip
   when you change pages. If the card or drive is unplugged part way, the originals no longer there are counted (*⚠
   Deleted 120 originals from the source. 386 originals were no longer on the source (unplugged?), so they were not

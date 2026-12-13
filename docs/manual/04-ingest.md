@@ -101,6 +101,7 @@ The columns:
   flat set, *✔ focus matches* when it is within 20 steps of its lights' focus, else how many steps off it is, and
   *shared* when the set also goes to another target);
   the full sentence for anything that is not a plain ✔ is in the notes under the table (see *The checks* below).
+  When the notes are long, they scroll in their own box, so the table and the buttons keep their room.
 - **Goes to**: the folder, inside your library (its path is in the sidebar). Each target's night folder also gets an
   empty **Output** folder beside Lights and Flats, ready for SHOBS-P's results.
 - **State**: *Ready*, or for darks and bias *Replaces the old set* (or *Asks before replacing* for a smaller set or one shot
@@ -243,19 +244,24 @@ order they were taken, by name and by place (the plate solution, else RA/DEC):
    still go to the whole name, and a ⚠ note says *Your library has a folder named with a name the camera cut short,
    …, beside the folder of the whole name, …*. **Merge cut-name folders…** (under the notes) asks first, then
    moves every night folder (and any other file) from the cut-name folder into the whole name's folder. Nothing is
-   overwritten or deleted: a file of the same name already there stays in the cut-name folder and is listed
-   afterwards (*Not moved*); a night's `ingest_log.txt`, kept in both, is added to the end of the other. Files are
+   overwritten: a file of the same name already there (or a file where its night folder would go) stays in the
+   cut-name folder and is listed afterwards (*Not moved*); a night's `ingest_log.txt`, kept in both, is added to the end of the other. Files are
    moved, never copied, so both folders must be on the same drive: when they are not (a work folder linked to
    another drive) the button is not offered and a ⚠ note says to move the nights by hand. The moved frames keep their OBJECT as shot (the cut name). The cut-name folder goes
    once it is empty. **Cancel** stops between files. Merging changes the library, so scan again afterwards (*✔ Merged:
    12 files moved into the whole name's folder. Scan again.*). It is grayed while a job runs, while the originals are
    deleted, and after a copy (scan again first). When the cut-name folder holds only files that are already in the
    whole name's (the same night ingested under both names), the button is not offered; a ⚠ note says to compare them
-   and remove the cut-name folder's copies by hand. Once it is empty, the next scan removes its empty folders.
+   and remove the cut-name folder's copies by hand. Once it is empty, the next scan removes its empty folders; when
+   all that is left is a night's `ingest_log.txt`, the button is offered again, so the merge adds that log to the
+   other and the folder goes.
 
    If you ingested a night with the cut-name fix unticked, its lights may already be in the whole name's folder with
-   the name as shot. Scanning the same source again then leaves the fix off for those lights (*… so the fix is left
-   off for them and the copy finds them there*), so the copy finds them already there instead of failing on them.
+   the name as shot. Scanning the same source again then leaves the fix off for those lights alone (*… so the fix is
+   left off for them and the copy finds them there (Name fixes… shows them)*), so the copy finds them already there
+   instead of failing on them. New lights of the same run, shot after that ingest, still get their fix. In **Name
+   fixes…** those lights are a grayed row (*already in the library as shot*) that cannot be ticked. Lights ingested
+   the ordinary way (fix on) are found as they are: the fix stays on.
 
 Nothing else moves: lights of the right name, going back to a target after a carried run or after a long pause, two
 names shot at one place, a target revisited later in the night, a meridian flip, dithering, a comet whose library

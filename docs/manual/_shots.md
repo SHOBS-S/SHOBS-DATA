@@ -125,5 +125,7 @@ is taken again; nothing from 1.1.0 is reused. Pages that changed in 1.2.0 beside
 side (Frames row with local time, Star size row "on 90% of frames", graph range with its unit, the footer's legend,
 "Times: local (…)" and the wrapped HFR/FWHM line, the Notes line), the Name fixes window (its intro now names a cut
 name), the Ingest notes (Merge cut-name folders… shows under them only when the scan finds a leftover cut-name folder) and
-the Ingest notes after a delete ("Deleting the originals (ended …): …", Kept originals…). Optional new shot:
+the Ingest notes after a delete ("Deleting the originals (ended …): …", Kept originals…). 04-checks: when the notes
+are long they scroll in their own box (show its scroll bar if the night's notes run past it). Fable R4: the Name fixes
+window can show a grayed row (already in the library as shot) and its intro sentence for it. Optional new shot:
 06-deleting.png, the Ingest page while the originals are deleted in the background (status strip and busy bar).

@@ -1045,6 +1045,9 @@ class NameFixDialog:
                          "they go to the target of the whole name, where its pointing is known to agree.")
         intro.append("Each group is filed as the last column says; untick one to file it by its name as shot "
                      "instead.")
+        if any(fx.library for fx in plan.fixes):      # Fable D120R4-2
+            intro.append("A grayed row is already in the library with the name as shot (an earlier ingest with the "
+                         "fix unticked), so it stays as shot and cannot be ticked.")
         ttk.Label(body, text=" ".join(intro),
                   style="Card.TLabel", wraplength=px(app, 820), justify=tk.LEFT).pack(anchor="w", fill=tk.X)
         holder = ttk.Frame(body, style="Card.TFrame")
@@ -1079,8 +1082,10 @@ class NameFixDialog:
         for r, fx in enumerate(plan.fixes, start=1):
             v = tk.BooleanVar(value=fx.on)
             self.vars.append((v, fx))
-            ttk.Checkbutton(grid, variable=v, style="Card.TCheckbutton").grid(row=r, column=0, padx=px(app, 6),
-                                                                              sticky="nw")
+            cb = ttk.Checkbutton(grid, variable=v, style="Card.TCheckbutton")
+            cb.grid(row=r, column=0, padx=px(app, 6), sticky="nw")
+            if fx.library:                            # Fable D120R4-2: the library decides; grayed, not ticked
+                cb.state(["disabled"])
             when = ""
             if fx.first and fx.last:
                 lo, hi = local_hm(fx.first, fx.night_lon), local_hm(fx.last, fx.night_lon)
@@ -1093,10 +1098,11 @@ class NameFixDialog:
                      + ("\n(the name cut short)" if fx.kind == "cut" else
                         f"\n{fx.off_deg:.1f}° from your library's {fx.shot_as}" if fx.kind == "first" else
                         f"\n{fx.off_deg:.1f}° from the {fx.shot_as} lights before"),
-                     fx.filed_as + ("\n(OBJECT left as shot)" if not fx.new_obj else
+                     (f"{fx.shot_as}\n(already in the library as shot)" if fx.library else
+                      fx.filed_as + ("\n(OBJECT left as shot)" if not fx.new_obj else
                                     "" if not fx.kept_obj else
                                     "\n(OBJECT left as shot)" if fx.kept_obj >= len(fx.paths) else
-                                    f"\n(OBJECT left as shot for {fx.kept_obj})"))
+                                    f"\n(OBJECT left as shot for {fx.kept_obj})")))
             for c, t in enumerate(cells, start=1):
                 ttk.Label(grid, text=t, style="Card.TLabel", justify=tk.LEFT).grid(row=r, column=c, sticky="nw",
                                                                                     padx=px(app, 6),
@@ -1116,7 +1122,7 @@ class NameFixDialog:
             pass
 
     def ok(self):
-        keep = {p for v, fx in self.vars if not v.get() for p in fx.paths}
+        keep = {p for v, fx in self.vars if not v.get() and not fx.library for p in fx.paths}
         self.win.destroy()
         self.on_ok(keep)
 
@@ -1818,7 +1824,7 @@ class IngestPage:
         plan = self.plan
         if plan is None:
             return
-        now = {p for fx in plan.fixes if not fx.on for p in fx.paths}
+        now = {p for fx in plan.fixes if not fx.on and not fx.library for p in fx.paths}
         if keep == now:
             return
         self.source.set(plan.source)
