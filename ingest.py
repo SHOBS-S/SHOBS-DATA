@@ -117,6 +117,13 @@ def norm_name(name: str) -> str:
     return shobs_data_link.norm_name(name)
 
 
+def exact_name(name: str) -> str:
+    """A target name with only case, spaces, hyphens and other punctuation ignored: the planet letter and the TOI/KOI
+    candidate number are kept ("TOI-1234.01" -> "toi123401", "TOI-1234.02" -> "toi123402"). 1.2.0 (Fable D120-5): a
+    folder of exactly this name is found before the shared rule's looser match, which makes the two candidates one."""
+    return re.sub(r"[^a-z0-9]", "", str(name or "").lower())
+
+
 SITE = {"utc_offset": None,      # 1.1.0 (DATA-10a): the site's UTC offset in hours from Settings (None: by longitude)
         "night_style": "start"}  # 1.1.0 (DATA-11): the night-name style from Settings, for every name the app shows
 
@@ -339,6 +346,10 @@ def match_target(name: str, ra, dec, targets: list[Target]) -> Target | None:
     or with a name fix unticked, stay with that name's folder whatever their pointing."""
     key = norm_name(name)
     if key and not name.startswith("RA "):
+        ex = exact_name(name)                         # Fable D120-5: TOI-1234.02's own folder before TOI-1234.01's
+        for t in targets:
+            if exact_name(t.name) == ex:
+                return t
         for t in targets:
             if norm_name(t.name) == key:
                 return t
@@ -422,6 +433,7 @@ class Plan:
     cut_short: list = field(default_factory=list)        # M2: (path, why) cut short on the source: stay there
     unzipped: str = ""                                    # a .zip source (MOBS): the working folder it was unpacked to
     library_seen: dict = field(default_factory=dict)      # 1.1.0 (DATA-1): what the scan saw of the library
+    cut_leftovers: list = field(default_factory=list)     # 1.2.0: (cut-name folder, whole-name folder) to merge
 
     @property
     def files(self) -> int:
@@ -833,6 +845,7 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
                 g.setup_change = setup_change(g) if g.old_set else ""
                 g.old_frames = old_count(g) if g.old_set else 0
         plan.library_seen = library_seen(plan)
+        plan.cut_leftovers = cut_leftovers(plan)
     except Cancelled:
         plan.groups.clear()
         plan.fixes.clear()
@@ -849,11 +862,20 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
                           f"can be whole: {names}{more}. {stay} on the source and {be} listed in Ingest history (on "
                           "the Ingest page).")
     if plan.fixes:
-        n = sum(len(x.paths) for x in plan.fixes if x.on)
+        # Fable D120-12: a name the camera cut short is said as that, not as lights pointing at another target
+        n = sum(len(x.paths) for x in plan.fixes if x.on and x.kind != "cut")
         if n:
             plan.notes.append(f"{nof(n, 'light')} named for one target but pointing at another "
                               f"{'is' if n == 1 else 'are'} filed by where {'it points' if n == 1 else 'they point'} "
                               "(Name fixes… to see or undo).")
+        n = sum(len(x.paths) for x in plan.fixes if x.on and x.kind == "cut")
+        if n:
+            plan.notes.append(f"{nof(n, 'light')} with a name the camera cut short {'is' if n == 1 else 'are'} "
+                              "filed under the whole name (Name fixes… to see or undo).")
+    for cut_dir, whole_dir in plan.cut_leftovers:
+        plan.notes.append(f"⚠ Your library has a folder named with a name the camera cut short, {cut_dir}, beside the "
+                          f"folder of the whole name, {whole_dir}. Merge cut-name folders… moves its nights into the "
+                          "whole name's folder, so the star's nights are all in one place.")
     bad = [s for s in plan.skipped if s[1].startswith("unreadable")]
     if bad:
         plan.notes.append(f"⚠ {nof(len(bad), 'FITS file')} could not be read and will not be "
@@ -926,7 +948,9 @@ def _lib_for(name: str, targets: list) -> "Target | None":
     if not key:
         return None
     with_pos = [t for t in targets if t.ra is not None and t.dec is not None]
-    return (next((t for t in with_pos if norm_name(t.name) == key), None)
+    ex = exact_name(name)                             # Fable D120-5: the exact name first
+    return (next((t for t in with_pos if exact_name(t.name) == ex), None)
+            or next((t for t in with_pos if norm_name(t.name) == key), None)
             or next((t for t in with_pos if t.obj and norm_name(t.obj) == key), None))
 
 
@@ -1203,20 +1227,56 @@ def _name_fixes(plan: Plan, rows: dict, keep: set) -> None:
                                      f"nothing showed which name is right, so {'it stays' if one else 'they stay'} "
                                      f"under {sg[0].obj}: check {'it' if one else 'them'}."))
     taken = {id(f) for m in moves_out for f in m[0]}
-    moves_out.extend(_cut_name_moves(plan, rows, taken))
+    cuts = _cut_name_moves(plan, rows, taken, keep)
+    # Fable D120-9: lights carried onto a cut name's run go where that run goes (its whole name), when its fix is on,
+    # so one star is never split over the cut and the whole name
+    whole_of = {row_key(c[1]): c[2] for c in cuts if not any(f.path in keep for f in c[0])}
+    for i, m in enumerate(moves_out):
+        w = whole_of.get(row_key(m[2]))
+        if w:
+            moves_out[i] = m[:2] + (w, w) + m[4:]
+    moves_out.extend(cuts)
     _apply_fixes(plan, rows, keep, moves_out)
 
 
-CUT_MIN_CHARS = 8                                     # a cut name keeps at least this much of the name (matched form)
+CUT_LEN = 20                                          # the ASIAIR keeps this many characters of an OBJECT name
 
 
-def _cut_name_moves(plan: Plan, rows: dict, taken: set) -> list:
+def is_cut_of(shot: str, whole: str) -> bool:
+    """shot is whole cut short by the ASIAIR: 1.2.0 (John, 13 Dec 2026, Fable D120-7) the name as shot is exactly
+    CUT_LEN characters (19 when the 20th was a space the FITS card drops) and is, letter for letter, the start of the
+    longer whole name. 'HD 219134' is not 'HD 219134 comp' cut short, nor 'TIC 123456789' 'TIC 123456789.01'."""
+    shot, whole = str(shot or "").strip(), str(whole or "").strip()
+    if not shot or len(whole) <= len(shot) or not whole.startswith(shot):
+        return False
+    return len(shot) == CUT_LEN or (len(shot) == CUT_LEN - 1 and whole[CUT_LEN - 1] == " ")
+
+
+def cut_leftovers(plan: "Plan") -> list:
+    """Library folders named with a cut name beside the folder of its whole name (a Discovery folder made before
+    1.2.0 filed cut names under the whole name): [(cut folder, whole folder)], offered for merging (John, 13 Dec
+    2026). Only a pair whose pointings agree (or one with no light yet)."""
+    out = []
+    for c in plan.targets:
+        whole = [t for t in plan.targets if t is not c and is_cut_of(c.name, t.name)]
+        if len(whole) != 1:
+            continue
+        w = whole[0]
+        if None not in (c.ra, c.dec, w.ra, w.dec) and sep_deg(c.ra, c.dec, w.ra, w.dec) > SPLIT_DEG:
+            continue
+        out.append((c.path, w.path))
+    return out
+
+
+def _cut_name_moves(plan: Plan, rows: dict, taken: set, keep: set = frozenset()) -> list:
     """1.2.0 (John, 12 Dec 2026, nit 4): the ASIAIR cuts a long OBJECT short ('2MASS J02481220+5052548' is shot as
     '2MASS J02481220+5052'), so the night was filed as a new Discovery target and its quality check could not place
-    the star. Lights whose name matches no library target and no other row of the night, but is the start of exactly
-    one longer name (a library target's folder or its lights' OBJECT, or another row that night), with their pointing
-    within SPLIT_DEG of that target's, go to that target, and their library copies get its full name as OBJECT (the
-    cut name kept as ORIGOBJ), as a name fix the user can untick in Name fixes."""
+    the star. Lights whose name is cut (is_cut_of: exactly 20 characters, the literal start of the longer name) of
+    exactly one longer name (a library target's folder or its lights' OBJECT, or another row that night) go to that
+    target, and their library copies get its whole name as OBJECT (the cut name kept as ORIGOBJ), as a name fix the
+    user can untick in Name fixes. The pointings must agree when both are known (a folder made by hand with no light
+    yet has none). A library folder of the cut name itself (left from before 1.2.0) does not stop it: its nights are
+    offered for merging into the whole name's folder (cut_leftovers)."""
     out = []
     by_night: dict = {}
     for key, g in rows.items():
@@ -1225,37 +1285,37 @@ def _cut_name_moves(plan: Plan, rows: dict, taken: set) -> list:
         if g.kind != "target" or not g.label or g.label.startswith("RA "):
             continue
         cut = norm_name(g.label)
-        if len(cut) < CUT_MIN_CHARS:
-            continue
         fr = [f for f in g.frames if id(f) not in taken and norm_name(f.obj) == cut]
         if not fr:
             continue
-        if any(_is_name(t, cut, plan.targets) for t in plan.targets):
-            continue                                  # the library has this very name: not cut
-        cra, cdec = _center(fr)
-        cands: dict = {}                              # full matched name → (label to file under, ra, dec)
+        shots = {str(f.obj or "").strip() for f in fr}
+        cands: dict = {}                              # the target (Fable D120-17) → (whole name, ra, dec)
         for t in plan.targets:
-            for nm in {t.name, t.obj}:
-                k = norm_name(nm or "")
-                if len(k) > len(cut) and k.startswith(cut):
-                    cands.setdefault(k, (_lib_label(t, plan.targets), t.ra, t.dec))
+            for nm in (t.name, t.obj):
+                if nm and all(is_cut_of(sh, nm) for sh in shots):
+                    cands.setdefault(("lib", t.path), (nm.strip(), t.ra, t.dec))
+                    break
         for k2 in by_night.get(g.night, []):
             o = rows[k2]
             if o is g or o.kind != "target" or o.label.startswith("RA "):
                 continue
-            k = norm_name(o.label)
-            if len(k) > len(cut) and k.startswith(cut):
+            if all(is_cut_of(sh, o.label) for sh in shots):
                 ora, odec = _center(o.frames)
-                cands.setdefault(k, (o.label, ora, odec))
+                lib = next((t for t in plan.targets if exact_name(t.name) == exact_name(o.label)), None)
+                cands.setdefault(("lib", lib.path) if lib else ("row", row_key(o.label)), (o.label, ora, odec))
         if len(cands) != 1:
             continue                                  # none, or more than one name it could be: left as shot
-        label, tra, tdec = next(iter(cands.values()))
-        if cra is None or tra is None:
-            continue                                  # the pointing must agree: a name alone moves nothing
-        d = sep_deg(cra, cdec, tra, tdec)
-        if d > SPLIT_DEG:
+        whole, tra, tdec = next(iter(cands.values()))
+        # a library folder that is this name under another folder name (its lights say it), and is not the whole
+        # name's: the library knows the name as it is, so it is not cut
+        if any(_is_name(t, cut, plan.targets) and exact_name(t.name) != exact_name(g.label)
+               and not any(is_cut_of(sh, t.name) for sh in shots) for t in plan.targets):
             continue
-        out.append((fr, g.label, label, label, cra, cdec, d, d, "cut"))
+        cra, cdec = _center(fr)
+        d = sep_deg(cra, cdec, tra, tdec) if None not in (cra, cdec, tra, tdec) else None
+        if d is not None and d > SPLIT_DEG:
+            continue                                  # the pointing disagrees: a name alone moves nothing
+        out.append((fr, g.label, whole, whole, cra, cdec, d or 0.0, d, "cut"))
     return out
 
 
@@ -1306,8 +1366,7 @@ def _apply_fixes(plan: Plan, rows: dict, keep: set, moves: list) -> None:
                    "left as shot: a CHECKSUM card)")
             g.checks.append((f"{n} name{'' if one else 's'} fixed",
                              f"{nof(n, 'light')} named {names} (the camera cut the name short) "
-                             f"{'is' if one else 'are'} filed with {g.label}, where {'it points' if one else 'they point'}"
-                             f"; {how}."))
+                             f"{'is' if one else 'are'} filed with {g.label}; {how}."))
         moved = [f for f in g.frames if f.fixed_from and f.fix_kind != "cut"]
         if not moved:
             continue
@@ -1387,10 +1446,16 @@ def _old_copies_note(plan: Plan, step=None, cancel=None) -> None:
                         same = there
                         break
             if same:
-                found.setdefault((f.fixed_from, folder), []).append(same)
-    for (name, folder), fl in found.items():
+                found.setdefault((f.fixed_from, folder, f.fix_kind == "cut"), []).append(same)
+    for (name, folder, cut), fl in found.items():
         one = len(fl) == 1
         names = ", ".join(os.path.basename(x) for x in fl[:3]) + (f" and {len(fl) - 3} more" if len(fl) > 3 else "")
+        if cut:                                      # Fable D120-12: a cut name, and a leftover folder of it
+            plan.notes.append(f"⚠ {nof(len(fl), 'light')} now filed under the whole name {'is' if one else 'are'} "
+                              f"already in {folder} under the cut name {name} (from an earlier ingest, the same "
+                              f"exposures: {names}). Merge cut-name folders… moves that folder's nights into the "
+                              "whole name's folder (scan again after it), or remove the copies by hand.")
+            continue
         plan.notes.append(f"⚠ {nof(len(fl), 'light')} now filed by {'its' if one else 'their'} pointing "
                           f"{'is' if one else 'are'} already in {folder} under {name} (from an earlier ingest, the same "
                           f"exposures: {names}). That copy is left as it is: remove {'it' if one else 'them'} "
@@ -2576,6 +2641,42 @@ def _copy_fixed(src: str, dst: str, fix: tuple[str, str], cancel=None, proof: di
         return "failed", str(exc) or type(exc).__name__
 
 
+def merge_folder(src: str, dst: str, step=None, cancel=None) -> tuple[int, list]:
+    """1.2.0 (John, 13 Dec 2026): move everything in a cut-name target folder (src) into its whole name's folder (dst),
+    night folders and all. A file is moved only where dst has no file of that name; a file already there is left in
+    src and listed, never overwritten or deleted. Folders left empty in src are removed, and src itself when it is
+    empty. Returns (files moved, [(path left, why)])."""
+    moved, left = 0, []
+    todo = []
+    for root, _dirs, files in os.walk(src):
+        for n in files:
+            todo.append(os.path.join(root, n))
+    for i, p in enumerate(todo):
+        if cancel is not None and cancel.is_set():
+            left.extend((q, "not moved: stopped") for q in todo[i:])
+            break
+        if step and (i % 10 == 0 or i == len(todo) - 1):
+            step(f"Merging the folders: file {i + 1} of {len(todo)}")
+        to = os.path.join(dst, os.path.relpath(p, src))
+        if os.path.lexists(to):
+            left.append((p, f"a file of this name is already in {os.path.dirname(to)}"))
+            continue
+        try:
+            os.makedirs(os.path.dirname(to), exist_ok=True)
+            shutil.move(p, to)
+            moved += 1
+        except OSError as exc:
+            left.append((p, str(exc)))
+    for root, _dirs, _files in sorted(os.walk(src), key=lambda x: -len(x[0])):   # deepest first
+        try:
+            os.rmdir(root)                            # only an empty folder goes
+        except OSError:
+            pass
+    settings.log(f"merge {src} into {dst}: {moved} moved, {len(left)} left"
+                 + "".join(f"\n  left: {p}  ({w})" for p, w in left))
+    return moved, left
+
+
 def _rm(p: str) -> None:
     try:
         os.remove(p)
@@ -2984,7 +3085,8 @@ def _write_logs(plan: Plan, res: Result) -> None:
                          "failed": g.failed, "state": g.state} for g in plan.groups],
              "deleted_originals": 0,
              "name_fixes": [{"night": night_name(x.night, plan.style) if x.night else "", "frames": len(x.paths),
-                             "shot_as": x.shot_as, "filed_as": x.filed_as, "object": x.new_obj, "on": x.on}
+                             "shot_as": x.shot_as, "filed_as": x.filed_as, "object": x.new_obj, "on": x.on,
+                             "kind": x.kind}
                             for x in plan.fixes],
              "left_on_source": [f"{p}: cut short ({w})" for p, w in plan.cut_short]}
     append_ingest_log(entry)
@@ -3036,7 +3138,7 @@ def read_ingest_log() -> list[dict]:
     return out
 
 
-def note_deleted(n: int, when: str = "", source: str = "") -> None:
+def note_deleted(n: int, when: str = "", source: str = "", kept: list | None = None, stopped: bool = False) -> None:
     """Mark an ingest log entry with how many originals were deleted afterwards: the entry with this when and source
     (Result.logged), else the newest. 1.1.0 (Fable review DATA-14): the file is written whole or not at all (a temp
     file, then replace), every other line kept byte for byte (one that can't be read too), so a crash or a full disk
@@ -3064,6 +3166,11 @@ def note_deleted(n: int, when: str = "", source: str = "") -> None:
         return
     i, e = found
     e["deleted_originals"] = n
+    # 1.2.0 (Fable D120-2): which originals were kept and why, so Ingest history says it after the status line is gone
+    if kept:
+        e["kept_originals"] = [[p, why] for p, why in kept]
+    if stopped:
+        e["delete_stopped"] = True
     lines[i] = json.dumps(e, ensure_ascii=False)
     folder = os.path.dirname(path) or "."
     try:
@@ -3101,6 +3208,8 @@ def original_sum(p: str, cancel=None, timer: "Timer | None" = None, part: str = 
 REREAD_COPY = "its copy in the library read back differently from the disk just now: kept (check the library drive)"
 REREAD_ORIG = ("it read differently the second time (a flaky card reader or cable?): kept, as its copy may hold the "
                "bad read")
+GONE = "no longer on the source (the card or drive unplugged?): not deleted by SHOBS-DATA"
+STOPPED = "not deleted: stopped"
 
 
 def delete_originals(paths: list[str], dests: dict | None = None, step=None, cancel=None,
@@ -3113,7 +3222,7 @@ def delete_originals(paths: list[str], dests: dict | None = None, step=None, can
     from the library and the original read a second, separate time, and both must still give the SHA-256 the copy was
     proven at: the copy's first read-back may have come from the computer's memory, and one bad read of the original
     would have been copied faithfully. Returns (deleted, [(path, why) kept])."""
-    kept, deleted = [], 0
+    kept, state = [], {"deleted": 0}
     uniq = list(dict.fromkeys(paths))
     timer = Timer()
     t_all = time.perf_counter()
@@ -3123,26 +3232,40 @@ def delete_originals(paths: list[str], dests: dict | None = None, step=None, can
     from concurrent.futures import ThreadPoolExecutor
     pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="recheck")
     try:
-        deleted = _delete_each(uniq, dests, step, cancel, sizes, copy_sums, orig_sums, kept, timer, pool)
+        _delete_each(uniq, dests, step, cancel, sizes, copy_sums, orig_sums, kept, timer, pool, state)
+    except BaseException as exc:
+        # 1.2.0 (Fable D120-16): an unexpected error still reports what was done before it (the app marks the
+        # Ingest history with it); the files not reached stay on the source
+        done_with = {p for p, _w in kept}
+        try:
+            exc.deleted, exc.kept = state["deleted"], kept
+        except AttributeError:
+            pass
+        settings.log(f"delete originals stopped by an error after {state['deleted']} deleted; "
+                     f"{len(uniq) - state['deleted'] - len(done_with)} not reached stay on the source")
+        raise
     finally:
         pool.shutdown(wait=True)
         if uniq:
-            settings.log(f"delete originals: {deleted} deleted, {len(kept)} kept of {len(uniq)} in "
+            settings.log(f"delete originals: {state['deleted']} deleted, {len(kept)} kept of {len(uniq)} in "
                          f"{time.perf_counter() - t_all:.1f} s ({timer.words() or 'nothing read again'})")
-    return deleted, kept
+            # 1.2.0 (Fable D120-2): every original kept, with its reason, so the log says which and why
+            for p, why in kept:
+                settings.log(f"  kept: {p}  ({why})")
+    return state["deleted"], kept
 
 
-def _delete_each(uniq, dests, step, cancel, sizes, copy_sums, orig_sums, kept, timer, pool) -> int:
-    deleted = 0
+def _delete_each(uniq, dests, step, cancel, sizes, copy_sums, orig_sums, kept, timer, pool, state) -> None:
     for i, p in enumerate(uniq):
         if cancel is not None and cancel.is_set():
-            kept.extend((q, "not deleted: stopped") for q in uniq[i:])
+            kept.extend((q, STOPPED) for q in uniq[i:])
             break
         if step and (i % 10 == 0 or i == len(uniq) - 1):
             step(f"Checking each copy again and deleting the originals: {i + 1} of {len(uniq)}")
         try:
             size = os.path.getsize(p)
-        except FileNotFoundError:
+        except FileNotFoundError:                      # 1.2.0 (Fable D120-14): counted, never a silent ✔
+            kept.append((p, GONE))
             continue
         except OSError as exc:
             kept.append((p, str(exc)))
@@ -3171,24 +3294,28 @@ def _delete_each(uniq, dests, step, cancel, sizes, copy_sums, orig_sums, kept, t
                 except (OSError, EOFError, zlib.error) as exc:
                     outcome.append(("err", exc))
             if any(k == "stop" for k, _v in outcome):
-                kept.extend((q, "not deleted: stopped") for q in uniq[i:])
+                kept.extend((q, STOPPED) for q in uniq[i:])
                 break
+            # 1.2.0 (Fable D120-16): a copy that read back wrong is said first, whatever the original did (the
+            # library copy is the one that may be bad)
+            if outcome[0][0] == "ok" and any(got != (copy_sums or {}).get(c)
+                                             for c, got in zip(copies, outcome[0][1])):
+                kept.append((p, REREAD_COPY))
+                continue
             err = next((v for k, v in outcome if k == "err"), None)
             if err is not None:
                 kept.append((p, f"could not be read again ({err})"))
                 continue
-            sums_c, sum_o = outcome[0][1], outcome[1][1]
-            if any(got != (copy_sums or {}).get(c) for c, got in zip(copies, sums_c)):
-                kept.append((p, REREAD_COPY))
-                continue
+            sum_o = outcome[1][1]
             if sum_o != (orig_sums or {}).get(p):
                 kept.append((p, REREAD_ORIG))
                 continue
         t0 = time.perf_counter()
         try:
             os.remove(p)
-            deleted += 1
+            state["deleted"] += 1
+        except FileNotFoundError:
+            kept.append((p, GONE))
         except OSError as exc:
             kept.append((p, str(exc)))
         timer.add("deleting", time.perf_counter() - t0)
-    return deleted

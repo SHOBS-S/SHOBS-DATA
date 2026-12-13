@@ -119,3 +119,11 @@ Three nits found while shooting, fixed before the shots they touch (tests in tes
 differs, as chapter 5 shows; (3) a checked night's tick box ticked (only to be ignored by Run checks): now it does
 not, and the status line says to use Check again (ch 11). Not a bug: Scan and Zip clicks that seemed to do nothing
 were landing on the Claude app's panel over that corner of the screen; the window was moved left for the shots.
+
+1.2.0 reshoot (planned, after Fable R2 is clean): the sidebar says "Version 1.2.0" on every page, so EVERY shot above
+is taken again; nothing from 1.1.0 is reused. Pages that changed in 1.2.0 besides the version: the Quality check right
+side (Frames row with local time, Star size row "on 90% of frames", graph range with its unit, the footer's legend,
+"Times: local (…)" and the wrapped HFR/FWHM line, the Notes line), the Name fixes window (its intro now names a cut
+name), the Ingest buttons row (Merge cut-name folders… shows only when the scan finds a leftover cut-name folder) and
+the Ingest notes after a delete ("Deleting the originals (ended …): …", Kept originals…). Optional new shot:
+06-deleting.png, the Ingest page while the originals are deleted in the background (status strip and busy bar).

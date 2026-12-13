@@ -159,7 +159,7 @@ def test_star_size_says_which_range(tmp_path):
     paths = _night(tmp_path)
     r = qc.check(paths, "2MASS J02481220+5052548", {}, ask=lambda _n: qc.NO_ANSWER)
     words = dict(r["checks"])["Star size"]
-    assert "on 90 % of frames" in words
+    assert "on 90% of frames" in words
     assert r["hfr_unit"] in ("arcsec", "px")
 
 

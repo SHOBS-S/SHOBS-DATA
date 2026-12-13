@@ -19,12 +19,22 @@ how many of each).
 - **Delete the 506 originals** deletes exactly those files from the source. From 1.2.0 this runs **in the
   background**: the status strip says *Deleting the originals in the background: each copy and its original are read
   again first. The other pages can be used meanwhile.*, and the busy bar says *Checking each copy again and deleting
-  the originals: 120 of 506…*. While it runs you can use the Catalog, the Quality check (Run checks too) and the
-  Settings page; only the Ingest page (Browse…, Zip…, Scan, Copy and verify) and **Use this library** wait (*Wait: the
-  originals are still being deleted (the busy bar shows how far).*), since they could touch the same source or library.
-  When it is done the status strip says *✔ Deleted 506 originals from the source.* **Cancel** on the Ingest page stops
-  between files (*Stopped: 120 originals deleted, 386 kept.*), and closing the window asks first, then stops it the
-  same way.
+  the originals: 120 of 506…* (beside any other job's words, so its count always shows). While it runs you can use
+  the Catalog and the Quality check (Run checks too) and look at the Settings page; only the Ingest page's Browse…,
+  Zip…, Scan and Copy and verify, and **Save** on the Settings page, wait (*Wait: the originals are still being deleted
+  (the busy bar shows how far).*), since they could touch the same source or library. The Ingest page itself, and its
+  **Cancel**, stay in reach even while a quality check runs. When it is done the status strip says *✔ Deleted 506
+  originals from the source.* **Cancel** on the Ingest page stops the delete between files (*Stopped: 120 originals
+  deleted, 386 kept.*), whatever else is running (a library read the Catalog started goes on), and closing the window
+  asks first, then stops it the same way.
+
+  Since you may be on another page when it ends, **the outcome is kept**: the line *Deleting the originals (ended
+  21:42): …* stays in the notes under the Ingest page's table until the next scan, any original kept is listed with
+  its reason in **Kept originals…** (beside the notes) and in **Ingest history…** (*✖ Original kept: …*), and
+  `data.log` names each one (*kept: … (…)*). A line with a ✖ or ⚠ leads with it, so it stays on the status strip
+  when you change pages. If the card or drive is unplugged part way, the originals no longer there are counted (*⚠
+  Deleted 120 originals from the source. 386 originals were no longer on the source (unplugged?), so they were not
+  deleted here.*).
 
 Just before deleting each original, SHOBS-DATA looks again for its copy in the library, at the size it was proven at
 (the original's size, or a little more for a light whose OBJECT was fixed). If a
@@ -45,8 +55,10 @@ after the copy was proven, so SHOBS-DATA would not delete them.* Only an
 original the computer itself would not delete (in use, say) gets a ⚠, and it is still on the source.
 
 An original whose copy, or which itself, **read differently the second time** is kept, with a ✖, because that needs
-you: *✖ 1 original kept: it or its copy read differently the second time (Light_0042.fit). The library copy may be
-bad: delete it, check the drive, card reader and cable, and ingest again from the original.*
+you: *✖ Deleted 505 originals from the source. 1 original kept: it or its copy read differently the second time
+(Light_0042.fit). The library copy may be bad: delete it, check the drive, card reader and cable, and ingest again
+from the original.* If the copy read back differently, that is what is said, even when the original could not be read
+again as well: the library copy is the one to look at.
 
 What is never deleted:
 

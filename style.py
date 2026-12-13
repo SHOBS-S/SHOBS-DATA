@@ -453,7 +453,8 @@ BUSY_BAR_STYLES = ("Horizontal.TProgressbar", "Card.Horizontal.TProgressbar", "S
 
 class BusyBar(ttk.Frame):
     """The window's (or dialog's) busy bar. begin(words) → token; words(token, text) changes them; end(token) ends
-    that job (idempotent). Several jobs at once: the newest one's words show; the bar goes when none is left."""
+    that job (idempotent). Several jobs at once: every job's words show, oldest first (SHOBS-DATA 1.2.0, Fable
+    D120-15: a background job's progress is never hidden by a newer job); the bar goes when none is left."""
 
     SHOW_AFTER_MS = 250          # a job shorter than this never flashes the bar
 
@@ -491,7 +492,7 @@ class BusyBar(ttk.Frame):
     @property
     def text(self) -> str:
         """The words now showing ("" when idle); tests read this."""
-        return list(self.jobs.values())[-1] if self.jobs else ""
+        return "   ·   ".join(self.jobs.values())
 
     def _refresh(self) -> None:
         try:

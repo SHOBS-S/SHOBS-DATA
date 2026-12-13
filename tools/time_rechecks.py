@@ -18,7 +18,7 @@ import threading
 import time
 
 CHUNK = 8 * 1024 * 1024
-FITS = (".fit", ".fits", ".fts")
+FITS = (".fit", ".fits", ".fts", ".fit.gz", ".fits.gz", ".fts.gz")     # 1.2.0 (Fable D120-18): .FITS.gz too
 
 
 def files_in(folder: str, most: int = 400) -> list[str]:
@@ -57,9 +57,11 @@ def main(argv: list[str]) -> int:
     if not a:
         print(f"No FITS files in {argv[1]}")
         return 1
+    # each folder is split in two halves (a half read once is not read again from the cache); a folder of one file
+    # reads that file in both runs (Fable D120-18: it reported 0 files)
     half = len(a) // 2
-    a1, a2 = a[:half], a[half:]
-    b1, b2 = b[:len(b) // 2], b[len(b) // 2:]
+    a1, a2 = a[:half] or a, a[half:] or a
+    b1, b2 = b[:len(b) // 2] or b, b[len(b) // 2:] or b
     print(f"Reading only (nothing is changed). A = {argv[1]}" + (f"\n                                B = {argv[2]}" if b else ""))
     n, s = read_all(a1)
     print(words("A alone (first half)", len(a1), n, s))

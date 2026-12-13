@@ -224,15 +224,30 @@ order they were taken, by name and by place (the plate solution, else RA/DEC):
    library has it), with no known target there: the ASIAIR may have kept the last session's target name (or it is a
    second field or a mosaic of HAT-P-23 b). They stay under HAT-P-23 b: check them.*
 
-3. **A name the camera cut short** (from 1.2.0). The ASIAIR keeps only so many characters of a target's name, so
-   *2MASS J02481220+5052548* is shot as *2MASS J02481220+5052*. Lights whose name matches no target in your library
-   and no other name that night, but is the start of exactly **one** longer name (a library folder, its lights'
-   OBJECT, or another name shot that night), and that point within **1°** of that target, are filed with it, and
-   their library copies get the whole name as OBJECT (the cut name kept as ORIGOBJ). The row says, for example,
-   *50 lights named 2MASS J02481220+5052 (the camera cut the name short) are filed with 2MASS J02481220+5052548, where
-   they point; OBJECT set to the whole name in the library copies, the cut name kept as ORIGOBJ.* A name of fewer than
-   8 letters and digits, one that could be the start of two names, or lights pointing elsewhere are never moved this
-   way. These fixes are in **Name fixes…** too (*the name cut short*), where you can untick them.
+3. **A name the camera cut short** (from 1.2.0). The ASIAIR keeps only **20 characters** of a target's name, so
+   *2MASS J02481220+5052548* is shot as *2MASS J02481220+5052*. Lights whose name is exactly 20 characters long and
+   is, letter for letter, the start of exactly **one** longer name (a library folder, its lights' OBJECT, or another
+   name shot that night) are filed with that target, and their library copies get the whole name as OBJECT (the cut
+   name kept as ORIGOBJ). When both pointings are known they must agree within **1°**; a whole-name folder you made
+   by hand, with no light in it yet, is enough on its own. The row says, for example, *50 lights named 2MASS
+   J02481220+5052 (the camera cut the name short) are filed with 2MASS J02481220+5052548; OBJECT set to the whole
+   name in the library copies, the cut name kept as ORIGOBJ.*, and the notes *50 lights with a name the camera cut
+   short are filed under the whole name (Name fixes… to see or undo).* A shorter name is never taken for a cut one
+   (*HD 219134* is not *HD 219134 comp* cut short, nor *TIC 123456789* *TIC 123456789.01*), nor is a name that could
+   be the start of two names, or lights pointing elsewhere. These fixes are in **Name fixes…** too (*the name cut
+   short*), where you can untick them. This works whatever OBJECT the whole-name folder's own lights carry (frames
+   from the same ASIAIR carry the cut name too).
+
+   **A leftover cut-name folder.** Before 1.2.0 such a night was filed as a new target under the cut name (usually
+   in Discovery). When your library has a folder of the cut name beside the folder of the whole name, new nights
+   still go to the whole name, and a ⚠ note says *Your library has a folder named with a name the camera cut short,
+   …, beside the folder of the whole name, …*. **Merge cut-name folders…** (beside Name fixes…) asks first, then
+   moves every night folder (and any other file) from the cut-name folder into the whole name's folder. Nothing is
+   overwritten or deleted: a file of the same name already there stays in the cut-name folder and is listed
+   afterwards (*Not moved*). The moved frames keep their OBJECT as shot (the cut name). The cut-name folder goes once
+   it is empty. Merging changes the library, so scan again afterwards (*✔ Merged: 12 files moved into the whole name's
+   folder. Scan again.*). It is grayed while a job runs, while the originals are deleted, and after a copy (scan
+   again first).
 
 Nothing else moves: lights of the right name, going back to a target after a carried run or after a long pause, two
 names shot at one place, a target revisited later in the night, a meridian flip, dithering, a comet whose library
@@ -261,7 +276,9 @@ is in the night folder's `ingest_log.txt` and in **Ingest history…**.
 
 If an earlier ingest (0.1.0, or with a fix unticked) already put such lights under the wrong name, a ⚠ note says
 where and names the files (the same exposures: same DATE-OBS and pixel data, even if their headers were repaired
-since): that copy is left as it is, for you to remove by hand.
+since): that copy is left as it is, for you to remove by hand. When they are under a cut name, the note points to
+**Merge cut-name folders…** instead (*⚠ 4 lights now filed under the whole name are already in … under the cut name
+…*).
 
 If the source is gone when you press **OK** (the drive unplugged), nothing changes and the status line says so
 (*✖ The source could not be read again, so the name fixes are as they were: …*).

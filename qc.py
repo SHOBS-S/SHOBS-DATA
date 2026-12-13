@@ -964,11 +964,13 @@ def find_target(fr: dict, place) -> tuple[bool | None, float | None]:
     return on, s["rpeak"]
 
 
-def _short_side_is_flip(frames: list, why: list) -> bool:
+def _short_side_is_flip(frames: list, why: list, short: list | None = None) -> bool:
     """The few frames too short a pointing to judge sit on the other side of a meridian flip from the night's main run:
-    their field is turned about half a turn from the rest (WCS rotation, or the half turn the matching found)."""
-    short = [i for i, w in enumerate(why) if w == "few in filter"]
-    rest = [i for i in range(len(frames)) if i not in set(short)]
+    their field is turned about half a turn from the rest (WCS rotation, or the half turn the matching found).
+    short: one group of them (frame indices; default every one)."""
+    every = [i for i, w in enumerate(why) if w == "few in filter"]
+    short = every if short is None else short
+    rest = [i for i in range(len(frames)) if i not in set(every)]
     if not short or not rest:
         return False
     rot = [(j, frames[j].get("rotation")) for j in rest if frames[j].get("rotation") is not None]
@@ -981,6 +983,25 @@ def _short_side_is_flip(frames: list, why: list) -> bool:
         elif bool(frames[i].get("pix_flip")) != bool(frames[rest[0]].get("pix_flip")):
             return True
     return False
+
+
+def short_groups_note(frames: list, why: list) -> str:
+    """The note on a one-filter night's few frames too short a pointing to judge (1.2.0, John 12 Dec 2026, nit 5).
+    Fable D120-10/11: each short group is judged on its own (its field turned half a turn from the main run's, or
+    not), never by a flip elsewhere in the night; US spelling."""
+    groups = _runs([w == "few in filter" for w in why])
+    kinds = [_short_side_is_flip(frames, why, list(range(a, b + 1))) for a, b in groups]
+    nflip = sum(b - a + 1 for (a, b), k in zip(groups, kinds) if k)
+    nown = sum(b - a + 1 for (a, b), k in zip(groups, kinds) if not k)
+    gf, go = sum(kinds), len(kinds) - sum(kinds)
+    parts = []
+    if nflip:
+        parts.append(f"{_nof(nflip, 'frame')} shot on one side of the meridian flip"
+                     + (f" (in {gf} places)" if gf > 1 else ""))
+    if nown:
+        parts.append(f"{_nof(nown, 'frame')} shot at a pointing of their own (before or after a recenter)"
+                     + (f" (in {go} places)" if go > 1 else ""))
+    return " and ".join(parts) + ", too few there to judge: not judged for clouds."
 
 
 def _runs(flags: list) -> list:
@@ -1018,6 +1039,13 @@ def local_zone(t: datetime | None) -> str:
     sign = "+" if mins > 0 else "−"
     h, m = divmod(abs(mins), 60)
     return f"UTC{sign}{h}" + (f":{m:02d}" if m else "")
+
+
+def local_zones(t0: datetime | None, t1: datetime | None) -> str:
+    """The zone of a night from t0 to t1: 'UTC−4', or 'UTC−4 to UTC−5' on a night whose clock changed (1.2.0, Fable
+    D120-13: a night across the end of daylight saving)."""
+    a, b = local_zone(t0), local_zone(t1 if t1 is not None else t0)
+    return a if a == b else f"{a} to {b}"
 
 
 def _span_words(runs, times, n_min: int = 3, most: int = 3) -> str:
@@ -1192,9 +1220,7 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
         # meridian flip (or before a recentre), not a filter: say so
         setups = {f.get("setup") for f in frames}
         if len(setups) <= 1:
-            flip = any(st["kind"] == "flip" for st in info["steps"]) or _short_side_is_flip(frames, why)
-            side = "one side of the meridian flip" if flip else "one pointing (before or after a recentre)"
-            notes.append(f"{_nof(nfilt, 'frame')} shot on {side}, too few there to judge: not judged for clouds.")
+            notes.append(short_groups_note(frames, why))
         else:
             notes.append(f"{_nof(nfilt, 'frame')} in a filter with too few frames at that pointing to judge: not "
                          "judged for clouds.")
@@ -1311,7 +1337,7 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
         # 1.2.0 (John, 8 and 12 Dec 2026, nits 2 and 6): the table's range was the middle 90 % of frames while the
         # graph runs from the smallest to the largest, with no unit: say which range is which, so the two agree
         lo5, hi95, lo, hi = (np.percentile(hv, 5), np.percentile(hv, 95), min(hv), max(hv))
-        words = f"HFR {lo5:.1f}–{hi95:.1f}{unit} on 90 % of frames"
+        words = f"HFR {lo5:.1f}–{hi95:.1f}{unit} on 90% of frames"
         if f"{lo:.1f}–{hi:.1f}" != f"{lo5:.1f}–{hi95:.1f}":
             words += f" (all {lo:.1f}–{hi:.1f}{unit})"
         words += ", steady" if not ng else f"; {_nof(ng, 'frame')} {lim['qc_grow_pct']}% or more above typical"
@@ -1352,9 +1378,9 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
     res["gaps"] = [{"after_index": i - 1, "before_index": i, "after": frames[i - 1]["file"],
                     "before": frames[i]["file"], "minutes": round(m, 1), "meridian_flip": fl} for i, fl, m in gaps]
     dated = [t for t in times if t]
-    zone = local_zone(dated[0] if dated else None)
+    zone = local_zones(min(dated), max(dated)) if dated else local_zone(None)
     res["local_time"] = zone                       # 1.2.0 (nit 3): every time in the results is this local time
-    span = f", {local_hm(dated[0])}–{local_hm(dated[-1])} local time ({zone})" if dated else ""
+    span = f", {local_hm(min(dated))}–{local_hm(max(dated))} local time ({zone})" if dated else ""
     chk.append(["Frames", f"{_nof(n, 'light')}, {exp_words}{span}" +
                 (f"; {len(skipped)} could not be read" if skipped else "")])
     if dated and (dated[-1] - dated[0]).total_seconds() > 2 * 86400:
