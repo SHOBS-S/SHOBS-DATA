@@ -1010,10 +1010,17 @@ class NameFixDialog:
         w.configure(background=style.CARD)
         body = ttk.Frame(w, style="Card.TFrame", padding=px(app, 16))
         body.pack(fill=tk.BOTH, expand=True)
-        ttk.Label(body, text="These lights kept the name of the lights before them although the telescope had moved "
-                             "more than 1° onto another known target: the ASIAIR Autorun kept the last target's name. "
-                             "Each group is filed with the target it points at; untick one to file it by its name "
-                             "instead.",
+        cut_ = any(fx.kind == "cut" for fx in plan.fixes)
+        carry_ = any(fx.kind != "cut" for fx in plan.fixes)
+        intro = []
+        if carry_:
+            intro.append("Some lights kept the name of the lights before them although the telescope had moved more "
+                         "than 1° onto another known target: the ASIAIR Autorun kept the last target's name.")
+        if cut_:                                      # 1.2.0 (nit 4)
+            intro.append("Some lights carry a name the camera cut short (the ASIAIR keeps only so many characters); "
+                         "they point where the target of the whole name is.")
+        intro.append("Each group is filed with the target it points at; untick one to file it by its name instead.")
+        ttk.Label(body, text=" ".join(intro),
                   style="Card.TLabel", wraplength=px(app, 820), justify=tk.LEFT).pack(anchor="w", fill=tk.X)
         holder = ttk.Frame(body, style="Card.TFrame")
         holder.pack(fill=tk.BOTH, expand=True, pady=(px(app, 12), px(app, 8)))
@@ -1057,7 +1064,8 @@ class NameFixDialog:
                      fx.shot_as,
                      ra_dec_words(fx.ra, fx.dec),
                      f"{fx.to_deg:.2f}° from {fx.filed_as}"
-                     + (f"\n{fx.off_deg:.1f}° from your library's {fx.shot_as}" if fx.kind == "first" else
+                     + ("\n(the name cut short)" if fx.kind == "cut" else
+                        f"\n{fx.off_deg:.1f}° from your library's {fx.shot_as}" if fx.kind == "first" else
                         f"\n{fx.off_deg:.1f}° from the {fx.shot_as} lights before"),
                      fx.filed_as + ("\n(OBJECT left as shot)" if not fx.new_obj else
                                     "" if not fx.kept_obj else
@@ -3112,6 +3120,20 @@ class LogPage:
 
 
 # ---- Quality check (M5) ----------------------------------------------------------------------------------------------
+HFR_FWHM_WORDS = ("Star size is the half-flux radius (HFR). SHOBS-FLUX and SHOBS-P give FWHM, the full width at half "
+                  "maximum: about 2 × HFR for the same stars.")
+
+
+def hfr_unit(res: dict) -> str:
+    """The Star size unit of a result: '″' or 'px' (1.2.0 results say it; older ones: from their Star size words)."""
+    u = res.get("hfr_unit")
+    if u in ("arcsec", "px"):
+        return "″" if u == "arcsec" else "px"
+    words = dict((c[0], c[1]) for c in res.get("checks", []) if isinstance(c, (list, tuple)) and len(c) == 2)
+    w = str(words.get("Star size", ""))
+    return "″" if "″" in w else "px" if " px" in w else ""
+
+
 def axis_num(v: float) -> str:
     """A strip's range number: whole numbers with thousands commas from 1,000 up (65,535 ADU, never 6.554e+04);
     four significant figures below."""
@@ -3797,7 +3819,8 @@ class QualityPage:
                     done.append((r, None, "its Lights folder is not there (nothing was saved)"))
                     continue
                 try:
-                    res = qc.check(paths, target, prefs, step=lambda t: step(f"{head}: {t}"), cancel=cancel)
+                    res = qc.check(paths, target, prefs, step=lambda t: step(f"{head}: {t}"), cancel=cancel,
+                                   also=r.get("target_name") or "")
                 except qc.Stopped:
                     break
                 except qc.NotChecked as exc:
@@ -3977,8 +4000,10 @@ class QualityPage:
             self.checks.insert("", tk.END, values=tuple(c))
         notes = res.get("notes") or []
         when = res.get("checked", "")
+        zone = res.get("local_time")                  # 1.2.0 (nit 3): the times above are the computer's local time
+        times = (f"Times are local ({zone})." if zone else "Times are this computer's local time.")
         self.notes.set(("Notes: " + " ".join(notes) + "\n" if notes else "") +
-                       f"Checked {when.replace('T', ' ').rstrip('Z')} UTC by {res.get('written_by', '')}.")
+                       f"{times} Checked {when.replace('T', ' ').rstrip('Z')} UTC by {res.get('written_by', '')}.")
         ttk.Label(self.where_row, text="Results file:", style="Hint.TLabel").pack(side=tk.LEFT)
         path = qc.result_path(r["folder"], r["library"])
         Link(self.where_row, self.app, path).pack(side=tk.LEFT, padx=(px(self.frame, 4), 0))
@@ -4032,7 +4057,7 @@ class QualityPage:
             ("Starlight lost", "mag", [num(f.get("starlight_lost_mag")) for f in fr], 0.0, None,
              num(lim.get("qc_cloud_mag")), style.WARN_FG),
             ("Sky level", "ADU", [num(f.get("sky_adu")) for f in fr], None, None, None, None),
-            ("Star size (HFR)", "", [num(f.get("hfr")) for f in fr], None, None, None, None),
+            ("Star size (HFR)", hfr_unit(res), [num(f.get("hfr")) for f in fr], None, None, None, None),
             ("Target peak", "ADU", [num(f.get("target_peak_adu")) for f in fr], 0.0, None,
              num(res.get("linear_limit_adu")), style.BAD),
         ]
@@ -4076,8 +4101,11 @@ class QualityPage:
             pad = (b - a) * 0.08
             a2, b2 = (a if lo is not None else a - pad), b + pad
             Y = lambda val: bot - 3 - (val - a2) / (b2 - a2) * (sh - 6)
-            c.create_text(px(c, 4), bot - px(c, 4), anchor="sw", fill=style.HINT, font=style.font(8),
-                          text=f"{axis_num(a)} to {axis_num(b)} {unit}".strip())
+            if name == "Star size (HFR)":           # 1.2.0 (nits 2, 6): as the table writes it, unit and all
+                rng = f"{a:.1f} to {b:.1f}{'″' if unit == '″' else (' ' + unit if unit else '')}"
+            else:
+                rng = f"{axis_num(a)} to {axis_num(b)} {unit}".strip()
+            c.create_text(px(c, 4), bot - px(c, 4), anchor="sw", fill=style.HINT, font=style.font(8), text=rng)
             if line:
                 c.create_line(x0, Y(line), x1, Y(line), fill=line_col, dash=(4, 3))
             pts, prev = [], None
@@ -4132,7 +4160,12 @@ class QualityPage:
             c.create_rectangle(xx, ly, xx + 12, ly + 9, fill=col, outline=style.LINE)
             t = c.create_text(xx + 16, ly + 4, anchor="w", text=words, fill=style.HINT, font=style.font(8))
             xx = c.bbox(t)[2] + 14
-        c.configure(height=ly + px(c, 16))
+        # 1.2.0 (nit 3): the times are the computer's local time; (nit 7): HFR against FLUX's and SHOBS-P's FWHM
+        zone = res.get("local_time") or qc.local_zone(t0)
+        c.create_text(x1, ly + 4, anchor="e", text=f"Times: local ({zone})", fill=style.HINT, font=style.font(8))
+        c.create_text(x0, ly + px(c, 16), anchor="w", fill=style.HINT, font=style.font(8),
+                      text=HFR_FWHM_WORDS)
+        c.configure(height=ly + px(c, 30))
 
 
 # ---- the window -----------------------------------------------------------------------------------------------------

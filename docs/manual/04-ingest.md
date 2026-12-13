@@ -224,6 +224,16 @@ order they were taken, by name and by place (the plate solution, else RA/DEC):
    library has it), with no known target there: the ASIAIR may have kept the last session's target name (or it is a
    second field or a mosaic of HAT-P-23 b). They stay under HAT-P-23 b: check them.*
 
+3. **A name the camera cut short** (from 1.2.0). The ASIAIR keeps only so many characters of a target's name, so
+   *2MASS J02481220+5052548* is shot as *2MASS J02481220+5052*. Lights whose name matches no target in your library
+   and no other name that night, but is the start of exactly **one** longer name (a library folder, its lights'
+   OBJECT, or another name shot that night), and that point within **1°** of that target, are filed with it, and
+   their library copies get the whole name as OBJECT (the cut name kept as ORIGOBJ). The row says, for example,
+   *50 lights named 2MASS J02481220+5052 (the camera cut the name short) are filed with 2MASS J02481220+5052548, where
+   they point; OBJECT set to the whole name in the library copies, the cut name kept as ORIGOBJ.* A name of fewer than
+   8 letters and digits, one that could be the start of two names, or lights pointing elsewhere are never moved this
+   way. These fixes are in **Name fixes…** too (*the name cut short*), where you can untick them.
+
 Nothing else moves: lights of the right name, going back to a target after a carried run or after a long pause, two
 names shot at one place, a target revisited later in the night, a meridian flip, dithering, a comet whose library
 folder points where it was last month, a folder whose first light came from another observatory. Lights that stay

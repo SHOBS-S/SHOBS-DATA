@@ -894,7 +894,8 @@ class NameFix:
     on: bool = True
     night_lon: float | None = None   # the site's longitude (for local times in the window)
     kept_obj: int = 0                # frames of it whose OBJECT stays as shot (CHECKSUM, or a name too long to keep)
-    kind: str = "carry"              # "carry" (within the night) or "first" (the night's first run, from the library)
+    kind: str = "carry"              # "carry" (within the night), "first" (the night's first run, from the library) or
+                                     # "cut" (1.2.0: a name the camera cut short, filed under its whole name)
 
 
 def _center(frames) -> tuple[float, float] | tuple[None, None]:
@@ -1201,7 +1202,61 @@ def _name_fixes(plan: Plan, rows: dict, keep: set) -> None:
                                      f"shot at {hit[1]}'s place, {min(far):.1f}° from where {sg[0].obj} is otherwise; "
                                      f"nothing showed which name is right, so {'it stays' if one else 'they stay'} "
                                      f"under {sg[0].obj}: check {'it' if one else 'them'}."))
+    taken = {id(f) for m in moves_out for f in m[0]}
+    moves_out.extend(_cut_name_moves(plan, rows, taken))
     _apply_fixes(plan, rows, keep, moves_out)
+
+
+CUT_MIN_CHARS = 8                                     # a cut name keeps at least this much of the name (matched form)
+
+
+def _cut_name_moves(plan: Plan, rows: dict, taken: set) -> list:
+    """1.2.0 (John, 12 Dec 2026, nit 4): the ASIAIR cuts a long OBJECT short ('2MASS J02481220+5052548' is shot as
+    '2MASS J02481220+5052'), so the night was filed as a new Discovery target and its quality check could not place
+    the star. Lights whose name matches no library target and no other row of the night, but is the start of exactly
+    one longer name (a library target's folder or its lights' OBJECT, or another row that night), with their pointing
+    within SPLIT_DEG of that target's, go to that target, and their library copies get its full name as OBJECT (the
+    cut name kept as ORIGOBJ), as a name fix the user can untick in Name fixes."""
+    out = []
+    by_night: dict = {}
+    for key, g in rows.items():
+        by_night.setdefault(g.night, []).append(key)
+    for key, g in list(rows.items()):
+        if g.kind != "target" or not g.label or g.label.startswith("RA "):
+            continue
+        cut = norm_name(g.label)
+        if len(cut) < CUT_MIN_CHARS:
+            continue
+        fr = [f for f in g.frames if id(f) not in taken and norm_name(f.obj) == cut]
+        if not fr:
+            continue
+        if any(_is_name(t, cut, plan.targets) for t in plan.targets):
+            continue                                  # the library has this very name: not cut
+        cra, cdec = _center(fr)
+        cands: dict = {}                              # full matched name → (label to file under, ra, dec)
+        for t in plan.targets:
+            for nm in {t.name, t.obj}:
+                k = norm_name(nm or "")
+                if len(k) > len(cut) and k.startswith(cut):
+                    cands.setdefault(k, (_lib_label(t, plan.targets), t.ra, t.dec))
+        for k2 in by_night.get(g.night, []):
+            o = rows[k2]
+            if o is g or o.kind != "target" or o.label.startswith("RA "):
+                continue
+            k = norm_name(o.label)
+            if len(k) > len(cut) and k.startswith(cut):
+                ora, odec = _center(o.frames)
+                cands.setdefault(k, (o.label, ora, odec))
+        if len(cands) != 1:
+            continue                                  # none, or more than one name it could be: left as shot
+        label, tra, tdec = next(iter(cands.values()))
+        if cra is None or tra is None:
+            continue                                  # the pointing must agree: a name alone moves nothing
+        d = sep_deg(cra, cdec, tra, tdec)
+        if d > SPLIT_DEG:
+            continue
+        out.append((fr, g.label, label, label, cra, cdec, d, d, "cut"))
+    return out
 
 
 def _apply_fixes(plan: Plan, rows: dict, keep: set, moves: list) -> None:
@@ -1237,7 +1292,23 @@ def _apply_fixes(plan: Plan, rows: dict, keep: set, moves: list) -> None:
     for key in [k for k, g in rows.items() if not g.frames]:
         del rows[key]
     for g in rows.values():
-        moved = [f for f in g.frames if f.fixed_from]
+        cut = [f for f in g.frames if f.fixed_from and f.fix_kind == "cut"]
+        if cut:                                       # 1.2.0 (nit 4): a name the camera cut short
+            n = len(cut)
+            one = n == 1
+            names = ", ".join(sorted({f.fixed_from for f in cut}))
+            kept = [f for f in cut if not f.new_obj]
+            cp = "copy" if one else "copies"
+            how = (f"OBJECT set to the whole name in the library {cp}, the cut name kept as ORIGOBJ" if not kept else
+                   "OBJECT left as shot (a CHECKSUM card, or a name a header card cannot hold whole)"
+                   if len(kept) == n else
+                   f"OBJECT set to the whole name in the library copies, the cut name kept as ORIGOBJ ({len(kept)} "
+                   "left as shot: a CHECKSUM card)")
+            g.checks.append((f"{n} name{'' if one else 's'} fixed",
+                             f"{nof(n, 'light')} named {names} (the camera cut the name short) "
+                             f"{'is' if one else 'are'} filed with {g.label}, where {'it points' if one else 'they point'}"
+                             f"; {how}."))
+        moved = [f for f in g.frames if f.fixed_from and f.fix_kind != "cut"]
         if not moved:
             continue
         n = len(moved)
@@ -2841,8 +2912,10 @@ def _write_logs(plan: Plan, res: Result) -> None:
         for f in g.frames + g.flats:
             extra = ""
             if f.shot_as:
-                extra = (f"  (OBJECT was '{f.shot_as}', fixed to '{f.new_obj}' from the pointing; ORIGOBJ kept)"
-                         if f.new_obj else f"  (OBJECT '{f.shot_as}' kept, but it points elsewhere)")
+                how_ = "the camera cut the name short" if f.fix_kind == "cut" else "from the pointing"
+                extra = (f"  (OBJECT was '{f.shot_as}', fixed to '{f.new_obj}': {how_}; ORIGOBJ kept)"
+                         if f.new_obj else f"  (OBJECT '{f.shot_as}' kept as shot)" if f.fix_kind == "cut" else
+                         f"  (OBJECT '{f.shot_as}' kept, but it points elsewhere)")
             lines.append(f"    {f.kind:8s} {g.names.get(f.path) or os.path.basename(f.path)}{extra}")
         for _short, long in g.all_checks():
             lines.append(f"  check: {long}")

@@ -105,14 +105,22 @@ The right side shows the selected night:
   - **Sky level**, in ADU. On exposures under 5 s the strip says *Not judged*: such short frames show only the bias
     level, not the sky.
   - **Star size (HFR)**, the half-flux radius, in arcseconds when every frame's pixel scale is known (from its plate
-    solution, or from XPIXSZ and FOCALLEN), else in pixels.
+    solution, or from XPIXSZ and FOCALLEN), else in pixels. The strip's range (*2.2 to 4.8″*) runs from the smallest
+    to the largest star size of the night, unit and all, as the table's *(all …)* does. SHOBS-FLUX and SHOBS-P give
+    star size as **FWHM** (full width at half maximum), which is about **2 × HFR** for the same stars; a line under
+    the plots says so.
   - **Target peak**, the target's brightest raw pixel (a lone hot pixel left out), with the linear limit dashed.
 
   Cloud-hit frames are shaded orange in every strip; gray spans are gaps with no frames. A frame with too few stars
-  to measure gets a short orange mark at the top of the Starlight lost strip. Times are your computer's local time;
-  on a long span the ticks are every few hours or days.
+  to measure gets a short orange mark at the top of the Starlight lost strip. Times are your computer's local time,
+  and from 1.2.0 the plots say so (*Times: local (UTC−5)*); on a long span the ticks are every few hours or days.
 - **The checks table**: one line per check (Clouds, Sky level, Target on the frame, Target brightness, Star size, Star
-  shape, Gaps, Frames). Hover over a line to read all of it.
+  shape, Gaps, Frames). Hover over a line to read all of it. Every time in it (the Frames span, the worst cloud-hit
+  frame, gaps, the target leaving the frame) is your computer's local time: the Frames line says so
+  (*210 lights, 0.75 s, 18:49–20:44 local time (UTC−5)*), and so does the line under the Notes (*Times are local
+  (UTC−5). Checked 2026-12-11 01:52 UTC by …*: the time of the check itself is in UTC). **Star size** gives the range
+  of the middle 90 % of frames, so one odd frame does not stretch it, and the whole range when that differs
+  (*HFR 2.2–2.9″ on 90 % of frames (all 2.2–4.8″)*): the plot's range is the whole one.
 - **Notes**: things worth knowing that are not a reason to skip the night (stretched stars on a few frames, stars that
   grew). These are plain notes, apart from two with a ⚠ because they need you: *⚠ The target is off the frame on N
   frames.* (check the pointing before reducing) and *⚠ The target is at or over the linear limit on N frames.* (those
@@ -149,7 +157,11 @@ A frame is **cloud-hit** when it lost the Settings amount (0.5 mag, about 37 % o
 few stars of its own (under 3, or under a quarter of what the measured frames of its filter and exposure typically
 have) on a night where other frames could be measured: it lost more than can be measured. A frame that has stars but
 none of the night's (another field in the same folder, or a filter that shows few stars) is not cloud: it is left out,
-with a plain note. So is a frame with no exposure time (EXPTIME) when the others have one.
+with a plain note. So is a frame with no exposure time (EXPTIME) when the others have one. So are one to three frames
+at a pointing of their own, too few to judge there: on a night in one filter these are frames shot on one side of the
+meridian flip (or before a recenter), and the note says so (*3 frames shot on one side of the meridian flip, too few
+there to judge: not judged for clouds.*); with filters taking turns it names the filter (*… in a filter with too few
+frames at that pointing to judge …*).
 
 When at least half the frames carry a plate solution the night is matched on the sky, and a frame without one is left
 out of the cloud check (a plain note says how many). Otherwise the whole night is matched by the frames' shift on the
@@ -178,6 +190,8 @@ SHOBS-FLUX's camera profile for the frames' camera, gain, offset and binning, el
 The Target brightness line says where the limit came from, or why there is none: *SHOBS-FLUX has no camera profile
 for …*, *… has no linear limit yet*, and from 1.1.0 *the SHOBS-FLUX profile for … was written by a newer SHOBS-FLUX
 (the file is fine: update SHOBS-DATA to read it)* or *… could not be read (damaged: open it in SHOBS-FLUX)*.
+When SIMBAD does not know the name on the frames but does know the name of the library folder they were filed in
+(from 1.2.0: frames shot as *AALMi* in the folder *AA LMi*), the folder's name is used, and the results file names it.
 When the target can't be placed (no J-coordinates and no answer from SIMBAD, or frames with no plate solution), these
 checks say *Not judged* and why. That is never a fault of the night.
 
