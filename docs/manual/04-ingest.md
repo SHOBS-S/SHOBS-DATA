@@ -63,7 +63,8 @@ SHOBS-DATA reads every FITS file (`.fit`, `.fits`, `.fts`) in the source and eve
 - your library's own folders, if the library happens to be inside the source (a note says so).
 
 The line under **Source** then says what it found, for example *E:\  (ASISSD): 506 FITS files to copy, 21.4 GB*. When
-a flat set goes with two targets it is copied to both, and the line adds how many copies that makes.
+a flat set goes with two targets it is copied to both, and the line adds how many copies that makes (two rows going
+to one night folder share it there, as one copy).
 
 > **Note:** A source inside the library's own folders (Exoplanet, Variables, Discovery, Darks, Bias, Unsorted), or the
 > library itself, cannot be scanned: **Scan** is grayed and says why. A capture folder elsewhere on the library's drive
@@ -257,7 +258,8 @@ order they were taken, by name and by place (the plate solution, else RA/DEC):
    other and the folder goes. When a file (not a folder) in the whole name's folder has a night's name, that night
    cannot be merged: a ⚠ note says *… cannot be merged whole into the folder of the whole name, …: a file stands
    where a folder would go (…). Move or rename that file, then scan again.* The brackets give the file's place below
-   the whole name's folder (such as *10Dec26*). Until it is moved, that is the only note for the folder.
+   the whole name's folder (such as *10Dec26*). Until it is moved, the *holds only files that are already in…* note
+   is not shown for that folder (nights a merge can move are still offered).
 
    Lights may already be in the whole name's folder with the name as shot: a night ingested with the cut-name fix
    unticked, a night brought in by **Merge cut-name folders…**, or lights with a CHECKSUM card. Scanning the same
@@ -266,11 +268,15 @@ order they were taken, by name and by place (the plate solution, else RA/DEC):
    so the fix is left off for them and the copy finds them there (Name fixes… shows them)*), so the copy finds them
    already there instead of failing on them. New lights of the same run, shot after that ingest, still get their fix,
    in the same row. Lights carried onto that run (named for the last target, shot at the star's place) go to that
-   row too, with the OBJECT their copies already have. The night's `ingest_log.txt` marks each kept light *(OBJECT '…' kept as shot)*, and **Ingest history…** says
-   *already in the whole name's folder with the name as shot*. In **Name fixes…** those lights are a grayed row
-   (**Filed as**: the whole name, *(already in the library, OBJECT as shot)*) that cannot
-   be ticked, whatever you tick for the rest. Lights ingested the ordinary way (fix on) are found as they are: the
-   fix stays on.
+   row too, with the OBJECT their copies already have (in **Name fixes…** their **Filed as** cell adds *(OBJECT …, as
+   in the library)*). The night's `ingest_log.txt` marks each kept light *(OBJECT '…' kept as shot)*, and **Ingest
+   history…** says *already in the whole name's folder with the name as shot*. In **Name fixes…** those lights are a
+   grayed row (**Filed as**: the whole name, *(already in the library, OBJECT as shot)*) whose tick cannot be
+   changed, whatever you tick for the rest. Lights ingested the ordinary way (fix on) are found as they are: the fix
+   stays on. If you untick the fix for such lights later, the library already has them under the whole name, so the
+   fix stays on for them: a grayed, ticked row (*(already in the library under the whole name)*) and the note *N
+   lights with a name the camera cut short are already in the whole name's folder under the whole name (an earlier
+   ingest with the fix on), so the fix stays on for them and the copy finds them there (Name fixes… shows them).*
 
 Nothing else moves: lights of the right name, going back to a target after a carried run or after a long pause, two
 names shot at one place, a target revisited later in the night, a meridian flip, dithering, a comet whose library

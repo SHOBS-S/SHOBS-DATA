@@ -1046,9 +1046,9 @@ class NameFixDialog:
         intro.append("Each group is filed as the last column says; untick one to file it by its name as shot "
                      "instead.")
         if any(fx.library for fx in plan.fixes):      # Fable D120R4-2
-            intro.append("A grayed row is already in the library with the name as shot (an earlier ingest with the "
-                         "fix unticked, a merged night, or a CHECKSUM card), so it stays as shot and cannot be "
-                         "ticked.")
+            intro.append("A grayed row is already in the library as its last column says (an earlier ingest, a "
+                         "merged night, or a CHECKSUM card), so it is filed the same way again and its tick cannot "
+                         "be changed.")
         ttk.Label(body, text=" ".join(intro),
                   style="Card.TLabel", wraplength=px(app, 820), justify=tk.LEFT).pack(anchor="w", fill=tk.X)
         holder = ttk.Frame(body, style="Card.TFrame")
@@ -1099,7 +1099,11 @@ class NameFixDialog:
                      + ("\n(the name cut short)" if fx.kind == "cut" else
                         f"\n{fx.off_deg:.1f}° from your library's {fx.shot_as}" if fx.kind == "first" else
                         f"\n{fx.off_deg:.1f}° from the {fx.shot_as} lights before"),
-                     (f"{fx.filed_as}\n(already in the library, OBJECT as shot)" if fx.library else
+                     (f"{fx.filed_as}\n(already in the library under the whole name)" if fx.lib_fixed else
+                      f"{fx.filed_as}\n(already in the library, OBJECT as shot)" if fx.library else
+                      f"{fx.filed_as}\n(OBJECT {fx.new_obj}, as in the library)"          # Fable D120R7-5
+                      if fx.new_obj and fx.new_obj != fx.filed_as and fx.kind != "cut" and
+                      ingest.is_cut_of(fx.new_obj, fx.filed_as) else
                       fx.filed_as + ("\n(OBJECT left as shot)" if not fx.new_obj else
                                     "" if not fx.kept_obj else
                                     "\n(OBJECT left as shot)" if fx.kept_obj >= len(fx.paths) else
@@ -1612,8 +1616,8 @@ class IngestPage:
         """Another target's ticked flat set holds frames of st (N3: an unticked one does not count)."""
         ids = {id(f) for f in st.frames}
         for o in self.plan.groups if self.plan else []:
-            if o is g or o.kind != "target":
-                continue
+            if o is g or o.kind != "target" or ingest.folder_key(o) == ingest.folder_key(g):
+                continue                                 # Fable D120R7-1: a row of the same folder is not another
             for x in ingest.flat_sets(o.view()[1]):
                 if self.is_on(o, x) and any(id(f) in ids for f in x.frames):
                     return True
