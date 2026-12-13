@@ -256,7 +256,8 @@ order they were taken, by name and by place (the plate solution, else RA/DEC):
    all that is left is a night's `ingest_log.txt`, the button is offered again, so the merge adds that log to the
    other and the folder goes. When a file (not a folder) in the whole name's folder has a night's name, that night
    cannot be merged: a ⚠ note says *… cannot be merged whole into the folder of the whole name, …: a file stands
-   where a night folder would go (…). Move or rename that file, then scan again.*
+   where a folder would go (…). Move or rename that file, then scan again.* The brackets give the file's place below
+   the whole name's folder (such as *10Dec26*). Until it is moved, that is the only note for the folder.
 
    Lights may already be in the whole name's folder with the name as shot: a night ingested with the cut-name fix
    unticked, a night brought in by **Merge cut-name folders…**, or lights with a CHECKSUM card. Scanning the same
@@ -264,7 +265,10 @@ order they were taken, by name and by place (the plate solution, else RA/DEC):
    name's folder with the name as shot (an earlier ingest with the fix unticked, a merged night, or a CHECKSUM card),
    so the fix is left off for them and the copy finds them there (Name fixes… shows them)*), so the copy finds them
    already there instead of failing on them. New lights of the same run, shot after that ingest, still get their fix,
-   in the same row. In **Name fixes…** those lights are a grayed row (*already in the library as shot*) that cannot
+   in the same row. Lights carried onto that run (named for the last target, shot at the star's place) go to that
+   row too, with the OBJECT their copies already have. The night's `ingest_log.txt` marks each kept light *(OBJECT '…' kept as shot)*, and **Ingest history…** says
+   *already in the whole name's folder with the name as shot*. In **Name fixes…** those lights are a grayed row
+   (**Filed as**: the whole name, *(already in the library, OBJECT as shot)*) that cannot
    be ticked, whatever you tick for the rest. Lights ingested the ordinary way (fix on) are found as they are: the
    fix stays on.
 

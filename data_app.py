@@ -1099,7 +1099,7 @@ class NameFixDialog:
                      + ("\n(the name cut short)" if fx.kind == "cut" else
                         f"\n{fx.off_deg:.1f}° from your library's {fx.shot_as}" if fx.kind == "first" else
                         f"\n{fx.off_deg:.1f}° from the {fx.shot_as} lights before"),
-                     (f"{fx.shot_as}\n(already in the library as shot)" if fx.library else
+                     (f"{fx.filed_as}\n(already in the library, OBJECT as shot)" if fx.library else
                       fx.filed_as + ("\n(OBJECT left as shot)" if not fx.new_obj else
                                     "" if not fx.kept_obj else
                                     "\n(OBJECT left as shot)" if fx.kept_obj >= len(fx.paths) else
@@ -3370,7 +3370,9 @@ class LogPage:
             for x in e.get("name_fixes", []):
                 obj = f", OBJECT now '{x.get('object')}'" if x.get("on") and x.get("object") else ""
                 if x.get("kind") == "cut":                # Fable D120-12: said as what it is
-                    how = "filed under the whole name" if x.get("on") else "kept under the cut name (unticked)"
+                    how = ("filed under the whole name" if x.get("on") else       # Fable D120R6-4
+                           "already in the whole name's folder with the name as shot" if x.get("library") else
+                           "kept under the cut name (unticked)")
                     out.append(f"Name fix {x.get('night', '')}: {x.get('frames')} light(s) named '{x.get('shot_as')}' "
                                f"(the camera cut the name short) are {x.get('filed_as')}: {how}{obj}")
                     continue
