@@ -1,4 +1,4 @@
-# SHOBS-DATA User's Manual (version 1.1.0)
+# SHOBS-DATA User's Manual (version 1.2.0)
 
 **Shiloh Hill Observatory Data Ingest and Library (SHOBS-DATA)**
 *Brings each night's frames into your library, every copy proven against its original.*

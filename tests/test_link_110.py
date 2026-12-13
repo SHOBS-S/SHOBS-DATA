@@ -10,7 +10,7 @@ import shobs_data_link as link
 
 
 def test_version():
-    assert link.SHOBS_DATA_LINK_VERSION == "1.2.0"
+    assert link.SHOBS_DATA_LINK_VERSION == "1.2.1"
 
 
 @pytest.mark.parametrize("name", ["29Nov26", "29-30Nov26", "17-18Oct 26", "30Nov-1Dec26", "30Dec26-1Jan27",
