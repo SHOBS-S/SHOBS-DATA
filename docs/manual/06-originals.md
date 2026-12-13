@@ -16,9 +16,15 @@ not copied and stay too, and so does a flat set copied to one target but unticke
 how many of each).
 
 - **Keep them** is the first choice, and the answer for Enter, Escape or closing the window. Nothing is deleted.
-- **Delete the 506 originals** deletes exactly those files from the source. The busy bar says *Checking each copy
-  again and deleting the originals: 120 of 506…*, and the status strip then says *✔ Deleted 506 originals from the source.* **Cancel**
-  stops between files (*Stopped: 120 originals deleted, 386 kept.*).
+- **Delete the 506 originals** deletes exactly those files from the source. From 1.2.0 this runs **in the
+  background**: the status strip says *Deleting the originals in the background: each copy and its original are read
+  again first. The other pages can be used meanwhile.*, and the busy bar says *Checking each copy again and deleting
+  the originals: 120 of 506…*. While it runs you can use the Catalog, the Quality check (Run checks too) and the
+  Settings page; only the Ingest page (Browse…, Zip…, Scan, Copy and verify) and **Use this library** wait (*Wait: the
+  originals are still being deleted (the busy bar shows how far).*), since they could touch the same source or library.
+  When it is done the status strip says *✔ Deleted 506 originals from the source.* **Cancel** on the Ingest page stops
+  between files (*Stopped: 120 originals deleted, 386 kept.*), and closing the window asks first, then stops it the
+  same way.
 
 Just before deleting each original, SHOBS-DATA looks again for its copy in the library, at the size it was proven at
 (the original's size, or a little more for a light whose OBJECT was fixed). If a
@@ -27,8 +33,12 @@ copy has gone (moved by hand in the meantime, say), that original is kept.
 From 1.1.0 it also **reads each copy again from the library drive, and the original a second time**, and both must
 still give the SHA-256 checksum the copy was proven at. The first read-back during the copy may have come from the
 computer's memory rather than the drive, and one bad read of the original (a flaky card reader or cable) would have
-been copied faithfully; this second, separate reading catches both. It makes deleting take about as long again as
-the copy's reading did (the busy bar says *Checking each copy again and deleting the originals: 120 of 506…*). That is SHOBS-DATA doing its job, not a
+been copied faithfully; this second, separate reading catches both. From 1.2.0 the copy (on the library drive) and
+the original (on the source) are read **side by side**, so each file takes as long as the slower of the two drives
+rather than both one after the other; both checks are made exactly as before. Each copy and each delete also writes
+one line to `data.log` with what each drive took (*copy and verify: … source read …, library write …, read back …*;
+*delete originals: … copies read again …, originals read again …*), so a slow card reader or cable shows up in
+numbers. Whatever it finds is SHOBS-DATA doing its job, not a
 failure, so it is said in plain words:
 *Deleted 290 originals from the source. 101 originals kept on the source: their library copies were moved or changed
 after the copy was proven, so SHOBS-DATA would not delete them.* Only an

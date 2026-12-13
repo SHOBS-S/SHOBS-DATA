@@ -599,20 +599,38 @@ class Jobs:
         self.active = 0
         self.label = ""
         self.cancel = threading.Event()
+        # 1.2.0 (SHOBS-DATA #5): deleting the originals runs beside everything else (its two re-checks per file take
+        # minutes on a big night): it holds back only what could touch a source (Ingest) or the library choice
+        self.bg_active = 0
+        self.bg_label = ""
+        self.bg_cancel = threading.Event()
         self._poll()
 
     @property
     def busy(self) -> bool:
         return self.active > 0
 
-    def run(self, work, done, label: str, clear_status: bool = False):
+    @property
+    def deleting(self) -> bool:
+        """The originals are being deleted (a background job)."""
+        return self.bg_active > 0
+
+    def run(self, work, done, label: str, clear_status: bool = False, background: bool = False):
         """work(step, cancel) runs in a thread; done(result, exc) runs here. clear_status: a job the user started
         (scan, copy, delete, Run checks, Check again, Add folder) clears a plain leftover line; a background read
-        never does, or it would wipe the answer a job just gave (shots 1.0.0: 'Checked 3 nights' vanished)."""
-        self.active += 1
-        self.label = label
-        self.cancel = threading.Event()
-        cancel = self.cancel
+        never does, or it would wipe the answer a job just gave (shots 1.0.0: 'Checked 3 nights' vanished).
+        background (1.2.0, #5): the job does not make the app busy (other pages and jobs go on); it has its own
+        cancel (bg_cancel) and shows on the busy bar beside any other job."""
+        if background:
+            self.bg_active += 1
+            self.bg_label = label
+            self.bg_cancel = threading.Event()
+            cancel = self.bg_cancel
+        else:
+            self.active += 1
+            self.label = label
+            self.cancel = threading.Event()
+            cancel = self.cancel
         tok = self.app.busy_bar.begin(label + "…")
         # the bar's words take over from a plain leftover line (3 Dec shots: 'X goes to …' sat beside 'Copying …')
         try:
@@ -626,10 +644,10 @@ class Jobs:
 
         def target():
             try:
-                self.q.put(("done", (done, tok), (work(step, cancel), None)))
+                self.q.put(("done", (done, tok, background), (work(step, cancel), None)))
             except Exception as exc:
                 settings.log(f"{label} failed: {exc!r}\n{traceback.format_exc()}")
-                self.q.put(("done", (done, tok), (None, exc)))
+                self.q.put(("done", (done, tok, background), (None, exc)))
         threading.Thread(target=target, daemon=True).start()
         self.app.refresh_gates()
 
@@ -646,8 +664,11 @@ class Jobs:
                     except Exception:
                         self.app.report_callback_exception(*sys.exc_info())
                     continue
-                done, tok = a
-                self.active -= 1
+                done, tok, bg = a
+                if bg:
+                    self.bg_active -= 1
+                else:
+                    self.active -= 1
                 self.app.busy_bar.end(tok)
                 try:
                     done(*b)
@@ -669,11 +690,11 @@ class Jobs:
         """Tests: pump the event loop until no job is running."""
         import time
         t0 = time.time()
-        while self.active and time.time() - t0 < timeout:
+        while (self.active or self.bg_active) and time.time() - t0 < timeout:
             self.app.update()
             time.sleep(0.02)
         self.app.update()
-        return not self.active
+        return not (self.active or self.bg_active)
 
 
 # ---- Settings (and the first run) -----------------------------------------------------------------------------------
@@ -879,6 +900,8 @@ class SettingsPage:
     def save_why(self) -> str:
         if self.app.jobs.busy:
             return "Wait for the running job to finish."
+        if self.app.jobs.deleting:
+            return DELETING_WHY
         p = self.library.get().strip()
         if not p:
             return "Pick the library folder first."
@@ -1134,10 +1157,12 @@ class IngestPage:
         self.source_entry.bind("<Return>", lambda _e: self.scan())
         self.browse_button = ttk.Button(row, text="Browse…", command=self.browse)
         self.browse_button.pack(side=tk.LEFT)
-        app.gates.add(self.browse_button, lambda: "Wait for the running job to finish." if app.jobs.busy else "")
+        app.gates.add(self.browse_button, lambda: "Wait for the running job to finish." if app.jobs.busy else
+                      DELETING_WHY if app.jobs.deleting else "")
         self.zip_button = ttk.Button(row, text="Zip…", command=self.browse_zip)
         self.zip_button.pack(side=tk.LEFT, padx=(px(f, 6), 0))
-        app.gates.add(self.zip_button, lambda: "Wait for the running job to finish." if app.jobs.busy else "",
+        app.gates.add(self.zip_button, lambda: "Wait for the running job to finish." if app.jobs.busy else
+                      DELETING_WHY if app.jobs.deleting else "",
                       "A zip of frames, such as a MicroObservatory (Exoplanet Watch) delivery")
         self.scan_button = ttk.Button(row, text="Scan", command=self.scan)
         self.scan_button.pack(side=tk.LEFT, padx=(px(f, 6), 0))
@@ -1192,7 +1217,7 @@ class IngestPage:
         app.gates.add(self.go_button, self.go_why)
         self.cancel_button = ttk.Button(btns, text="Cancel", command=self.cancel)
         self.cancel_button.pack(side=tk.LEFT, padx=(px(f, 8), 0))
-        app.gates.add(self.cancel_button, lambda: "" if app.jobs.busy else "Nothing is running.")
+        app.gates.add(self.cancel_button, lambda: "" if app.jobs.busy or app.jobs.deleting else "Nothing is running.")
         self.fixes_button = ttk.Button(btns, text="Name fixes…", command=self.show_fixes)
         self.fixes_button.pack(side=tk.LEFT, padx=(px(f, 24), 0))
         app.gates.add(self.fixes_button, self.fixes_why, "Lights named for one target but pointing at another")
@@ -1236,6 +1261,8 @@ class IngestPage:
     def scan_why(self) -> str:
         if self.app.jobs.busy:
             return "Wait for the running job to finish."
+        if self.app.jobs.deleting:
+            return DELETING_WHY
         if not self.app.prefs.get("library"):
             return "Choose your library first (Settings)."
         lib_there = self.app.probe.is_dir(self.app.prefs["library"])   # 1.1.0 (DATA-1): never scan without it
@@ -1632,6 +1659,8 @@ class IngestPage:
     def go_why(self) -> str:
         if self.app.jobs.busy:
             return "Wait for the running job to finish."
+        if self.app.jobs.deleting:
+            return DELETING_WHY
         if self.result is not None:
             return "Done. Scan again to copy more."
         if self.stopped:
@@ -1724,6 +1753,9 @@ class IngestPage:
             self.app.jobs.cancel.set()
             self.app.set_status("Calling off the scan…" if self.app.jobs.label.startswith("Scanning") else
                                 "Stopping after the current file…")
+        elif self.app.jobs.deleting:                     # 1.2.0 (#5): the background delete
+            self.app.jobs.bg_cancel.set()
+            self.app.set_status("Stopping the delete after the current file (the rest of the originals stay)…")
 
     def done(self, res, exc):
         self.running = False
@@ -1848,10 +1880,15 @@ class IngestPage:
             return
         paths, dests, sizes = list(res.verified_sources), dict(res.dests), dict(res.sizes)
         sums, osums = dict(res.copy_sums), dict(res.orig_sums)
+        logged = tuple(res.logged) if res.logged else ("", "")
+        # 1.2.0 (SHOBS-DATA #5): in the background, so the other pages (Catalog, Quality check, …) can be used while
+        # each copy and its original are read again; Ingest waits (it could touch the same source)
         self.app.jobs.run(lambda step, cancel: ingest.delete_originals(paths, dests, step, cancel, sizes=sizes,
                                                                        copy_sums=sums, orig_sums=osums),
-                          self.deleted,
-                          "Deleting the originals", clear_status=True)
+                          lambda got, exc: self.deleted(got, exc, logged),
+                          "Deleting the originals", clear_status=True, background=True)
+        self.app.set_status("Deleting the originals in the background: each copy and its original are read again "
+                            "first. The other pages can be used meanwhile.")
 
     def show_failed(self):
         res = self.result
@@ -1861,17 +1898,18 @@ class IngestPage:
                   "each original is still on the source. Fix what the reason says and scan again.",
                   [f"{path}  —  {why}" for path, why in res.failed])
 
-    def deleted(self, got, exc):
+    def deleted(self, got, exc, logged=("", "")):
         if exc is not None:
             self.app.set_status(f"✖ Deleting stopped: {exc}. Details are in {settings.log_path()}.")
             return
         n, kept = got
-        ingest.note_deleted(n, *(self.result.logged if self.result else ("", "")))
+        ingest.note_deleted(n, *logged)
         self.app.set_status(delete_words(n, kept))
         self.app.refresh_history()
 
 
 GUARD = "its copy in the library is not where it was proven"
+DELETING_WHY = "Wait: the originals are still being deleted (the busy bar shows how far)."
 
 
 def delete_words(n: int, kept: list) -> str:
@@ -4207,7 +4245,7 @@ class App(tk.Tk):
             return
         if not self.catalogue_page.keep_or_lose_note():
             return
-        if not self.jobs.busy or self.jobs.label == "Reading the library":
+        if (not self.jobs.busy or self.jobs.label == "Reading the library") and not self.jobs.deleting:
             self.jobs.cancel.set()                    # a library read just stops: nothing is written
             self.destroy()
             return
@@ -4217,10 +4255,11 @@ class App(tk.Tk):
         if key != "stop":
             return
         self.jobs.cancel.set()
+        self.jobs.bg_cancel.set()                     # 1.2.0 (#5): the background delete stops too
         self.set_status("Stopping after the current file, then closing…")
 
         def wait():
-            if self.jobs.busy:
+            if self.jobs.busy or self.jobs.deleting:
                 self.after(200, wait)
             else:
                 self.destroy()

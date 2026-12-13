@@ -23,7 +23,8 @@ only to tell you off afterwards.
 |---|---|
 | Ingest, Quality check, Catalog (sidebar) | *Choose your library first (Settings).* |
 | Ingest history… (Ingest) | *No ingests yet: every Copy and verify is listed here.* |
-| The other pages (sidebar), while a job runs | *Wait for the running job to finish.* (not while the Catalog reads the library: you can move between pages then) |
+| The other pages (sidebar), while a job runs | *Wait for the running job to finish.* (not while the Catalog reads the library: you can move between pages then) · 1.2.0: not while the originals are deleted either (that runs in the background) |
+| Browse…, Zip…, Scan, Copy and verify, Use this library, while the originals are deleted | *Wait: the originals are still being deleted (the busy bar shows how far).* (1.2.0: the delete runs in the background; Cancel on the Ingest page stops it between files) |
 | Scan | *Choose your library first (Settings).* · *Looking at the library…* · *The library … cannot be reached (is its drive plugged in?). Scan once it is there: …* · *Pick the source first (Browse…).* · *That source folder is not there (is the drive or camera plugged in?).* · *That zip is not there.* · *That folder is inside the library (Variables). Pick the SSD or capture folder.* · *That is the library itself. Pick the SSD or capture folder.* · *That is the ASIAIR's own … folder, which it needs: SHOBS-DATA never copies or deletes it. …* |
 | Copy and verify | *Pick the source first…* · *There is nothing to copy from this source.* · *Every row is unticked: tick the rows to copy.* · *The scan was called off: press Scan to read the source again.* · *Not enough room in the library: it needs … and … is free.* · *The library … cannot be reached.* · *Looking at the library…* · *Done. Scan again to copy more.* |
 | Open the library | *Choose your library first (Settings).* · *Looking for the library…* · *The library folder is not there (Settings).* |
@@ -138,6 +139,7 @@ only to tell you off afterwards.
 | ✖ *… old item(s) could not be moved, so the new set waits in …* | The old set could not be moved aside; the new set is in the `_staging_SHOBS-DATA` folder inside it. |
 | ✖ *… changed since the scan; nothing replaced* | A file in the Darks or Bias folder changed after the scan: scan again. |
 | *Called off: N files copied and verified before the stop; nothing half-copied was left.* | **Cancel** stopped it; the frames already done are in the library. |
+| *Deleting the originals in the background: each copy and its original are read again first. The other pages can be used meanwhile.* · *Stopping the delete after the current file (the rest of the originals stay)…* | 1.2.0: chapter 6. |
 | ✔ *Deleted N originals from the source.* · *Stopped: N originals deleted, K kept.* | Chapter 6. |
 | *Deleted M originals from the source. N originals kept on the source: their library copies were moved or changed after the copy was proven, so SHOBS-DATA would not delete them.* | A copy was moved or changed after copying (by hand, say): SHOBS-DATA keeps the original. Nothing is lost. |
 | ⚠ *N originals could not be deleted (…); they are still on the source.* | The computer would not delete them (in use, or read-only): they are still there. Delete them by hand if you want the room. |

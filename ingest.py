@@ -2267,8 +2267,33 @@ class Cancelled(Exception):
     pass
 
 
-def sha256_file(path: str, cancel=None) -> str:
+class Timer:
+    """1.2.0 (SHOBS-DATA #5, 'measure first'): seconds and bytes per part of the work, for one line in data.log after
+    each copy and each delete, so every real night measures its own drives (the source, the library). Parts may be
+    added to from two threads at once (the delete reads the copy and the original side by side)."""
+
+    def __init__(self):
+        self.parts: dict[str, list] = {}
+        self._lock = threading.Lock()
+
+    def add(self, part: str, seconds: float, nbytes: int = 0) -> None:
+        with self._lock:
+            got = self.parts.setdefault(part, [0.0, 0])
+            got[0] += seconds
+            got[1] += nbytes
+
+    def words(self) -> str:
+        out = []
+        for part, (secs, nbytes) in self.parts.items():
+            mb = nbytes / 1e6
+            out.append(f"{part} {secs:.1f} s" + (f", {mb:,.0f} MB, {mb / secs:,.0f} MB/s" if nbytes and secs > 0
+                                                  else ""))
+        return "; ".join(out)
+
+
+def sha256_file(path: str, cancel=None, timer: "Timer | None" = None, part: str = "") -> str:
     h = hashlib.sha256()
+    t0, n = time.perf_counter(), 0
     with open(path, "rb") as fh:
         while True:
             if cancel is not None and cancel.is_set():
@@ -2276,7 +2301,10 @@ def sha256_file(path: str, cancel=None) -> str:
             b = fh.read(CHUNK)
             if not b:
                 break
+            n += len(b)
             h.update(b)
+    if timer is not None:
+        timer.add(part, time.perf_counter() - t0, n)
     return h.hexdigest()
 
 
@@ -2353,7 +2381,7 @@ def fixed_bytes(src: str, new_obj: str, old_obj: str, cancel=None) -> tuple[byte
 
 
 def copy_verified(src: str, dst: str, cancel=None, fix: tuple[str, str] | None = None,
-                  proof: dict | None = None) -> tuple[str, str]:
+                  proof: dict | None = None, timer: "Timer | None" = None) -> tuple[str, str]:
     """Copy src to dst and prove the copy. Returns (state, why): state is 'copied', 'already' (an identical file was
     already there) or 'failed' (why says what; nothing is left at dst then, and an existing different file is never
     overwritten). The source and the destination being one file is a failure, never 'already'.
@@ -2380,21 +2408,36 @@ def copy_verified(src: str, dst: str, cancel=None, fix: tuple[str, str] | None =
             return "failed", "a different file with this name is already there (left as it is)"
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         h = hashlib.sha256()
+        t_read = t_write = 0.0
+        nb = 0
         with open(src, "rb") as fi, open(part, "wb") as fo:
             while True:
                 if cancel is not None and cancel.is_set():
                     raise Cancelled()
+                t0 = time.perf_counter()
                 b = fi.read(CHUNK)
+                t_read += time.perf_counter() - t0
                 if not b:
                     break
+                nb += len(b)
                 h.update(b)
+                t0 = time.perf_counter()
                 fo.write(b)
+                t_write += time.perf_counter() - t0
+            t0 = time.perf_counter()
             fo.flush()
             os.fsync(fo.fileno())
+            t_write += time.perf_counter() - t0
+        if timer is not None:                         # 1.2.0 (#5): what the source and the library drive each take
+            timer.add("source read", t_read, nb)
+            timer.add("library write", t_write, nb)
         if os.path.getsize(part) != os.path.getsize(src):
             raise OSError("the copy's size differs from the original's")
+        t0 = time.perf_counter()
         with open(part, "rb") as fh:
             back = fh.read()
+        if timer is not None:
+            timer.add("read back", time.perf_counter() - t0, len(back))
         if hashlib.sha256(back).hexdigest() != h.hexdigest():
             raise OSError("the copy read back differs from the original (checksum)")
         why = verify_fits(back)
@@ -2720,6 +2763,7 @@ def run(plan: Plan, step=None, cancel=None, replace: set | None = None, group_do
     replace = replace or set()
     res = Result()
     t0 = time.time()
+    timer = Timer()                                       # 1.2.0 (#5): measured on every real night
     step("Looking at the library")
     changed = library_changed(plan)
     if changed:                                       # DATA-1: a plan made from another library state copies nothing
@@ -2751,7 +2795,9 @@ def run(plan: Plan, step=None, cancel=None, replace: set | None = None, group_do
             dst = _dest_for(g, f, staging)
             fix = (f.new_obj, f.shot_as) if f.new_obj and f.kind == "light" else None
             proof: dict = {}
-            state, why = copy_verified(f.path, dst, cancel, fix, proof)
+            t_file = time.perf_counter()
+            state, why = copy_verified(f.path, dst, cancel, fix, proof, timer)
+            timer.add("in all", time.perf_counter() - t_file, f.size or 0)
             if state != "failed" and proof.get("copy"):
                 res.copy_sums[dst] = proof["copy"]
                 res.orig_sums[f.path] = proof["orig"]
@@ -2799,6 +2845,8 @@ def run(plan: Plan, step=None, cancel=None, replace: set | None = None, group_do
         res.held = res.files_ok - len(res.verified_sources)
         res.files_failed = len(bad)
         res.seconds = time.time() - t0
+        if timer.parts:
+            settings.log(f"copy and verify: {n} files in {res.seconds:.1f} s ({timer.words()})")
         # a dark or bias set kept out or not moved in: the dark check says what the library really has now
         out = {id(g) for g in plan.groups if g.kind in ("darks", "bias")
                and (g.state.startswith("Skipped") or g.state.startswith("✖") or not g.on)}
@@ -3036,9 +3084,18 @@ def note_deleted(n: int, when: str = "", source: str = "") -> None:
         settings.log(f"ingest log: {exc!r}")
 
 
-def original_sum(p: str, cancel=None) -> str:
+def original_sum(p: str, cancel=None, timer: "Timer | None" = None, part: str = "") -> str:
     """The SHA-256 a copy of p is proven against: of its unpacked bytes for a .FITS.gz, else of the file."""
-    return _gz_sha256(p, cancel)[0] if fitsinfo.is_gz(p) else sha256_file(p, cancel)
+    if fitsinfo.is_gz(p):
+        t0 = time.perf_counter()
+        got = _gz_sha256(p, cancel)[0]
+        if timer is not None:
+            try:
+                timer.add(part, time.perf_counter() - t0, os.path.getsize(p))
+            except OSError:
+                timer.add(part, time.perf_counter() - t0)
+        return got
+    return sha256_file(p, cancel, timer, part)
 
 
 REREAD_COPY = "its copy in the library read back differently from the disk just now: kept (check the library drive)"
@@ -3058,6 +3115,25 @@ def delete_originals(paths: list[str], dests: dict | None = None, step=None, can
     would have been copied faithfully. Returns (deleted, [(path, why) kept])."""
     kept, deleted = [], 0
     uniq = list(dict.fromkeys(paths))
+    timer = Timer()
+    t_all = time.perf_counter()
+    # 1.2.0 (SHOBS-DATA #5): the copy (on the library drive) and the original (on the source) are read again side by
+    # side, each on its own thread, so a file's two re-checks take as long as the slower drive, not both one after the
+    # other. Both checks are kept exactly as they were (John: no process workarounds).
+    from concurrent.futures import ThreadPoolExecutor
+    pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="recheck")
+    try:
+        deleted = _delete_each(uniq, dests, step, cancel, sizes, copy_sums, orig_sums, kept, timer, pool)
+    finally:
+        pool.shutdown(wait=True)
+        if uniq:
+            settings.log(f"delete originals: {deleted} deleted, {len(kept)} kept of {len(uniq)} in "
+                         f"{time.perf_counter() - t_all:.1f} s ({timer.words() or 'nothing read again'})")
+    return deleted, kept
+
+
+def _delete_each(uniq, dests, step, cancel, sizes, copy_sums, orig_sums, kept, timer, pool) -> int:
+    deleted = 0
     for i, p in enumerate(uniq):
         if cancel is not None and cancel.is_set():
             kept.extend((q, "not deleted: stopped") for q in uniq[i:])
@@ -3084,22 +3160,35 @@ def delete_originals(paths: list[str], dests: dict | None = None, step=None, can
                 kept.append((p, "its copy in the library is not where it was proven"))
                 continue
         if copy_sums is not None or orig_sums is not None:
-            try:
-                if any(sha256_file(c, cancel) != (copy_sums or {}).get(c) for c in copies):
-                    kept.append((p, REREAD_COPY))
-                    continue
-                if original_sum(p, cancel) != (orig_sums or {}).get(p):
-                    kept.append((p, REREAD_ORIG))
-                    continue
-            except Cancelled:
+            f_copy = pool.submit(lambda: [sha256_file(c, cancel, timer, "copies read again") for c in copies])
+            f_orig = pool.submit(original_sum, p, cancel, timer, "originals read again")
+            outcome = []
+            for fut in (f_copy, f_orig):              # wait for both, whatever the first one did
+                try:
+                    outcome.append(("ok", fut.result()))
+                except Cancelled:
+                    outcome.append(("stop", None))
+                except (OSError, EOFError, zlib.error) as exc:
+                    outcome.append(("err", exc))
+            if any(k == "stop" for k, _v in outcome):
                 kept.extend((q, "not deleted: stopped") for q in uniq[i:])
                 break
-            except (OSError, EOFError, zlib.error) as exc:
-                kept.append((p, f"could not be read again ({exc})"))
+            err = next((v for k, v in outcome if k == "err"), None)
+            if err is not None:
+                kept.append((p, f"could not be read again ({err})"))
                 continue
+            sums_c, sum_o = outcome[0][1], outcome[1][1]
+            if any(got != (copy_sums or {}).get(c) for c, got in zip(copies, sums_c)):
+                kept.append((p, REREAD_COPY))
+                continue
+            if sum_o != (orig_sums or {}).get(p):
+                kept.append((p, REREAD_ORIG))
+                continue
+        t0 = time.perf_counter()
         try:
             os.remove(p)
             deleted += 1
         except OSError as exc:
             kept.append((p, str(exc)))
-    return deleted, kept
+        timer.add("deleting", time.perf_counter() - t0)
+    return deleted
