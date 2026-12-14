@@ -186,19 +186,43 @@ def deep_ok(path: str) -> bool:
         return False
 
 
-PART_FILE = DEEP_FILE + ".part"
+
+
+
+def part_path(folder: str) -> str:
+    """This program's part-file (its process number in the name: two SHOBS programs fetching at once never share
+    one)."""
+    return os.path.join(folder, f"{DEEP_FILE}.{os.getpid()}.part")
+
+
+def sweep_parts(folder: str, older_than: float = 3600.0) -> None:
+    """Remove part-files left by a download cut off long ago (a program closed mid-download)."""
+    import time
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return
+    for n in names:
+        if n.startswith(DEEP_FILE) and n.endswith(".part"):
+            p = os.path.join(folder, n)
+            try:
+                if time.time() - os.path.getmtime(p) > older_than:
+                    os.remove(p)
+            except OSError:
+                pass
 
 
 def download_deep(data_dir: str, step=None, cancel=None, opener=None) -> str:
     """Fetch the faint-star file once into the shared SHOBS data folder, check its size and SHA-256, then put it in
-    place whole. It is written to one fixed part-file beside it (sky_deep.bin.part, replaced on the next try, so a
-    download cut off by closing the program never leaves a pile of pieces), then renamed. Returns its path. Raises
+    place whole. It is written to a part-file beside it (part_path; one left by a download cut off by closing the
+    program is replaced by the next try and swept after an hour), then renamed. Returns its path. Raises
     OSError / ValueError, or InterruptedError when called off."""
     import urllib.request
     folder = deep_dir(data_dir)
     os.makedirs(folder, exist_ok=True)
     dest = os.path.join(folder, DEEP_FILE)
-    tmp = os.path.join(folder, PART_FILE)
+    sweep_parts(folder)
+    tmp = part_path(folder)
     if not DEEP_SHA256 or not DEEP_BYTES:
         raise ValueError("this version knows no faint-star file to fetch")
     req = urllib.request.Request(DEEP_URL, headers={"User-Agent": "SHOBS-DATA"})

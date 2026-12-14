@@ -486,7 +486,7 @@ def test_page_fetches_the_faint_stars_once(app, monkeypatch, tmp_path):
         time.sleep(0.02)
     assert calls == [1] and isinstance(sp._deep, FakeDeep) and sp.note_var.get() == ""
     assert open(skymap.deep_path(settings.data_dir()), "rb").read() == good
-    assert not os.path.exists(os.path.join(skymap.deep_dir(settings.data_dir()), skymap.PART_FILE))
+    assert not [n for n in os.listdir(skymap.deep_dir(settings.data_dir())) if n.endswith(".part")]
     sp.set_view(348.5, 57.1, sp.view.whole_scale() * 200)
     assert calls == [1]                                          # once per PC
 
@@ -554,3 +554,46 @@ def test_open_in_catalog_resets_results(app):
     cp = app.catalogue_page
     assert cp.results.get() == "Any" and cp.find.get() in ("GSC 03308-00462", "2MASS J02481220+5052548")
     assert app.status_var.get().startswith("Showing ") and "also filed as" in app.status_var.get()
+
+
+def test_closing_never_restarts_the_download_and_a_bad_file_is_not_fetched_again(app, monkeypatch):
+    good = b"z" * 2000
+    monkeypatch.setattr(skymap, "DEEP_BYTES", len(good))
+    monkeypatch.setattr(skymap, "DEEP_SHA256", hashlib.sha256(good).hexdigest())
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+    calls = []
+    sp = _sky(app)
+    sp.opener = lambda req, timeout: calls.append(1) or Resp(good)
+
+    def bad(p):
+        raise ValueError("another layout")
+    monkeypatch.setattr(skymap, "DeepStars", bad)              # passes size and hash, yet cannot be read
+    sp.set_view(348.5, 57.1, sp.view.whole_scale() * 300)
+    import time
+    for _ in range(100):
+        app.update()
+        time.sleep(0.02)
+    assert calls == [1] and sp._deep_state == "failed"         # fetched once, not again and again
+    sp._deep_state = ""
+    sp.stop()                                                   # closing
+    sp.redraw(background=True)
+    app.update()
+    assert calls == [1] and sp._deep_state == ""                # no new download while closing
+
+
+def test_old_part_files_are_swept(tmp_path):
+    folder = skymap.deep_dir(str(tmp_path))
+    os.makedirs(folder)
+    old = os.path.join(folder, "sky_deep.bin.999.part")
+    new = os.path.join(folder, "sky_deep.bin.998.part")
+    for p in (old, new):
+        open(p, "wb").write(b"x")
+    os.utime(old, (1, 1))
+    skymap.sweep_parts(folder)
+    assert not os.path.exists(old) and os.path.exists(new)     # another program's fresh download is left alone

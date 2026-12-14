@@ -4668,6 +4668,7 @@ class SkyPage:
         self._deep_state = ""                      # "" / "fetching" / "failed" / "ok"
         self._deep_cancel = threading.Event()
         self._deep_thread = None
+        self._closing = False
         self.opener = None                         # tests: what fetches the faint-star file instead of the internet
         self._dirty = False
         self._job = None
@@ -4840,6 +4841,7 @@ class SkyPage:
             cp.library_changed()
         if cp.stale and not cp.read_why():
             cp.read()                              # the busy bar says 'Reading the library'; fill() follows
+        self._dirty = False                        # drawn now (fill draws), whatever changed while out of sight
         self.fill()
 
     def sky_data(self):
@@ -5205,7 +5207,7 @@ class SkyPage:
         return None
 
     def fetch_deep(self, force: bool = False):
-        if self._deep_state == "fetching" or (self._deep_state == "failed" and not force):
+        if self._closing or self._deep_state == "fetching" or (self._deep_state == "failed" and not force):
             return
         if not skymap.DEEP_SHA256 or (self.app.testing and self.opener is None):
             return                                    # tests never reach the internet (they give an opener)
@@ -5236,14 +5238,14 @@ class SkyPage:
         self.app.busy_bar.end(tok)
         self._deep_thread = None
         if err is None:
-            self._deep_state = ""
-            self.deep()
+            self._deep_state = "" if self.deep() is not None else "failed"   # never fetched again in a loop
         else:                                         # called off (closing): no note, try again next time
             self._deep_state = "" if isinstance(err, InterruptedError) else "failed"
         self.redraw(background=True)
 
     def stop(self):
-        """Closing: call the download off and give it a moment to remove its part-file."""
+        """Closing: call the download off (and never start another) and give it a moment to remove its part-file."""
+        self._closing = True
         self._deep_cancel.set()
         t = getattr(self, "_deep_thread", None)
         if t is not None:
@@ -5302,8 +5304,8 @@ class SkyPage:
             self.retry_link.configure(text="")
         if background or self._img is None:
             stars = skymap.stars_near(v, bright, deep)
-            # a big window (over about 2 megapixels) is drawn at half size and doubled: the same chart, quicker
-            step = 3 if quick else (2 if v.width * v.height > 2_000_000 else 1)
+            # a big window (over about 4 megapixels) is drawn at half size and doubled: the same chart, quicker
+            step = 3 if quick else (2 if v.width * v.height > 4_000_000 else 1)
             img = skymap.render(v, self._mw if self.show_mw.get() else None, stars, step=step)
             photo = tk.PhotoImage(master=c, data=skymap.ppm(img), format="PPM")
             if step > 1:
@@ -5493,6 +5495,10 @@ class SkyPage:
         y += 18
         k.create_rectangle(2, y - 6, 18, y + 6, outline="#c27c0e", fill="#ffe0b2", width=1.5, dash=(3, 2))
         k.create_text(24, y, text="No solve: mount position", anchor="w", font=f, fill=style.TEXT)
+        if any(not it[3]["fp"]["corners"] for g in self.groups for it in g["items"]):
+            y += 18                                   # only when such a night is on the map
+            k.create_rectangle(7, y - 3, 13, y + 3, outline="#c27c0e", width=1.5, dash=(2, 2))
+            k.create_text(24, y, text="No size in the header", anchor="w", font=f, fill=style.TEXT)
         k.configure(height=y + 10)
 
 
