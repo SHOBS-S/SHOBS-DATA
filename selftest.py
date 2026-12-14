@@ -290,6 +290,32 @@ def s3m4_ledger():
           and open(os.path.join(n.folder, ledger.LEDGER_FILE)).read() == "{damaged")
 
 
+def s3m6_sky():
+    """1.3.0: the Sky map's sums and bundled chart (no window, no internet)."""
+    from datetime import datetime, timezone
+    import skymap
+    h = {"NAXIS1": 6248, "NAXIS2": 4176, "CTYPE1": "RA---TAN", "CTYPE2": "DEC--TAN", "CRVAL1": 122.4153,
+         "CRVAL2": 44.4595, "CRPIX1": 2941.26, "CRPIX2": 1947.35, "CD1_1": 6.4722e-05, "CD1_2": -3.6531e-05,
+         "CD2_1": 3.6607e-05, "CD2_2": 6.4703e-05, "RA": 122.89797, "DEC": 44.370099, "XPIXSZ": 3.76,
+         "FOCALLEN": 2900, "ROTATOR": 209.5}
+    when = datetime(2026, 12, 12, 8, 44, tzinfo=timezone.utc)
+    fp = skymap.footprint(h, when)
+    check("a plate-solved frame is placed by its solve, centred on the frame (not on CRVAL), 28' x 19'",
+          fp["by"] == "solve" and 0.5 < float(skymap.separation(fp["ra"], fp["dec"], 122.4153, 44.4595)) * 60 < 2
+          and abs(fp["w"] * 60 - 27.9) < 0.3 and abs(fp["h"] * 60 - 18.6) < 0.3)
+    mount = skymap.footprint({k: v for k, v in h.items() if not k.startswith(("C", "A_", "B_"))}, when)
+    check("without a solve, the mount's position of date is brought to J2000 (within 3' of the solve)",
+          mount["by"] == "mount" and float(skymap.separation(mount["ra"], mount["dec"], fp["ra"], fp["dec"])) * 60 < 3)
+    ra, dec, mag = skymap.load_bright()
+    lines, mw = skymap.load_lines(), skymap.load_milky_way()
+    check("the bundled sky chart reads: stars to magnitude 8, constellation figures, Milky Way",
+          len(ra) > 40000 and mag.max() <= 8.0 and len(lines["names"]) == 89 and mw.shape == (360, 720))
+    v = skymap.View(300, 160)
+    x, y, _ = v.forward(10.0, 20.0)
+    r, d, ok = v.inverse(x, y)
+    check("the map's projection goes there and back", bool(ok) and float(skymap.separation(r, d, 10.0, 20.0)) < 1e-6)
+
+
 def s4_window():
     if os.name != "nt" and not os.environ.get("DISPLAY"):
         say("  (no display here: skipped)")
@@ -419,6 +445,7 @@ def main() -> None:
     section("3c M3: the catalog", s3m3_catalogue)
     section("3d M4: the ledger", s3m4_ledger)
     section("3e M5: the quality check", s3m5_quality)
+    section("3f 1.3.0: the Sky map", s3m6_sky)
     section("4  The window", s4_window)
     section("5  Your settings and library (read only)", s5_yours)
     section("6  The shared files", s6_shared)

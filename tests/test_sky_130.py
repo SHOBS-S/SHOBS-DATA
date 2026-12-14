@@ -356,3 +356,28 @@ def test_deep_note_without_the_faint_catalog(app, monkeypatch):
     sp.set_view(348.5, 57.1, sp.view.whole_scale() * 300)
     assert sp.note_var.get().startswith("Stars to magnitude 8 shown here")
     assert not sp.note_var.get().startswith(("⚠", "✖"))
+
+
+def test_hover_drag_and_wheel(app):
+    sp = _sky(app)
+    g = sp.groups[0]
+    x, y, _ = sp.view.forward(g["ra"], g["dec"])
+
+    class E:
+        pass
+    e = E()
+    e.x, e.y = int(round(float(x))), int(round(float(y)))
+    sp.on_motion(e)
+    tips = [i for i in sp.canvas.find_withtag("tip") if sp.canvas.type(i) == "text"]
+    assert tips and data_app.group_names(g)[0] in sp.canvas.itemcget(tips[0], "text")
+    sp.wheel(e, 1)
+    assert sp.view.zoom == pytest.approx(1.5)
+    before = (sp.view.ra0, sp.view.dec0)
+    a, b = E(), E()
+    a.x, a.y, b.x, b.y = 300, 300, 380, 340
+    sp.on_press(a)
+    sp.on_drag(b)
+    sp.on_release(b)
+    assert (sp.view.ra0, sp.view.dec0) != before and sp.selected is None   # a drag pans, it never selects
+    sp.on_press(e)
+    sp.on_release(e)
