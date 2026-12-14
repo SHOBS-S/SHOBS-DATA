@@ -168,7 +168,7 @@ it); nothing from 1.2.0 is reused where the sidebar shows. New shots for chapter
 26. 12-sky-zoom.png: HD 219134 selected and Fit to target: its 40 nights as fields (some dashed), the Selected panel
     and its night list; faint stars showing (after the one-time download).
 
-1.3.0 reshoot done (14 Dec 2026, 15:06-15:55 EST, on e8bc4fa plus the two Sky map nits below, John's PC, 2884 x 1731,
+1.3.0 reshoot done (14 Dec 2026, 15:06-16:02 EST, on e8bc4fa plus the two Sky map nits below, John's PC, 2884 x 1731,
 data_shots rig). EVERY shot above was taken again in one session; nothing from 1.2.0 is reused. 25 images, all with
 the five-page sidebar and 'Version 1.3.0' (dialogs have none): 03-welcome, 03-welcome-filled (first-start home),
 04-ingest-ready, 04-work-dropdown (crop 1897 x 700 of the window from a whole-screen grab), 04-checks (rows + notes
@@ -197,7 +197,7 @@ Fable review of the two fixes: R1 NOT READY (a crossing found across the oval's 
 the left edge at 1.2x-3x; the grid test passed on the old code; slow per-point loops), R2 NOT READY (lines ending
 just short of the edge lost their numbers), R3 READY; every finding fixed (seam segments skipped, the old band rule
 kept as the fallback, label offsets scaled with style.px, star discs stamped with array slices). The three 12-sky
-shots were taken last, on the final code (15:55).
+shots were taken last, on the final code (16:02).
 Ingest shots used a new scratch library, W:\DATA shots\Library6: Bias = 5 bias 0006-0010 of 22 Aug from
 Library\Bias (same settings, so 'Replaces the old set'), Darks\.75 Sec = the SSD's 5 darks with GAIN rewritten
 100 -> 0 in the copies (so the darks row 'Asks before replacing'). The SSD ingest was copied into Library6 (Replace;
