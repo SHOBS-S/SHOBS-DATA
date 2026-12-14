@@ -4600,6 +4600,54 @@ def group_names(g: dict) -> list:
     return sorted((c.most_common(1)[0][0] for c in by_key.values()), key=str.lower)
 
 
+def edge_crossing(across, along, at: float, lo: float, hi: float, skip=None):
+    """Where a grid line drawn through points (across, along) crosses across == at: the along value there, found
+    between the two points on either side (linear), or None if it never crosses with lo < along < hi. skip marks
+    segments that are not drawn (the oval's back seam), which never count. For the Sky map's grid numbers: an RA line
+    is found where it crosses the bottom row (across = y, along = x), a Dec line where it crosses the left column
+    (across = x, along = y)."""
+    a = np.asarray(across, float)
+    b = np.asarray(along, float)
+    if len(a) < 2:
+        return None
+    a0, a1, b0, b1 = a[:-1], a[1:], b[:-1], b[1:]
+    ok = np.isfinite(a0) & np.isfinite(a1) & np.isfinite(b0) & np.isfinite(b1) & (a0 != a1)
+    with np.errstate(invalid="ignore", over="ignore"):
+        ok &= (a0 - at) * (a1 - at) <= 0
+    if skip is not None:
+        ok &= ~np.asarray(skip, bool)
+    k = np.nonzero(ok)[0]
+    if not len(k):
+        return None
+    with np.errstate(invalid="ignore", divide="ignore"):
+        bb = b0[k] + (b1[k] - b0[k]) * (at - a0[k]) / (a1[k] - a0[k])
+    inside = np.nonzero((bb > lo) & (bb < hi))[0]
+    return float(bb[inside[0]]) if len(inside) else None
+
+
+def near_edge(across, along, band: tuple, lo: float, hi: float, nearest_low: bool):
+    """For a grid line that ends or turns just short of the label row/column (Fable R2): the along value at its point
+    inside the band (band[0] < across < band[1], lo < along < hi) nearest the edge (the lowest across value when
+    nearest_low, else the highest), or None. The old rule, kept as the fallback to edge_crossing."""
+    a = np.asarray(across, float)
+    b = np.asarray(along, float)
+    with np.errstate(invalid="ignore"):
+        k = np.nonzero((a > band[0]) & (a < band[1]) & (b > lo) & (b < hi))[0]
+    if not len(k):
+        return None
+    i = k[np.argmin(a[k])] if nearest_low else k[np.argmax(a[k])]
+    return float(b[i])
+
+
+def seam_segments(v, x, lon):
+    """The segments of a projected line that jump across the oval's back seam (the same test _polyline uses to break
+    a line there): a grid number is never placed on one."""
+    jump = np.abs(np.diff(lon)) > math.pi * 0.9
+    if v.zoom <= 1.6:                                  # only there can a seam crossing look like a long jump
+        jump |= np.abs(np.diff(x)) > v.width * 0.6
+    return jump
+
+
 def field_color(f: dict, by: str, today: date | None = None) -> str:
     n = f["nights"][0]
     if by == "Age":
@@ -5307,7 +5355,8 @@ class SkyPage:
             stars = skymap.stars_near(v, bright, deep)
             # a big window (over about 4 megapixels) is drawn at half size and doubled: the same chart, quicker
             step = 3 if quick else (2 if v.width * v.height > 4_000_000 else 1)
-            img = skymap.render(v, self._mw if self.show_mw.get() else None, stars, step=step)
+            img = skymap.render(v, self._mw if self.show_mw.get() else None, stars, step=step,
+                                dot=style.ui_scale(c))     # 1.3.0 reshoot: stars sized for the screen's scaling
             photo = tk.PhotoImage(master=c, data=skymap.ppm(img), format="PPM")
             if step > 1:
                 photo = photo.zoom(step)
@@ -5367,32 +5416,44 @@ class SkyPage:
         for kind, val, pts in lines:
             self._polyline(v, pts, fill=col, width=1, tags="grid")
         f = style.font(8)
+
+        def p(n):                                     # offsets at the screen's scaling, like the 8 pt numbers
+            return style.px(c, n)
+
         if v.zoom <= 1.0001:
             for hh in range(0, 24, 2):
                 if hh == 12:
                     continue                          # the seam: both edges of the oval
                 x, y, _ = v.forward(hh * 15.0, 0.0)
-                c.create_text(float(x), float(y) + 9, text=f"{hh}h", fill=lab, font=f, tags="grid")
+                c.create_text(float(x), float(y) + p(9), text=f"{hh}h", fill=lab, font=f, tags="grid")
             for d in (-60, -30, 30, 60):
                 x, y, _ = v.forward(180.0 - 1e-6, d)
-                c.create_text(float(x) - 4, float(y), text=f"{d:+d}°", fill=lab, font=f, anchor="e", tags="grid")
+                c.create_text(float(x) - p(4), float(y), text=f"{d:+d}°", fill=lab, font=f, anchor="e", tags="grid")
             return
         # zoomed: numbers along the bottom (RA) and the left edge (Dec), where their lines meet the edges; seconds of
         # RA once the lines are closer than a minute
+        # 1.3.0 reshoot: where a line CROSSES the label row (bottom) or column (left), found between its points, so a
+        # line whose points step over the row (tens of pixels apart when zoomed in) still gets its number; never on a
+        # segment across the oval's back seam (Fable: a false Dec number at the left edge at 1.2x-3x)
         secs = any(abs(val * 4 - round(val * 4)) > 1e-6 for kind, val, _p in lines if kind == "ra")
         for kind, val, pts in lines:
-            ra = np.array([p[0] for p in pts], float)
-            dec = np.array([p[1] for p in pts], float)
-            x, y, _ = v.forward(ra, dec)
+            ra = np.array([p_[0] for p_ in pts], float)
+            dec = np.array([p_[1] for p_ in pts], float)
+            x, y, lon = v.forward(ra, dec)
+            seam = seam_segments(v, x, lon)
             if kind == "ra":
-                k = np.nonzero((y > v.height - 22) & (y < v.height - 6) & (x > 20) & (x < v.width - 20))[0]
-                if len(k):
-                    c.create_text(float(x[k[0]]), v.height - 10, text=skymap.ra_words(val, secs), fill=lab, font=f,
+                at = edge_crossing(y, x, v.height - p(14), p(20), v.width - p(20), skip=seam)
+                if at is None:                        # bottoms out just above the row
+                    at = near_edge(y, x, (v.height - p(22), v.height - p(6)), p(20), v.width - p(20), False)
+                if at is not None:
+                    c.create_text(at, v.height - p(10), text=skymap.ra_words(val, secs), fill=lab, font=f,
                                   tags="grid")
             else:
-                k = np.nonzero((x > 6) & (x < 60) & (y > 14) & (y < v.height - 24))[0]
-                if len(k):
-                    c.create_text(8, float(y[k[0]]) - 7, text=skymap.dec_words(val), fill=lab, font=f, anchor="w",
+                at = edge_crossing(x, y, p(12), p(14), v.height - p(24), skip=seam)
+                if at is None:                        # ends just short of the left column
+                    at = near_edge(x, y, (p(6), p(60)), p(14), v.height - p(24), True)
+                if at is not None:
+                    c.create_text(p(8), at - p(7), text=skymap.dec_words(val), fill=lab, font=f, anchor="w",
                                   tags="grid")
 
     def _constellations(self, v, c):

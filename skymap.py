@@ -606,9 +606,12 @@ def star_limit(view: View) -> float:
     return float(min(11.5, 6.0 + 2.6 * math.log10(max(z, 1.0)) + (1.5 if z > 12 else 0.0)))
 
 
-def render(view: View, mw: np.ndarray | None, stars, step: int = 1) -> np.ndarray:
+def render(view: View, mw: np.ndarray | None, stars, step: int = 1, dot: float = 1.0) -> np.ndarray:
     """The RGB picture (height x width x 3, uint8) of the oval, the Milky Way glow (when mw is given) and the stars
-    ((ra, dec, mag) arrays, already cut to what is near the view). step 2 draws at half size (while dragging)."""
+    ((ra, dec, mag) arrays, already cut to what is near the view). step 2 or 3 draws at a half or a third of the size
+    (a very big window, or while dragging), doubled or tripled after. dot: the screen's scaling (1.5 at 150 %, never
+    below 1), so a star is as big to the eye on a 4K screen as at 100 %."""
+    dot = max(1.0, float(dot))
     w, h = max(1, -(-view.width // step)), max(1, -(-view.height // step))     # (rounded up: no bare strip)
     ys, xs = np.mgrid[0:h, 0:w]
     ra, dec, inside = view.inverse((xs + 0.5) * step, (ys + 0.5) * step)
@@ -640,28 +643,27 @@ def render(view: View, mw: np.ndarray | None, stars, step: int = 1) -> np.ndarra
         x, y, smag = x[ok], y[ok], smag[ok]
         # brightness by magnitude; the brightest get a small disc
         b = np.clip(0.4 + (lim - smag) / 6.0, 0.4, 1.0).astype(np.float32)
-        rad = np.clip((0.35 + (lim - smag) * 0.32 + (0.3 if lim > 8.0 else 0.0)) / step, 0.0, 3.5)
+        rad = np.clip((0.35 + (lim - smag) * 0.32 + (0.3 if lim > 8.0 else 0.0)) * dot / step, 0.0, 3.5 * dot)
         xi, yi = x.astype(int), y.astype(int)
         star = np.array(STAR_RGB, np.float32)
         flat = img.reshape(-1, 3)
         idx = yi * w + xi
         base = flat[idx]
         flat[idx] = np.maximum(base, star * b[:, None])
+        # the bigger ones as soft discs, stamped a star at a time with array slices (Fable: at 150 % every star is
+        # a disc, so the old pixel-by-pixel loop cost about twice as long with a few thousand stars)
         for k in np.nonzero(rad >= 0.8)[0]:
-            r = rad[k]
+            r = float(rad[k])
             ri = int(math.ceil(r))
-            x0, y0 = xi[k], yi[k]
-            for dy in range(-ri, ri + 1):
-                yy = y0 + dy
-                if yy < 0 or yy >= h:
-                    continue
-                for dx in range(-ri, ri + 1):
-                    xx = x0 + dx
-                    if xx < 0 or xx >= w:
-                        continue
-                    f = max(0.0, min(1.0, r + 0.5 - math.hypot(dx, dy)))
-                    if f > 0:
-                        img[yy, xx] = np.maximum(img[yy, xx], star * b[k] * f)
+            x0, y0 = int(xi[k]), int(yi[k])
+            ya, yb = max(0, y0 - ri), min(h, y0 + ri + 1)
+            xa, xb = max(0, x0 - ri), min(w, x0 + ri + 1)
+            if ya >= yb or xa >= xb:
+                continue
+            dy, dx = np.mgrid[ya - y0:yb - y0, xa - x0:xb - x0]
+            f = np.clip(r + 0.5 - np.hypot(dx, dy), 0.0, 1.0).astype(np.float32)
+            patch = img[ya:yb, xa:xb]
+            np.maximum(patch, star[None, None, :] * (b[k] * f)[..., None], out=patch)
     return np.clip(img, 0, 255).astype(np.uint8)
 
 

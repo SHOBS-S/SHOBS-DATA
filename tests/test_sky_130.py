@@ -597,3 +597,168 @@ def test_old_part_files_are_swept(tmp_path):
     os.utime(old, (1, 1))
     skymap.sweep_parts(folder)
     assert not os.path.exists(old) and os.path.exists(new)     # another program's fresh download is left alone
+
+
+def test_edge_crossing_finds_lines_between_their_points():
+    ec = data_app.edge_crossing
+    # points 30 px apart straddle the label row at 100: the crossing is found between them
+    assert ec([70, 130], [10, 40], 100, 0, 200) == pytest.approx(25.0)
+    assert ec([70, 90], [10, 40], 100, 0, 200) is None                 # never reaches the row
+    assert ec([70, 130], [10, 40], 100, 30, 200) is None                # crosses outside lo..hi
+    assert ec([np.nan, 70, 130], [0, 10, 40], 100, 0, 200) == pytest.approx(25.0)
+    assert ec([np.inf, 70, 130], [0, 10, 40], 100, 0, 200) == pytest.approx(25.0)
+    assert ec([70, 100, 130], [10, 33, 40], 100, 0, 200) == pytest.approx(33.0)   # a point exactly on the row
+    assert ec([100, 100], [10, 40], 100, 0, 200) is None                # a flat segment on the row
+    # the first crossing is outside lo..hi, the second inside: the second
+    assert ec([70, 130, 70], [-50, -40, 60], 100, 0, 200) == pytest.approx(10.0)
+    # a seam jump never counts
+    assert ec([70, 130], [10, 40], 100, 0, 200, skip=[True]) is None
+    assert ec([5], [1], 100, 0, 200) is None
+
+
+def _bottom_and_left(c, v):
+    texts = [i for i in c.find_withtag("grid") if c.type(i) == "text"]
+    dec = [i for i in texts if "°" in c.itemcget(i, "text")]               # Dec numbers carry a degree sign
+    bottom = sorted(c.coords(i)[0] for i in texts if i not in dec)
+    left = [(c.itemcget(i, "text"), c.coords(i)[1]) for i in dec]
+    return bottom, left
+
+
+def _dense_crossings(v, kind_want, at, lo, hi, along_x):
+    """How many grid lines of one kind cross a row/column inside lo..hi: traced densely, seam segments left out."""
+    n = 0
+    for kind, val, pts in skymap.graticule(v):
+        if kind != kind_want:
+            continue
+        if kind == "ra":
+            dec = np.linspace(min(p[1] for p in pts), max(p[1] for p in pts), 4001)
+            ra = np.full_like(dec, val)
+        else:
+            ras = np.array([p[0] for p in pts])
+            ra = np.interp(np.linspace(0, len(ras) - 1, 4001), np.arange(len(ras)), np.unwrap(np.radians(ras)))
+            ra = np.degrees(ra) % 360.0
+            dec = np.full_like(ra, val)
+        x, y, lon = v.forward(ra, dec)
+        a, b = (y, x) if along_x else (x, y)
+        ok = np.isfinite(a[:-1]) & np.isfinite(a[1:]) & ((a[:-1] - at) * (a[1:] - at) <= 0) & (a[:-1] != a[1:])
+        ok &= ~(np.abs(np.diff(lon)) > math.pi * 0.9)
+        if v.zoom <= 1.6:
+            ok &= ~(np.abs(np.diff(x)) > v.width * 0.6)
+        k = np.nonzero(ok)[0]
+        bb = b[k] + (b[k + 1] - b[k]) * (at - a[k]) / (a[k + 1] - a[k])
+        n += bool(np.any((bb > lo) & (bb < hi)))
+    return n
+
+
+def test_zoomed_grid_numbers_every_line(app):
+    """1.3.0 reshoot: at about 43 deg across on a big window (Cassiopeia), the bottom row skipped 2h15m, 2h and 0h30m:
+    the RA lines' points stepped over the narrow label band. Every RA line that reaches the bottom now has its
+    number, evenly spaced (counted against a dense trace of each line, not against edge_crossing itself)."""
+    sp = _sky(app)
+    c = sp.canvas
+    v = skymap.View(2400, 1300, 15.0, 54.0, 2400 / 43.0 * 180.0 / math.pi)
+    c.delete("all")
+    sp._grid(v, c)
+    bottom, left = _bottom_and_left(c, v)
+
+    def p(n):
+        return data_app.style.px(c, n)
+
+    want = _dense_crossings(v, "ra", v.height - p(14), p(20), v.width - p(20), along_x=True)
+    assert want >= 12 and len(bottom) == want                 # the old band test found 2 of 15 here
+    gaps = np.diff(bottom)
+    assert gaps.max() < 1.3 * np.median(gaps)
+    assert len(left) == _dense_crossings(v, "dec", p(12), p(14), v.height - p(24), along_x=False) and len(left) >= 5
+
+
+@pytest.mark.parametrize("ra0, dec0, zoom", [(0.0, 20.0, 3.0), (15.0, 54.0, 2.0), (180.0, -30.0, 1.5),
+                                             (90.0, 0.0, 1.2)])
+def test_low_zoom_dec_numbers_are_never_put_on_the_seam(app, ra0, dec0, zoom):
+    """Fable S1: at 1.2x-3x a Dec line's jump across the oval's back seam 'crossed' the left column and got a false
+    number (-20 deg where the sky is about +20 deg). Every Dec number now sits where its own line meets the edge."""
+    sp = _sky(app)
+    c = sp.canvas
+    whole = skymap.View(1300, 700).whole_scale()
+    v = skymap.View(1300, 700, ra0, dec0, whole * zoom)
+    c.delete("all")
+    sp._grid(v, c)
+    _bottom, left = _bottom_and_left(c, v)
+    for text, y in left:
+        dec_here = float(v.inverse(np.array([data_app.style.px(c, 12)]), np.array([y + data_app.style.px(c, 7)]))[1][0])
+        val = next(val for kind, val, _p in skymap.graticule(v) if kind == "dec" and skymap.dec_words(val) == text)
+        assert abs(val - dec_here) < 2.0, (text, dec_here)
+
+
+def _lit(img):
+    return int((img.sum(axis=2) > sum(skymap.SKY_RGB) + 30).sum())
+
+
+def test_stars_are_sized_for_the_screens_scaling():
+    """1.3.0 reshoot: on a 4K screen at 150 % the faint stars were single dim pixels. dot = the screen's scaling makes
+    every star as big to the eye as at 100 %."""
+    v = skymap.View(400, 240, 348.22, 57.1, 400 / 1.7 * 180.0 / math.pi)
+    faint = (np.array([348.40]), np.array([57.2]), np.array([11.4]))
+    assert _lit(skymap.render(v, None, faint)) == 1                         # the reported symptom: one pixel
+    assert _lit(skymap.render(v, None, faint, dot=1.5)) > 1
+    both = (np.array([348.22, 348.40]), np.array([57.1, 57.2]), np.array([5.6, 11.4]))
+    one = skymap.render(v, None, both)
+    assert _lit(skymap.render(v, None, both, dot=1.5)) > _lit(one) * 1.8
+    assert np.array_equal(skymap.render(v, None, both, dot=0.5), one)       # never smaller than at 100 %
+
+
+def test_star_discs_match_the_pixel_by_pixel_drawing():
+    """Fable M2: the discs are stamped with array slices; the picture is the same as the old pixel-by-pixel loop's
+    (re-done here as the reference), stars at the edges included."""
+    v = skymap.View(300, 200, 348.22, 57.1, 300 / 1.7 * 180.0 / math.pi)
+    rng = np.random.default_rng(3)
+    ra = 348.22 + rng.uniform(-1.2, 1.2, 300)
+    dec = 57.1 + rng.uniform(-0.7, 0.7, 300)
+    mag = rng.uniform(4.0, 11.5, 300)
+    img = skymap.render(v, None, (ra, dec, mag), dot=1.5).astype(np.float32)
+    ref = skymap.render(v, None, (ra, dec, mag * 0 + 99), dot=1.5).astype(np.float32)   # the empty sky
+    lim = skymap.star_limit(v)
+    x, y, _ = v.forward(ra, dec)
+    ok = (x >= 0) & (x < 300) & (y >= 0) & (y < 200) & (mag <= lim)
+    star = np.array(skymap.STAR_RGB, np.float32)
+    for xx, yy, m in zip(x[ok], y[ok], mag[ok]):
+        b = np.float32(np.clip(0.4 + (lim - m) / 6.0, 0.4, 1.0))
+        r = min(3.5 * 1.5, max(0.0, (0.35 + (lim - m) * 0.32 + 0.3) * 1.5))
+        x0, y0 = int(xx), int(yy)
+        ref[y0, x0] = np.maximum(ref[y0, x0], star * b)
+        if r >= 0.8:
+            ri = int(math.ceil(r))
+            for dy in range(-ri, ri + 1):
+                for dx in range(-ri, ri + 1):
+                    if 0 <= y0 + dy < 200 and 0 <= x0 + dx < 300:
+                        f = max(0.0, min(1.0, r + 0.5 - math.hypot(dx, dy)))
+                        if f > 0:
+                            ref[y0 + dy, x0 + dx] = np.maximum(ref[y0 + dy, x0 + dx], star * b * f)
+    assert np.abs(img - np.clip(ref, 0, 255).astype(np.uint8)).max() <= 1
+
+
+def test_a_line_ending_just_short_of_the_edge_keeps_its_number(app):
+    """Fable R2: lines that end or turn a few pixels before the label column/row (no real crossing) lost the number
+    the old band rule gave them; the band rule is the fallback. 1300x700 on (15, +54) at 3x: the +40 deg line ends at
+    x = 15."""
+    sp = _sky(app)
+    c = sp.canvas
+    whole = skymap.View(1300, 700).whole_scale()
+    v = skymap.View(1300, 700, 15.0, 54.0, whole * 3.0)
+    c.delete("all")
+    sp._grid(v, c)
+    _bottom, left = _bottom_and_left(c, v)
+    assert "+40°" in [t for t, _y in left]
+    v = skymap.View(1300, 700, 0.0, 0.0, whole * 1.1)
+    c.delete("all")
+    sp._grid(v, c)
+    _bottom, left = _bottom_and_left(c, v)
+    assert sorted(t for t, _y in left) == sorted(["-30°", "+0°", "+30°"])
+    # RA lines that bottom out just above the row (meridians curving back up in a tilted view) keep their numbers
+    v = skymap.View(2400, 1300, 300.0, -25.0, skymap.View(2400, 1300).whole_scale() * 1.25)
+    c.delete("all")
+    sp._grid(v, c)
+    bottom, _left = _bottom_and_left(c, v)
+    assert len(bottom) == 7
+    assert data_app.near_edge([5, 30, 20], [100, 200, 300], (6, 60), 14, 676, True) == 300.0
+    assert data_app.near_edge([690, 680], [100, 200], (678, 694), 20, 1280, False) == 100.0
+    assert data_app.near_edge([100], [10], (6, 60), 14, 676, True) is None
