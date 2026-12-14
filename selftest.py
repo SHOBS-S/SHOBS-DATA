@@ -300,7 +300,7 @@ def s3m6_sky():
          "FOCALLEN": 2900, "ROTATOR": 209.5}
     when = datetime(2026, 12, 12, 8, 44, tzinfo=timezone.utc)
     fp = skymap.footprint(h, when)
-    check("a plate-solved frame is placed by its solve, centred on the frame (not on CRVAL), 28' x 19'",
+    check("a plate-solved frame is placed by its solve, centered on the frame (not on CRVAL), 28' x 19'",
           fp["by"] == "solve" and 0.5 < float(skymap.separation(fp["ra"], fp["dec"], 122.4153, 44.4595)) * 60 < 2
           and abs(fp["w"] * 60 - 27.9) < 0.3 and abs(fp["h"] * 60 - 18.6) < 0.3)
     mount = skymap.footprint({k: v for k, v in h.items() if not k.startswith(("C", "A_", "B_"))}, when)

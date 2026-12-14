@@ -14,7 +14,7 @@ and are **data, not code**: they are under their own licenses, not SHOBS-DATA's 
 
 David Nash (astronexus), https://codeberg.org/astronexus/athyg, licensed under the Creative Commons
 Attribution-ShareAlike 4.0 International License (https://creativecommons.org/licenses/by-sa/4.0/). AT-HYG combines
-the Tycho-2 and Hipparcos catalogues (ESA 1997, The Hipparcos and Tycho Catalogues, ESA SP-1200), Gaia Data Release 3,
+the Tycho-2 and Hipparcos catalogs (ESA 1997, The Hipparcos and Tycho Catalogues, ESA SP-1200), Gaia Data Release 3,
 the Yale Bright Star Catalog and the Gliese-Jahreiss catalog. This work has made use of data from the European Space
 Agency (ESA) mission Gaia (https://www.cosmos.esa.int/gaia), processed by the Gaia Data Processing and Analysis
 Consortium (DPAC, https://www.cosmos.esa.int/web/gaia/dpac/consortium). Funding for the DPAC has been provided by

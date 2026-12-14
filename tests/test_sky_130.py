@@ -40,13 +40,25 @@ SZ_LYN = {"SIMPLE": True, "BITPIX": 16, "NAXIS": 2, "NAXIS1": 6248, "NAXIS2": 41
 WHEN = datetime(2026, 12, 12, 8, 44, 18, tzinfo=timezone.utc)
 
 
+class _QuietWcs:
+    """Astropy's WCS with its FITSFixedWarning (DATE-OBS to MJD-OBS) kept quiet, here and in its calls."""
+
+    def __init__(self, hd):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            self.w = WCS(hd)
+
+    def all_pix2world(self, *a):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return self.w.all_pix2world(*a)
+
+
 def astropy_wcs(h):
     hd = fits.Header()
     for k, v in h.items():
         hd[k] = v
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        return WCS(hd)
+    return _QuietWcs(hd)
 
 
 def test_solved_footprint_matches_astropy():
@@ -380,5 +392,165 @@ def test_hover_drag_and_wheel(app):
     sp.on_drag(b)
     sp.on_release(b)
     assert (sp.view.ra0, sp.view.dec0) != before and sp.selected is None   # a drag pans, it never selects
+    x, y, _ = sp.view.forward(g["ra"], g["dec"])
+    e.x, e.y = int(round(float(x))), int(round(float(y)))
     sp.on_press(e)
     sp.on_release(e)
+    assert sp.selected is g                                     # a plain click selects
+
+
+def test_double_click_fits_and_keeps_the_target(app):
+    sp = _sky(app)
+    g = sp.groups[0]
+    x, y, _ = sp.view.forward(g["ra"], g["dec"])
+    class E:
+        pass
+    e = E()
+    e.x, e.y = int(round(float(x))), int(round(float(y)))
+    sp.on_press(e)
+    sp.on_release(e)                                            # first click: selects
+    sp.on_double(e)                                             # Tk's double-click: fits
+    sp.on_release(e)                                            # its release, in the new view: changes nothing
+    assert sp.selected is g and not sp.is_whole()
+
+
+def test_failed_read_keeps_its_message(app, lib):
+    sp = _sky(app)
+    os.rename(lib, lib + "_away")
+    try:
+        app.catalogue_page.stale = True
+        app.show_page(data_app.PAGES.index("Ingest"))
+        sp = _sky(app)
+        assert app.status_var.get().startswith("✖") and "is not there" in app.status_var.get()
+    finally:
+        os.rename(lib + "_away", lib)
+
+
+def test_seam_field_sizeless_night_and_hidden_pages(app):
+    sp = _sky(app)
+    cat = app.catalogue_page.cat
+    n0 = cat.nights[0]
+    import dataclasses
+    seam = dataclasses.replace(n0, target="Seam star", key="seamstar", folder="/x/seam", lights_dir="/x/seam/L",
+                               fp={"ra": 180.0, "dec": 0.0, "w": 7.0, "h": 5.0, "pa": 0.0, "by": "solve",
+                                   "corners": skymap.corners_from(180.0, 0.0, 7.0, 5.0, 0.0)})
+    nosize = dataclasses.replace(n0, folder="/x/ns", lights_dir="/x/ns/L", first=None, n_lights=9,
+                                 fp=dict(n0.fp, corners=[], w=0.0, h=0.0))
+    cat.nights += [seam, nosize]
+    sp.fill()
+    gs = next(g for g in sp.groups if "seamstar" in g["keys"])
+    assert any(k == gs["index"] and sp.canvas.type(i) == "oval" for i, k in sp.items.items())   # still a dot
+    g = next(g for g in sp.groups if any(f[3]["nights"][0] is nosize for f in g["items"]))
+    sp.select(g)
+    sp.fit_selected()
+    kinds = sorted(sp.canvas.type(i) for i, k in sp.items.items() if k == g["index"])
+    assert "polygon" in kinds and "rectangle" in kinds             # sized nights as fields, the other a mark
+    # hide a night, read the library again: still hidden
+    f = next(f for f in sp.fields if f["nights"][0].target == "HD219134")
+    f["show"] = False
+    sp.fill()
+    assert not next(x for x in sp.fields if x["nights"][0].target == "HD219134")["show"]
+    # out of sight, the page is not drawn
+    app.show_page(data_app.PAGES.index("Ingest"))
+    sp.redraw(background=True)
+    assert sp._dirty
+
+
+def test_page_fetches_the_faint_stars_once(app, monkeypatch, tmp_path):
+    good = b"z" * 2000
+    monkeypatch.setattr(skymap, "DEEP_BYTES", len(good))
+    monkeypatch.setattr(skymap, "DEEP_SHA256", hashlib.sha256(good).hexdigest())
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+    calls = []
+    sp = _sky(app)
+    sp.opener = lambda req, timeout: calls.append(1) or Resp(good)
+    class FakeDeep:
+        def __init__(self, p):
+            self.p = p
+
+        def near(self, *a):
+            return np.zeros(0), np.zeros(0), np.zeros(0)
+    monkeypatch.setattr(skymap, "DeepStars", FakeDeep)
+    sp.set_view(348.5, 57.1, sp.view.whole_scale() * 300)
+    for _ in range(100):
+        app.update()
+        if sp._deep is not None:
+            break
+        import time
+        time.sleep(0.02)
+    assert calls == [1] and isinstance(sp._deep, FakeDeep) and sp.note_var.get() == ""
+    assert open(skymap.deep_path(settings.data_dir()), "rb").read() == good
+    assert not os.path.exists(os.path.join(skymap.deep_dir(settings.data_dir()), skymap.PART_FILE))
+    sp.set_view(348.5, 57.1, sp.view.whole_scale() * 200)
+    assert calls == [1]                                          # once per PC
+
+
+def test_download_called_off_leaves_nothing(tmp_path, monkeypatch):
+    monkeypatch.setattr(skymap, "DEEP_BYTES", 3 << 20)
+    monkeypatch.setattr(skymap, "DEEP_SHA256", "0" * 64)
+    cancel = threading.Event()
+
+    class Slow:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self, n):
+            cancel.set()                                         # closing while the second block is on its way
+            return b"q" * n
+    with pytest.raises(InterruptedError):
+        skymap.download_deep(str(tmp_path), cancel=cancel, opener=lambda req, timeout: Slow())
+    assert os.listdir(skymap.deep_dir(str(tmp_path))) == []
+
+
+def test_odd_headers_are_safe():
+    t0 = __import__("time").time()
+    h = dict(SZ_LYN, A_ORDER=3000, B_ORDER=1e6)
+    assert skymap.footprint(h, WHEN)["by"] == "solve" and __import__("time").time() - t0 < 1.0
+    huge = {"NAXIS1": 650, "NAXIS2": 500, "RA": 10.0, "DEC": 10.0, "EQUINOX": 2000.0, "SCALE": 400.0}
+    fp = skymap.footprint(huge, WHEN)
+    assert fp["corners"] == [] and fp["w"] == 0                  # 72 deg across: not believable, placed only
+    assert skymap.footprint({"NAXIS1": 1e300, "NAXIS2": 5, "RA": 1.0, "DEC": 1.0}, WHEN) is None
+    nina = {"NAXIS1": 2048, "NAXIS2": 2048, "RA": 309.3, "DEC": 53.3, "EQUINOX": 2000.0, "XPIXSZ": 13.5,
+            "FOCALLEN": 4250.0, "ROTATOR": 314.99, "SWCREATE": "N.I.N.A. 3.1.2.9001 (x64)"}
+    assert skymap.footprint(nina, WHEN)["pa"] == 0.0             # another program's rotator angle is not used
+    nan_eq = {"NAXIS1": 100, "NAXIS2": 100, "RA": 10.0, "DEC": 10.0, "EQUINOX": float("nan")}
+    assert skymap.footprint(nan_eq, WHEN)["ra"] != 10.0           # an unreadable equinox: treated as of the date
+    eq1950 = skymap.footprint({"NAXIS1": 100, "NAXIS2": 100, "RA": 10.0, "DEC": 10.0, "EQUINOX": 1950.0}, WHEN)
+    c = SkyCoord(10 * u.deg, 10 * u.deg, frame=FK5(equinox="J1950")).transform_to(FK5(equinox="J2000"))
+    assert float(skymap.separation(eq1950["ra"], eq1950["dec"], c.ra.deg, c.dec.deg)) * 3600 < 2
+
+
+@pytest.mark.parametrize("extra", [{"LONPOLE": 170.0}, {"CRVAL2": 90.0}])
+def test_lonpole_matches_astropy(extra):
+    h = {k: v for k, v in SZ_LYN.items() if not k.startswith(("A_", "B_"))}
+    h.update(CTYPE1="RA---TAN", CTYPE2="DEC--TAN", **extra)
+    fp = skymap.footprint(h, WHEN)
+    w = astropy_wcs(h)
+    ref = w.all_pix2world([[0.5, 0.5], [6248.5, 0.5], [6248.5, 4176.5], [0.5, 4176.5]], 1)
+    sep = skymap.separation(ref[:, 0], ref[:, 1], np.array(fp["corners"])[:, 0], np.array(fp["corners"])[:, 1])
+    assert sep.max() * 3600 < 0.05
+
+
+def test_deep_grid_labels_show_seconds():
+    assert skymap.ra_words(121.6250, seconds=True) == "8h06m30s"
+    assert skymap.ra_words(121.5, seconds=True) == "8h06m"
+    assert skymap.ra_words(7.5) == "0h30m" and skymap.ra_words(359.999) == "0h"
+
+
+def test_open_in_catalog_resets_results(app):
+    sp = _sky(app)
+    app.catalogue_page.results.set("Reduced")
+    sp.select(next(g for g in sp.groups if "gsc0330800462" in g["keys"] or "2massj024812205052548" in g["keys"]))
+    sp.open_in_catalog()
+    cp = app.catalogue_page
+    assert cp.results.get() == "Any" and cp.find.get() in ("GSC 03308-00462", "2MASS J02481220+5052548")
+    assert app.status_var.get().startswith("Showing ") and "also filed as" in app.status_var.get()

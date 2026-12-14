@@ -1,12 +1,12 @@
 """SHOBS-DATA 1.3.0: the Sky map's sums, apart from the window (John, 14 Dec 2026).
 
-  * footprint(h): where one light frame looked, from its own header. With a plate solution (WCS) the centre and
+  * footprint(h): where one light frame looked, from its own header. With a plate solution (WCS) the center and
     corners come from the solution itself (TAN, with SIP when present), never from CRVAL alone (CRVAL is a reference
-    point, 2-11' from the centre on ASIAIR frames). Without one, the centre is the mount's RA/DEC (or
+    point, 2-11' from the center on ASIAIR frames). Without one, the center is the mount's RA/DEC (or
     MicroObservatory's target), brought to J2000 when it was written for the date (ASIAIR writes the mount's
     position of date and no EQUINOX), and the size is NAXIS x pixel size / focal length (XPIXSZ already includes the
     binning), or the program's own arcsec-per-pixel key when it writes one (MicroObservatory's IM_SCALE).
-  * the projection: a Hammer oval, east to the left as on the sky, centred where you look (whole sky: RA 0h on the
+  * the projection: a Hammer oval, east to the left as on the sky, centered where you look (whole sky: RA 0h on the
     middle line).
   * the bundled bright stars, constellation figures and Milky Way glow (skydata/), and the faint-star file that is
     downloaded once per PC into the shared SHOBS data folder (~/.shobs/sky/), for every SHOBS app to use.
@@ -186,31 +186,37 @@ def deep_ok(path: str) -> bool:
         return False
 
 
+PART_FILE = DEEP_FILE + ".part"
+
+
 def download_deep(data_dir: str, step=None, cancel=None, opener=None) -> str:
     """Fetch the faint-star file once into the shared SHOBS data folder, check its size and SHA-256, then put it in
-    place whole (a temp file beside it, then replace). Returns its path. Raises OSError / ValueError."""
-    import tempfile
+    place whole. It is written to one fixed part-file beside it (sky_deep.bin.part, replaced on the next try, so a
+    download cut off by closing the program never leaves a pile of pieces), then renamed. Returns its path. Raises
+    OSError / ValueError, or InterruptedError when called off."""
     import urllib.request
     folder = deep_dir(data_dir)
     os.makedirs(folder, exist_ok=True)
     dest = os.path.join(folder, DEEP_FILE)
+    tmp = os.path.join(folder, PART_FILE)
     if not DEEP_SHA256 or not DEEP_BYTES:
         raise ValueError("this version knows no faint-star file to fetch")
     req = urllib.request.Request(DEEP_URL, headers={"User-Agent": "SHOBS-DATA"})
-    fd, tmp = tempfile.mkstemp(prefix=".tmp_", dir=folder)
     digest = hashlib.sha256()
     got = 0
     try:
-        with os.fdopen(fd, "wb") as out, (opener or urllib.request.urlopen)(req, timeout=30) as resp:
+        with open(tmp, "wb") as out, (opener or urllib.request.urlopen)(req, timeout=30) as resp:
             while True:
                 if cancel is not None and cancel.is_set():
                     raise InterruptedError("called off")
                 block = resp.read(1 << 20)
                 if not block:
                     break
+                got += len(block)
+                if got > DEEP_BYTES:
+                    raise ValueError("the faint-star file that came is bigger than expected")
                 out.write(block)
                 digest.update(block)
-                got += len(block)
                 if step:
                     step(got)
         if got != DEEP_BYTES or digest.hexdigest() != DEEP_SHA256:
@@ -262,10 +268,13 @@ def _precession_matrix(t: float) -> np.ndarray:
     return rz(z) @ ry(theta) @ rz(zeta)
 
 
-def to_j2000(ra: float, dec: float, when: datetime) -> tuple:
-    """A mean position of date (the mount's, as ASIAIR writes it) brought back to J2000."""
-    jd = 2440587.5 + when.timestamp() / 86400.0
-    t = (jd - 2451545.0) / 36525.0
+def to_j2000(ra: float, dec: float, when: datetime | None = None, year: float | None = None) -> tuple:
+    """A mean position of date (the mount's, as ASIAIR writes it), or of a Julian epoch year, brought back to J2000."""
+    if year is not None:
+        t = (year - 2000.0) / 100.0
+    else:
+        jd = 2440587.5 + when.timestamp() / 86400.0
+        t = (jd - 2451545.0) / 36525.0
     v = unit(ra, dec)
     back = _precession_matrix(t).T @ v
     r, d = radec(back)
@@ -310,7 +319,7 @@ def _cd(h: dict):
 
 def _sip(h: dict, letter: str):
     order = _num(h, f"{letter}_ORDER")
-    if order is None:
+    if order is None or not 1 <= order <= 9:          # a damaged order (3000, 1e6) would stall the read: no SIP
         return []
     terms = []
     for p in range(int(order) + 1):
@@ -339,6 +348,12 @@ class Wcs:
         self.a = _sip(h, "A") if sip else []
         self.b = _sip(h, "B") if sip else []
         ra0, dec0 = np.radians(self.crval[0]), np.radians(self.crval[1])
+        # LONPOLE: 180 by default for TAN, but 0 when the reference point is the pole itself; another value turns the
+        # tangent plane about the reference point
+        lonpole = _num(h, "LONPOLE")
+        if lonpole is None:
+            lonpole = 0.0 if self.crval[1] >= 90.0 else 180.0
+        self._turn = math.radians(180.0 - lonpole)
         # native to celestial: the rotation that takes the tangent point to (ra0, dec0), north up (LONPOLE 180)
         self._r = np.array([[-math.sin(ra0), -math.sin(dec0) * math.cos(ra0), math.cos(dec0) * math.cos(ra0)],
                             [math.cos(ra0), -math.sin(dec0) * math.sin(ra0), math.cos(dec0) * math.sin(ra0)],
@@ -355,6 +370,9 @@ class Wcs:
         eta = self.cd[1, 0] * u + self.cd[1, 1] * v
         # gnomonic: the point on the tangent plane, then back onto the sphere (xi east, eta north)
         xr, er = np.radians(xi), np.radians(eta)
+        if self._turn:
+            c, sn = math.cos(self._turn), math.sin(self._turn)
+            xr, er = c * xr - sn * er, sn * xr + c * er
         vec = np.stack([xr, er, np.ones_like(xr)], axis=-1)
         vec = vec / np.linalg.norm(vec, axis=-1, keepdims=True)
         out = vec @ self._r.T
@@ -383,7 +401,7 @@ def _equinox(h: dict):
     for k in ("EQUINOX", "EPOCH"):
         v = h.get(k)
         if isinstance(v, (int, float)) and not isinstance(v, bool):
-            return float(v)
+            return float(v) if v == v and abs(v) != float("inf") else None
         if isinstance(v, str):
             m = _EPOCH_YEAR.search(v)
             if m:
@@ -403,11 +421,11 @@ def _mount_radec(h: dict):
 
 
 def footprint(h: dict, when: datetime | None = None, mobs: bool = False) -> dict | None:
-    """Where one frame looked: {ra, dec (the centre, J2000), corners [[ra, dec] x4 in pixel order], w, h (degrees
+    """Where one frame looked: {ra, dec (the center, J2000), corners [[ra, dec] x4 in pixel order], w, h (degrees
     across, along the frame's x and y), pa (degrees east of north of the frame's +y), by: 'solve' | 'mount'}.
     None when the header gives no position."""
     nx, ny = _num(h, "NAXIS1"), _num(h, "NAXIS2")
-    if not nx or not ny or nx < 2 or ny < 2:
+    if not nx or not ny or not (2 <= nx <= 200000 and 2 <= ny <= 200000):
         return None
     try:
         w = Wcs(h)
@@ -432,25 +450,31 @@ def footprint(h: dict, when: datetime | None = None, mobs: bool = False) -> dict
     if ra is None or dec is None or not (-90.0 <= dec <= 90.0):
         return None
     eq = _equinox(h)
-    if not mobs and when is not None and (eq is None or eq < 0 or abs(eq - 2000.0) > 0.5):
+    if not mobs and (eq is None or eq < 0 or abs(eq - 2000.0) > 0.01):
         try:
-            if eq is not None and eq > 1800.0:                  # an equinox stated as a year other than 2000
-                from datetime import timezone
-                when = datetime(int(eq), 1, 1, tzinfo=timezone.utc)
-            ra, dec = to_j2000(ra, dec, when)
+            if eq is not None and 1800.0 < eq < 2200.0:         # an equinox stated as a year other than 2000
+                ra, dec = to_j2000(ra, dec, year=eq)
+            elif when is not None:                              # none stated (ASIAIR) or 'JNOW': of the date
+                ra, dec = to_j2000(ra, dec, when)
         except (OverflowError, ValueError, OSError):
             pass
     scale = _scale_deg(h)
-    if scale is None:
-        scale = 0.0
-    wd, ht = nx * scale, ny * scale
-    rot = _num(h, "ROTATOR", "ROTATANG", "ROTANG", "POSANGLE")
-    # ASIAIR writes its solved image angle as ROTATOR: the frame's +y then points to position angle 180 - ROTATOR
-    # (checked on 87 of John's solved frames); a frame with no angle is drawn square to RA and Dec
+    wd, ht = (nx * scale, ny * scale) if scale else (0.0, 0.0)
+    if not (0.0 < wd <= 30.0 and 0.0 < ht <= 30.0):
+        scale, wd, ht = 0.0, 0.0, 0.0                           # no believable size: placed, but no field drawn
+    rot = _num(h, "ROTATOR") if is_asiair(h) else None
+    # the ASIAIR writes its solved image angle as ROTATOR: the frame's +y then points to position angle 180 - ROTATOR
+    # (checked on 87 of John's solved frames). Other programs' rotator angles are not known to mean the same (N.I.N.A.
+    # writes the rotator's own angle), so their frames, like any with no angle, are drawn square to RA and Dec.
     pa = (180.0 - rot) % 360.0 if rot is not None else 0.0
     corners = corners_from(ra, dec, wd, ht, pa) if scale else []
     return {"ra": round(float(ra), 6), "dec": round(float(dec), 6), "corners": corners, "w": round(wd, 5),
             "h": round(ht, 5), "pa": round(pa, 2), "by": "mount"}
+
+
+def is_asiair(h: dict) -> bool:
+    """A frame written by the ASIAIR (CREATOR 'ZWO 2600AIR', 'ZWO ASIAIR Mini'…)."""
+    return str(h.get("CREATOR") or "").strip().upper().startswith("ZWO")
 
 
 def _pa(ra1, dec1, ra2, dec2) -> float:
@@ -462,9 +486,9 @@ def _pa(ra1, dec1, ra2, dec2) -> float:
 
 
 def corners_from(ra: float, dec: float, w: float, h: float, pa: float) -> list:
-    """The four corners of a w x h degree frame centred on (ra, dec) whose +y points to position angle pa, in the
-    order a plate solution gives them (pixel (0,0), (nx,0), (nx,ny), (0,ny)); north up, east left on the sky
-    means +x points to pa + 90 deg... for a normal (not mirrored) image +x points to pa - 90."""
+    """The four corners of a w x h degree frame centered on (ra, dec) whose +y points to position angle pa, in the
+    order a plate solution gives them (pixel (0,0), (nx,0), (nx,ny), (0,ny)). As in a normal (not mirrored) image,
+    +x points to position angle pa - 90 (west of +y); a mirrored frame has the same rectangle."""
     r0, d0 = math.radians(ra), math.radians(dec)
     rot = np.array([[-math.sin(r0), -math.sin(d0) * math.cos(r0), math.cos(d0) * math.cos(r0)],
                     [math.cos(r0), -math.sin(d0) * math.sin(r0), math.cos(d0) * math.sin(r0)],
@@ -487,8 +511,8 @@ SQ2 = math.sqrt(2.0)
 
 
 class View:
-    """A Hammer oval centred on (ra0, dec0), scale = pixels per projection unit (the whole oval is 4*sqrt(2) units
-    wide), (cx, cy) the pixel at the centre. East is to the left."""
+    """A Hammer oval centered on (ra0, dec0), scale = pixels per projection unit (the whole oval is 4*sqrt(2) units
+    wide), (cx, cy) the pixel at the center. East is to the left."""
 
     def __init__(self, width: int, height: int, ra0: float = 0.0, dec0: float = 0.0, scale: float | None = None):
         self.width, self.height = int(width), int(height)
@@ -504,7 +528,7 @@ class View:
         r, d = math.radians(self.ra0), math.radians(self.dec0)
         rz = np.array([[math.cos(r), math.sin(r), 0], [-math.sin(r), math.cos(r), 0], [0, 0, 1]])
         ry = np.array([[math.cos(d), 0, math.sin(d)], [0, 1, 0], [-math.sin(d), 0, math.cos(d)]])
-        self.m = ry @ rz                                          # sky vector -> view frame (centre on +x)
+        self.m = ry @ rz                                          # sky vector -> view frame (center on +x)
 
     @property
     def zoom(self) -> float:
@@ -515,7 +539,7 @@ class View:
         return self.scale * math.pi / 180.0
 
     def radius(self) -> float:
-        """About how far (deg) from the centre the view reaches (to its corners)."""
+        """About how far (deg) from the center the view reaches (to its corners)."""
         if self.zoom <= 1.5:
             return 180.0
         return min(180.0, math.hypot(self.width, self.height) / 2.0 / self.px_per_deg * 1.15)
@@ -564,7 +588,7 @@ def star_limit(view: View) -> float:
 def render(view: View, mw: np.ndarray | None, stars, step: int = 1) -> np.ndarray:
     """The RGB picture (height x width x 3, uint8) of the oval, the Milky Way glow (when mw is given) and the stars
     ((ra, dec, mag) arrays, already cut to what is near the view). step 2 draws at half size (while dragging)."""
-    w, h = max(1, view.width // step), max(1, view.height // step)
+    w, h = max(1, -(-view.width // step)), max(1, -(-view.height // step))     # (rounded up: no bare strip)
     ys, xs = np.mgrid[0:h, 0:w]
     ra, dec, inside = view.inverse((xs + 0.5) * step, (ys + 0.5) * step)
     img = np.empty((h, w, 3), np.float32)
@@ -670,19 +694,23 @@ def graticule(view: View) -> list:
     return lines
 
 
-def ra_words(ra: float) -> str:
-    h = ra / 15.0
-    hh = int(h)
-    mm = int(round((h - hh) * 60))
-    if mm == 60:
-        hh, mm = hh + 1, 0
-    return f"{hh % 24}h" if mm == 0 else f"{hh % 24}h{mm:02d}m"
+def ra_words(ra: float, seconds: bool = False) -> str:
+    """'23h', '23h30m', or with seconds '8h06m30s' (for grid lines closer than a minute of RA)."""
+    total = int(math.floor((ra % 360.0) / 15.0 * 3600.0 + 0.5)) % 86400
+    hh, rest = divmod(total, 3600)
+    mm, ss = divmod(rest, 60)
+    if seconds and ss:
+        return f"{hh}h{mm:02d}m{ss:02d}s"
+    if not seconds:
+        mm = int(math.floor((ra % 360.0) / 15.0 * 60.0 + 0.5)) % 1440
+        hh, mm = divmod(mm, 60)
+    return f"{hh}h" if mm == 0 else f"{hh}h{mm:02d}m"
 
 
 def dec_words(dec: float) -> str:
     d = abs(dec)
     dd = int(d)
-    mm = int(round((d - dd) * 60))
+    mm = int(math.floor((d - dd) * 60 + 0.5))
     if mm == 60:
         dd, mm = dd + 1, 0
     s = "-" if dec < -1e-9 else "+"
@@ -693,7 +721,7 @@ def dec_words(dec: float) -> str:
 def groups(items: list, near_deg: float = 1.0) -> list:
     """items: (keys, ra, dec, payload), keys a set of target keys (one field can be filed under two names). One group
     per target per place: a field joins the first group within near_deg of it that shares one of its keys (the group
-    then answers to all of them). Returns [{keys, ra, dec, items}] (ra, dec: the mean centre)."""
+    then answers to all of them). Returns [{keys, ra, dec, items}] (ra, dec: the mean center)."""
     out = []
     for it in items:
         keys, ra, dec = set(it[0]), it[1], it[2]

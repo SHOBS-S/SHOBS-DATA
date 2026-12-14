@@ -293,7 +293,7 @@ def _footprint(h: dict, when, mobs: bool):
     try:
         return skymap.footprint(h, when, mobs)
     except Exception as exc:                          # noqa: BLE001 - one odd header is only left off the map
-        settings.log(f"catalogue: no footprint ({type(exc).__name__}: {exc})")
+        settings.log(f"sky map: no footprint for a frame ({type(exc).__name__}: {exc})")
         return None
 
 

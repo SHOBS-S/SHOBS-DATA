@@ -2587,8 +2587,8 @@ class CataloguePage:
         lib = self.app.prefs.get("library") or ""
         if catalogue.norm_path(cat.library) != catalogue.norm_path(lib):
             self.stale = True                      # the library changed while it was being read
-            if self.on_page() or getattr(self.app, "page_index", None) == QUALITY_PAGE:
-                self.read()                        # check 6 N2: the Quality list needs the new library too
+            if self.on_page() or getattr(self.app, "page_index", None) in (QUALITY_PAGE, PAGES.index("Sky map")):
+                self.read()                        # check 6 N2: the Quality list (1.3.0: the Sky map) needs it too
             return
         self.cat = cat
         written, self.written_in_read = self.written_in_read, set()
@@ -4633,6 +4633,13 @@ def group_words(g: dict) -> dict:
                                                           "plate solve; some by mount position")}
 
 
+def main_names(g: dict) -> list:
+    """A group's names (one spelling per star), the one with the most nights first."""
+    from collections import Counter
+    count = Counter(n.key for it in g["items"] for n in it[3]["nights"])
+    return sorted(group_names(g), key=lambda nm: (-count.get(ingest.norm_name(nm), 0), nm.lower()))
+
+
 def list_name(g: dict) -> str:
     """A group's name for a list: its first name, and how many more it goes by (the same frames kept under two
     names); the Selected panel and the hover note give them all."""
@@ -4660,6 +4667,9 @@ class SkyPage:
         self._deep = None
         self._deep_state = ""                      # "" / "fetching" / "failed" / "ok"
         self._deep_cancel = threading.Event()
+        self._deep_thread = None
+        self.opener = None                         # tests: what fetches the faint-star file instead of the internet
+        self._dirty = False
         self._job = None
         self._drag = None
         self._img = None
@@ -4714,7 +4724,7 @@ class SkyPage:
         self.whole_b = ttk.Button(row, text="Whole sky", command=self.whole_sky)
         self.whole_b.pack(side=tk.RIGHT)
         app.gates.add(self.plus_b, lambda: "" if self.view is None or
-                      self.view.px_per_deg * 2 <= SKY_MAX_PX_PER_DEG * 1.01 else "This is the deepest zoom.")
+                      self.view.px_per_deg < SKY_MAX_PX_PER_DEG * 0.999 else "This is the deepest zoom.")
         app.gates.add(self.minus_b, lambda: "The whole sky is showing." if self.is_whole() else "")
         app.gates.add(self.whole_b, lambda: "The whole sky is showing." if self.is_whole() else "")
         app.gates.add(self.fit_b, lambda: "" if self.selected else "Click a target on the map (or in the list) first.")
@@ -4753,7 +4763,7 @@ class SkyPage:
         c.bind("<ButtonPress-1>", self.on_press)
         c.bind("<B1-Motion>", self.on_drag)
         c.bind("<ButtonRelease-1>", self.on_release)
-        c.bind("<Double-Button-1>", lambda _e: self.fit_selected())
+        c.bind("<Double-Button-1>", self.on_double)
         c.bind("<Motion>", self.on_motion)
         c.bind("<Leave>", lambda _e: self.hide_tip())
         c.bind("<MouseWheel>", lambda e: self.wheel(e, 1 if e.delta > 0 else -1))
@@ -4878,10 +4888,10 @@ class SkyPage:
 
     def fill(self):
         keep = set(self.selected["keys"]) if self.selected else None
-        hidden = {id(n) for f in self.fields if not f["show"] for n in f["nights"]}
+        hidden = {catalogue.norm_path(n.lights_dir) for f in self.fields if not f["show"] for n in f["nights"]}
         self.fields, self.no_pos = sky_fields(self.nights())
         for f in self.fields:
-            if any(id(n) in hidden for n in f["nights"]):
+            if any(catalogue.norm_path(n.lights_dir) in hidden for n in f["nights"]):
                 f["show"] = False
         self.groups = skymap.groups([(f["keys"], f["ra"], f["dec"], f) for f in self.fields])
         for i, g in enumerate(self.groups):
@@ -4965,6 +4975,12 @@ class SkyPage:
         self.hide_tip()
         self._drag = (e.x, e.y, self.view, False)
 
+    def on_double(self, _e=None):
+        """Double-click: fit the target the first click selected. The release that follows belongs to the double
+        click, so it must not select again in the new view (it found nothing under the pointer and let go)."""
+        self._drag = None
+        self.fit_selected()
+
     def on_drag(self, e):
         if not self._drag or self.view is None:
             return
@@ -4980,7 +4996,9 @@ class SkyPage:
 
     def on_release(self, e):
         d, self._drag = self._drag, None
-        if d and d[3]:
+        if d is None:
+            return                                    # the release of a double click (or of a press elsewhere)
+        if d[3]:
             self.redraw(background=True)
             return
         g = self.group_at(e.x, e.y)
@@ -5072,14 +5090,18 @@ class SkyPage:
         if g is None:
             return
         cp = self.app.catalogue_page
-        cp.find.set(group_words(g)["names"][0])
+        if cp.night is not None and not cp.keep_or_lose_note():
+            return                                    # a note not saved: nothing changed on the Catalog
+        names = main_names(g)
+        cp.find.set(names[0])
         cp.work.set("All")
         cp.start.set("")
         cp.end.set("")
-        if cp.night is not None and not cp.keep_or_lose_note():
-            return
+        cp.results.set(catalogue.RESULTS_CHOICES[0])  # Any: every night of the star shows
         cp.night = None
         self.app.show_page(PAGES.index("Catalog"))
+        if len(names) > 1:                            # the same frames kept under another name too
+            self.app.set_status(f"Showing {names[0]}; its nights are also filed as {', '.join(names[1:])}.")
 
     def show_side(self):
         g = self.selected
@@ -5120,8 +5142,8 @@ class SkyPage:
         v = self.view
         shown = []
         for g in self.groups:
-            if v is not None and v.radius() < 180:
-                if float(skymap.separation(g["ra"], g["dec"], v.ra0, v.dec0)) > v.radius():
+            if v is not None and v.zoom > 1.0001:     # zoomed in at all: only what is in the window
+                if v.radius() < 180 and float(skymap.separation(g["ra"], g["dec"], v.ra0, v.dec0)) > v.radius():
                     continue
                 x, y, _ = v.forward(g["ra"], g["dec"])
                 if not (0 <= float(x) <= v.width and 0 <= float(y) <= v.height):
@@ -5134,17 +5156,32 @@ class SkyPage:
         """The In view list (nothing selected) and the status strip's count (always)."""
         shown = self.in_view()
         nn = sum(len(g["items"]) for g in shown)
+        reading = self.reading()
         if self.selected is None:
             tv = self.view_tree
             tv.delete(*tv.get_children())
             for g in shown:
                 tv.insert("", tk.END, iid=str(g["index"]), values=(list_name(g), len(g["items"])))
-            self.side_sub.set(f"{len(shown)} target{'s' if len(shown) != 1 else ''}, {nn} "
-                              f"night{'s' if nn != 1 else ''}" if shown else
-                              "No nights here. Zoom out, or change Find a star, Work or Nights.")
-        if self.app.page_index == PAGES.index("Sky map"):
+            if reading and not shown:
+                words = "Reading the library…"
+            elif shown:
+                words = f"{len(shown)} target{'s' if len(shown) != 1 else ''}, {nn} night{'s' if nn != 1 else ''}"
+            elif self.app.catalogue_page.cat is None:
+                words = "The library has not been read."
+            else:
+                words = "No nights here. Zoom out, or change Find a star, Work or Nights."
+            self.side_sub.set(words)
+        # the count goes on the status strip only when the strip has nothing else to say: a read's words or its ✖
+        # (the library is not there) stay until there is something new
+        line = self.app.status_var.get()
+        if self.app.page_index == PAGES.index("Sky map") and not reading and \
+                self.app.catalogue_page.cat is not None and (not line or line.startswith("Sky map: ")):
             self.app.set_status(f"Sky map: {len(shown)} target{'s' if len(shown) != 1 else ''}, {nn} "
                                 f"night{'s' if nn != 1 else ''} in view.")
+
+    def reading(self) -> bool:
+        j = self.app.jobs
+        return j.busy and j.label == "Reading the library"
 
     def set_color_by(self, name: str, draw: bool = True):
         self.color_by.set(name)
@@ -5168,10 +5205,10 @@ class SkyPage:
         return None
 
     def fetch_deep(self, force: bool = False):
-        if self._deep_state == "fetching" or (self._deep_state == "failed" and not force) or self.app.testing:
+        if self._deep_state == "fetching" or (self._deep_state == "failed" and not force):
             return
-        if not skymap.DEEP_SHA256:
-            return
+        if not skymap.DEEP_SHA256 or (self.app.testing and self.opener is None):
+            return                                    # tests never reach the internet (they give an opener)
         self._deep_state = "fetching"
         self.note_var.set("")
         self.retry_link.configure(text="")
@@ -5184,38 +5221,53 @@ class SkyPage:
 
         def work():
             try:
-                skymap.download_deep(settings.data_dir(), step, cancel)
+                skymap.download_deep(settings.data_dir(), step, cancel, opener=self.opener)
                 err = None
             except Exception as exc:                  # noqa: BLE001 - offline, refused, cut short: all say the same
                 err = exc
-                settings.log(f"sky map: the faint-star download failed: {exc!r}")
+                if not isinstance(exc, InterruptedError):
+                    settings.log(f"sky map: the faint-star download failed: {exc!r}")
             self.app.jobs.later(lambda: self._fetched(tok, err))
-        threading.Thread(target=work, daemon=True).start()
+        self._deep_thread = threading.Thread(target=work, daemon=True)
+        self._deep_thread.start()
+        self.redraw()                                 # the note now says the stars are on their way
 
     def _fetched(self, tok, err):
         self.app.busy_bar.end(tok)
+        self._deep_thread = None
         if err is None:
             self._deep_state = ""
             self.deep()
-            self.redraw(background=True)
-        else:
-            self._deep_state = "failed"
-            self.redraw(background=True)
+        else:                                         # called off (closing): no note, try again next time
+            self._deep_state = "" if isinstance(err, InterruptedError) else "failed"
+        self.redraw(background=True)
 
     def stop(self):
+        """Closing: call the download off and give it a moment to remove its part-file."""
         self._deep_cancel.set()
+        t = getattr(self, "_deep_thread", None)
+        if t is not None:
+            t.join(timeout=3.0)
 
     # -- drawing
+    def on_page(self) -> bool:
+        return getattr(self.app, "page_index", None) == PAGES.index("Sky map")
+
     def redraw(self, background: bool = False, quick: bool = False):
+        if not self.on_page():
+            self._dirty = True                        # drawn when the page is shown (never while out of sight)
+            return
+        w, h = self.size()
         if self.view is None:
-            w, h = self.size()
             self.view = skymap.View(w, h)
-        else:
-            w, h = self.size()
-            if (w, h) != (self.view.width, self.view.height):
-                v = self.view
-                whole = v.zoom <= 1.0001
-                self.view = skymap.View(w, h, v.ra0, v.dec0, None if whole else v.scale)
+        elif (w, h) != (self.view.width, self.view.height):
+            v = self.view
+            whole = skymap.View(w, h).whole_scale()
+            if v.zoom <= 1.0001 or v.scale <= whole * 1.0001:
+                self.view = skymap.View(w, h)         # the whole sky, as big as the new window allows
+            else:
+                self.view = skymap.View(w, h, v.ra0, v.dec0, v.scale)
+            background = True
         if self._job is not None:
             try:
                 self.app.after_cancel(self._job)
@@ -5250,10 +5302,12 @@ class SkyPage:
             self.retry_link.configure(text="")
         if background or self._img is None:
             stars = skymap.stars_near(v, bright, deep)
-            img = skymap.render(v, self._mw if self.show_mw.get() else None, stars, step=3 if quick else 1)
+            # a big window (over about 2 megapixels) is drawn at half size and doubled: the same chart, quicker
+            step = 3 if quick else (2 if v.width * v.height > 2_000_000 else 1)
+            img = skymap.render(v, self._mw if self.show_mw.get() else None, stars, step=step)
             photo = tk.PhotoImage(master=c, data=skymap.ppm(img), format="PPM")
-            if quick:
-                photo = photo.zoom(3)
+            if step > 1:
+                photo = photo.zoom(step)
             self._img = photo
         c.delete("all")
         c.create_image(0, 0, image=self._img, anchor="nw", tags="bg")
@@ -5270,29 +5324,38 @@ class SkyPage:
             self.app.refresh_gates()
 
     def _polyline(self, v, pts, **kw):
-        """A line through sky points, broken where it crosses the oval's back seam."""
+        """A line through sky points, broken where it crosses the oval's back seam, and cut to the window (with a
+        margin), so a long line seen up close is never bent or dropped."""
         if len(pts) < 2:
             return
         ra = np.array([p[0] for p in pts], float)
         dec = np.array([p[1] for p in pts], float)
         x, y, lon = v.forward(ra, dec)
         jump = np.abs(np.diff(lon)) > math.pi * 0.9
-        seg = [x[0], y[0]]
-        w, h = v.width, v.height
+        near_whole = v.zoom <= 1.6                    # only there can a seam crossing look like a long jump
+        m = 40.0
+        box = (-m, -m, v.width + m, v.height + m)
+        seg: list = []
         for i in range(1, len(x)):
-            if jump[i - 1] or abs(x[i] - x[i - 1]) > w * 0.6:
-                if len(seg) >= 4:
-                    self._line(seg, w, h, **kw)
+            if jump[i - 1] or (near_whole and abs(x[i] - x[i - 1]) > v.width * 0.6):
+                self._flush(seg, **kw)
                 seg = []
-            seg += [x[i], y[i]]
-        if len(seg) >= 4:
-            self._line(seg, w, h, **kw)
+                continue
+            cut = _clip(float(x[i - 1]), float(y[i - 1]), float(x[i]), float(y[i]), box)
+            if cut is None:
+                self._flush(seg, **kw)
+                seg = []
+                continue
+            x0, y0, x1, y1 = cut
+            if not seg or (abs(seg[-2] - x0) > 1e-6 or abs(seg[-1] - y0) > 1e-6):
+                self._flush(seg, **kw)
+                seg = [x0, y0]
+            seg += [x1, y1]
+        self._flush(seg, **kw)
 
-    def _line(self, seg, w, h, **kw):
-        xs, ys = seg[0::2], seg[1::2]
-        if max(xs) < -50 or min(xs) > w + 50 or max(ys) < -50 or min(ys) > h + 50:
-            return
-        self.canvas.create_line(*[float(max(-1e5, min(1e5, s))) for s in seg], **kw)
+    def _flush(self, seg, **kw):
+        if len(seg) >= 4:
+            self.canvas.create_line(*seg, **kw)
 
     def _grid(self, v, c):
         col = "#2c4356"
@@ -5311,7 +5374,9 @@ class SkyPage:
                 x, y, _ = v.forward(180.0 - 1e-6, d)
                 c.create_text(float(x) - 4, float(y), text=f"{d:+d}°", fill=lab, font=f, anchor="e", tags="grid")
             return
-        # zoomed: numbers along the bottom (RA) and the left edge (Dec), where their lines meet the edges
+        # zoomed: numbers along the bottom (RA) and the left edge (Dec), where their lines meet the edges; seconds of
+        # RA once the lines are closer than a minute
+        secs = any(abs(val * 4 - round(val * 4)) > 1e-6 for kind, val, _p in lines if kind == "ra")
         for kind, val, pts in lines:
             ra = np.array([p[0] for p in pts], float)
             dec = np.array([p[1] for p in pts], float)
@@ -5319,7 +5384,7 @@ class SkyPage:
             if kind == "ra":
                 k = np.nonzero((y > v.height - 22) & (y < v.height - 6) & (x > 20) & (x < v.width - 20))[0]
                 if len(k):
-                    c.create_text(float(x[k[0]]), v.height - 10, text=skymap.ra_words(val), fill=lab, font=f,
+                    c.create_text(float(x[k[0]]), v.height - 10, text=skymap.ra_words(val, secs), fill=lab, font=f,
                                   tags="grid")
             else:
                 k = np.nonzero((x > 6) & (x < 60) & (y > 14) & (y < v.height - 24))[0]
@@ -5353,39 +5418,48 @@ class SkyPage:
             if not shown:
                 continue
             col = field_color(shown[0], by, today)
-            big = max(max(f["fp"]["w"], f["fp"]["h"]) for f in shown) * ppd
+            sized = [f for f in shown if f["fp"]["corners"]]
+            big = max((max(f["fp"]["w"], f["fp"]["h"]) for f in sized), default=0.0) * ppd
             sel = g is self.selected
             gx, gy, _ = v.forward(g["ra"], g["dec"])
             gx, gy = float(gx), float(gy)
-            if big < DOT_PX or not all(f["fp"]["corners"] for f in shown):
-                if not (-20 <= gx <= v.width + 20 and -20 <= gy <= v.height + 20):
-                    continue
-                r = min(12.0, 3.0 + 1.6 * math.sqrt(len(shown)))
-                if sel:
-                    c.create_oval(gx - r - 4, gy - r - 4, gx + r + 4, gy + r + 4, outline="#ffffff", width=2,
-                                  tags="sel")
-                it = c.create_oval(gx - r, gy - r, gx + r, gy + r, fill=col, outline=_dark(col), width=1,
-                                   stipple="" if not quick else "", tags=("fp",))
-                self.items[it] = g["index"]
-                labels.append((g, gx + r + 4, gy, sel))
+            drawn = []
+            if big >= DOT_PX:
+                for f in shown:
+                    cs = f["fp"]["corners"]
+                    if not cs:                        # a night with no size in its header: a small mark
+                        fx, fy, _ = v.forward(f["ra"], f["dec"])
+                        fx, fy = float(fx), float(fy)
+                        if 0 <= fx <= v.width and 0 <= fy <= v.height:
+                            it = c.create_rectangle(fx - 3, fy - 3, fx + 3, fy + 3, outline=col, width=1.5,
+                                                    dash=(2, 2), tags=("fp",))
+                            self.items[it] = g["index"]
+                            drawn.append((fx + 4, fy))
+                        continue
+                    x, y, lon = v.forward([p[0] for p in cs], [p[1] for p in cs])
+                    if np.ptp(lon) > math.pi:
+                        continue                      # split by the oval's seam: shown as the dot below
+                    if max(x) < -10 or min(x) > v.width + 10 or max(y) < -10 or min(y) > v.height + 10:
+                        continue
+                    pts = [float(q) for xy in zip(x, y) for q in xy]
+                    dash = (4, 3) if f["fp"]["by"] == "mount" else ()
+                    # outlines only (Tk has no see-through fill): nights stacked on one field read as one thick edge
+                    it = c.create_polygon(*pts, fill="", outline=col, width=2.2 if sel else 1.3, dash=dash,
+                                          tags=("fp",))
+                    self.items[it] = g["index"]
+                    drawn.append((float(max(x)), float(min(y)) + 6))
+            if drawn:
+                labels.append((g, max(a for a, _ in drawn) + 4, min(b for _, b in drawn), sel))
                 continue
-            xs_all = []
-            for f in shown:
-                cs = f["fp"]["corners"]
-                x, y, lon = v.forward([p[0] for p in cs], [p[1] for p in cs])
-                if np.ptp(lon) > math.pi:
-                    continue
-                if max(x) < -10 or min(x) > v.width + 10 or max(y) < -10 or min(y) > v.height + 10:
-                    continue
-                pts = [float(q) for xy in zip(x, y) for q in xy]
-                dash = (4, 3) if f["fp"]["by"] == "mount" else ()
-                # outlines only (Tk has no see-through fill): nights stacked on one field read as one thick edge
-                it = c.create_polygon(*pts, fill="", outline=col, width=2.2 if sel else 1.3, dash=dash,
-                                      tags=("fp",))
-                self.items[it] = g["index"]
-                xs_all.append((max(x), min(y)))
-            if xs_all:
-                labels.append((g, max(a for a, _ in xs_all) + 4, min(b for _, b in xs_all) + 6, sel))
+            # too small to see (or split by the seam): the target's dot
+            if not (-20 <= gx <= v.width + 20 and -20 <= gy <= v.height + 20):
+                continue
+            r = min(12.0, 3.0 + 1.6 * math.sqrt(len(shown)))
+            if sel:
+                c.create_oval(gx - r - 4, gy - r - 4, gx + r + 4, gy + r + 4, outline="#ffffff", width=2, tags="sel")
+            it = c.create_oval(gx - r, gy - r, gx + r, gy + r, fill=col, outline=_dark(col), width=1, tags=("fp",))
+            self.items[it] = g["index"]
+            labels.append((g, gx + r + 4, gy, sel))
         # names beside the targets: always the selected one; every one when they are few enough to read
         few = len(labels) <= 24
         for g, x, y, sel in labels:
@@ -5420,6 +5494,28 @@ class SkyPage:
         k.create_rectangle(2, y - 6, 18, y + 6, outline="#c27c0e", fill="#ffe0b2", width=1.5, dash=(3, 2))
         k.create_text(24, y, text="No solve: mount position", anchor="w", font=f, fill=style.TEXT)
         k.configure(height=y + 10)
+
+
+def _clip(x0, y0, x1, y1, box):
+    """A line segment cut to a box (Liang-Barsky): (x0, y0, x1, y1), or None when it misses the box."""
+    xmin, ymin, xmax, ymax = box
+    dx, dy = x1 - x0, y1 - y0
+    t0, t1 = 0.0, 1.0
+    for p, q in ((-dx, x0 - xmin), (dx, xmax - x0), (-dy, y0 - ymin), (dy, ymax - y0)):
+        if p == 0:
+            if q < 0:
+                return None
+            continue
+        t = q / p
+        if p < 0:
+            if t > t1:
+                return None
+            t0 = max(t0, t)
+        else:
+            if t < t0:
+                return None
+            t1 = min(t1, t)
+    return x0 + t0 * dx, y0 + t0 * dy, x0 + t1 * dx, y0 + t1 * dy
 
 
 def _hex(rgb) -> str:
@@ -5477,9 +5573,9 @@ class App(tk.Tk):
             return
         if not self.catalogue_page.keep_or_lose_note():
             return
-        self.sky_page.stop()                          # 1.3.0: a faint-star download stops (nothing half-kept)
         if (not self.jobs.busy or self.jobs.label == "Reading the library") and not self.jobs.deleting:
             self.jobs.cancel.set()                    # a library read just stops: nothing is written
+            self.sky_page.stop()                      # 1.3.0: a faint-star download stops (its part-file removed)
             self.destroy()
             return
         key = ask(self, "Stop and close?", "SHOBS-DATA is still working. Close now and it stops after the current "
@@ -5489,6 +5585,7 @@ class App(tk.Tk):
             return
         self.jobs.cancel.set()
         self.jobs.bg_cancel.set()                     # 1.2.0 (#5): the background delete stops too
+        self.sky_page.stop()                          # 1.3.0: and a faint-star download
         self.set_status("Stopping after the current file, then closing…")
 
         def wait():
