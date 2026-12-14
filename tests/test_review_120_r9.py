@@ -1,4 +1,4 @@
-"""SHOBS-DATA 1.2.0, Fable review round 9 (D120R9-1 to D120R9-5)."""
+"""SHOBS-DATA 1.2.0, Fable review rounds 9 and 10 (D120R9-1 to D120R9-5, D120R10-1)."""
 import os
 import shutil
 from datetime import timedelta
@@ -127,3 +127,30 @@ def test_r9_5_shared_note_follows_the_rows_own_ticks(app, tmp_path):
     app.update()
     assert not [n for n in ip.notes.get().splitlines() if "Flats shared" in n]
     assert "shared" not in ip.tree.set(sid, "checks")
+
+
+# -- D120R10-1: three sets of one name in one folder, the middle one gone: the third keeps its "(3)"
+
+def test_r10_1_three_same_named_flat_sets_middle_gone(tmp_path):
+    src, lib = str(tmp_path / "ssd"), str(tmp_path / "W")
+    _lib_light(lib, "Variables", V, V, STAR)
+    for i in range(5):
+        synth.frame(os.path.join(src, "a", f"{V}_{100 + i}.fit"), "light", _t0() + timedelta(minutes=i), V,
+                    STAR[0], STAR[1], exptime=180, seed=100 + i, extra={"FOCUSPOS": 1000})
+    for d, foc, sd, mins in (("FX", 1000, 50, 0), ("FY", 1030, 80, 10), ("FZ", 1060, 110, 20)):
+        for i in range(3):
+            synth.frame(os.path.join(src, d, f"flat_{i}.fit"), "flat",
+                        _t0() + timedelta(hours=3, minutes=i + mins), "", exptime=1, seed=sd + i,
+                        extra={"FOCUSPOS": foc})
+    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
+    g = [x for x in plan.groups if x.kind == "target"][0]
+    sets = ingest.flat_sets(g.flats)
+    assert len(sets) == 3
+    mid = [s for s in sets if any(os.path.dirname(f.path).endswith("FY") for f in s.frames)][0]
+    g.flats_off = {mid.key}
+    plan.apply_ticks()
+    _run(plan)
+    shutil.rmtree(os.path.join(src, "FY"))
+    res = _run(ingest.scan(src, lib, ask_vsx=no_vsx))
+    assert not res.failed and res.copied == 0
+    assert len(os.listdir(os.path.join(lib, "Variables", V, "11Dec26", "Flats"))) == 6

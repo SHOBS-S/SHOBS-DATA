@@ -2547,7 +2547,7 @@ def _name_files(plan: Plan) -> None:
             name = safe_name(_library_name(f.path))
             key = (sub, name.lower())
             taken = (key in used and used[key] != f.path) or _taken_by_another(g, f, sub, name)
-            mine = "" if taken else _own_numbered_copy(g, f, sub, name)   # Fable D120R9-1: its copy is "name (k)"
+            mine = _own_numbered_copy(g, f, sub, name, taken)   # Fable D120R9-1, R10-1: its copy is "name (k)"
             if mine and (sub, mine.lower()) not in used:
                 name = mine
                 key = (sub, name.lower())
@@ -2569,13 +2569,14 @@ def _name_files(plan: Plan) -> None:
                           "the new one as \"name (2).fit\".")
 
 
-def _own_numbered_copy(g: Group, f: Frame, sub: str, name: str) -> str:
-    """Fable D120R9-1: the plain name is free, but this same exposure is already in the folder as "name (k).fit" (an
-    earlier ingest named it apart from a frame that was then left on the source): keep that name."""
+def _own_numbered_copy(g: Group, f: Frame, sub: str, name: str, taken: bool = False) -> str:
+    """Fable D120R9-1: this same exposure is already in the folder as "name (k).fit" (an earlier ingest named it apart
+    from a frame that was then left on the source): keep that name. Looked for also when the plain name is taken by
+    another frame (Fable D120R10-1: three sets of one name, the middle one gone, the third is already "(3)")."""
     if g.kind in ("darks", "bias") or not g.folder:
         return ""
     stem, ext = os.path.splitext(name)
-    if os.path.isfile(os.path.join(g.folder, sub, name)):
+    if not taken and os.path.isfile(os.path.join(g.folder, sub, name)):
         return ""
     for k in range(2, 10):
         there = os.path.join(g.folder, sub, f"{stem} ({k}){ext}")
