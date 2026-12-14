@@ -162,7 +162,8 @@ star).* If VSX does not answer (no internet, or the site is busy), the guess is 
 not answer, so this is only a guess*.
 
 **To change it,** click the target's **Work** cell and pick from the list. The **Goes to** folder changes with it. If
-you move a target that was found in your library to another Work, it gets a new folder of its own there.
+you move a target that was found in your library to another Work, it gets a new folder of its own there; pick its
+first Work again and it goes back to the library folder that was found.
 
 ![A target's Work drop-down](images/04-work-dropdown.png)
 

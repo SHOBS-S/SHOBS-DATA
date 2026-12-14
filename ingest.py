@@ -383,6 +383,7 @@ class Group:
     work: str = ""               # target rows: Exoplanet / Variables / Discovery
     work_why: str = ""
     existing: Target | None = None
+    matched: Target | None = None  # Fable D120R9-4: the library folder the scan found (kept when Work moves it away)
     target_name: str = ""        # the folder name the target goes under
     frames: list = field(default_factory=list)           # Frame (lights; darks; bias; flats-only)
     flats: list = field(default_factory=list)            # target rows: Frame (flats + dark flats)
@@ -520,6 +521,9 @@ class Plan:
             if t.existing is not None and t.existing.work != work:
                 t.existing = None
                 t.target_name = safe_name(t.label)
+            elif t.existing is None and t.matched is not None and t.matched.work == work:
+                t.existing = t.matched                # Fable D120R9-4: back to the folder the scan found
+                t.work_why, t.target_name = "already in the library", t.matched.name
             self._place(t)
         self.share_notes()                            # Fable D120R8-3: a Work change can part two rows' flats
 
@@ -922,7 +926,7 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
                           "the Ingest page).")
     if plan.fixes:
         # Fable D120-12: a name the camera cut short is said as that, not as lights pointing at another target
-        n = sum(len(x.paths) for x in plan.fixes if x.on and x.kind != "cut")
+        n = sum(len(x.paths) for x in plan.fixes if x.on and x.kind != "cut" and not x.library)   # Fable D120R9-3
         if n:
             plan.notes.append(f"{nof(n, 'light')} named for one target but pointing at another "
                               f"{'is' if n == 1 else 'are'} filed by where {'it points' if n == 1 else 'they point'} "
@@ -1772,8 +1776,8 @@ def _cut_copies_notes(plan: Plan) -> None:
     if plan.kept_fixed_carry:                         # Fable D120R8-5
         n = plan.kept_fixed_carry
         plan.notes.append(f"{nof(n, 'light')} filed by {'its' if n == 1 else 'their'} pointing "
-                          f"{'is' if n == 1 else 'are'} already in the library with the target {'it' if n == 1 else 'they'} "
-                          "were shot at (an earlier ingest with the fix on), so the fix stays on for "
+                          f"{'is' if n == 1 else 'are'} already in the library with the target "
+                          f"{'it was' if n == 1 else 'they were'} shot at (an earlier ingest with the fix on), so the fix stays on for "
                           f"{'it' if n == 1 else 'them'} and the copy finds {'it' if n == 1 else 'them'} there "
                           f"(Name fixes… shows {'it' if n == 1 else 'them'}).")
     offered = {os.path.normcase(os.path.normpath(c)) for c, _w in plan.cut_leftovers}
@@ -1847,7 +1851,7 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
         decs = [f.dec for f in g.frames if f.dec is not None]
         ra = sorted(ras)[len(ras) // 2] if ras else None
         dec = sorted(decs)[len(decs) // 2] if decs else None
-        g.existing = match_target(g.label, ra, dec, plan.targets)
+        g.existing = g.matched = match_target(g.label, ra, dec, plan.targets)
         if g.existing:
             g.work, g.work_why, g.target_name = g.existing.work, "already in the library", g.existing.name
         else:
@@ -2543,7 +2547,11 @@ def _name_files(plan: Plan) -> None:
             name = safe_name(_library_name(f.path))
             key = (sub, name.lower())
             taken = (key in used and used[key] != f.path) or _taken_by_another(g, f, sub, name)
-            if taken:
+            mine = "" if taken else _own_numbered_copy(g, f, sub, name)   # Fable D120R9-1: its copy is "name (k)"
+            if mine and (sub, mine.lower()) not in used:
+                name = mine
+                key = (sub, name.lower())
+            elif taken:
                 stem, ext = os.path.splitext(name)
                 k = 2
                 while ((sub, f"{stem} ({k}){ext}".lower()) in used
@@ -2559,6 +2567,21 @@ def _name_files(plan: Plan) -> None:
         plan.notes.append(f"{nof(renamed, 'frame')} {'shares' if renamed == 1 else 'share'} a file name with another "
                           "frame going to the same folder, or with a different file already there: both are kept, "
                           "the new one as \"name (2).fit\".")
+
+
+def _own_numbered_copy(g: Group, f: Frame, sub: str, name: str) -> str:
+    """Fable D120R9-1: the plain name is free, but this same exposure is already in the folder as "name (k).fit" (an
+    earlier ingest named it apart from a frame that was then left on the source): keep that name."""
+    if g.kind in ("darks", "bias") or not g.folder:
+        return ""
+    stem, ext = os.path.splitext(name)
+    if os.path.isfile(os.path.join(g.folder, sub, name)):
+        return ""
+    for k in range(2, 10):
+        there = os.path.join(g.folder, sub, f"{stem} ({k}){ext}")
+        if os.path.isfile(there) and _same_frame(there, f.path):
+            return f"{stem} ({k}){ext}"
+    return ""
 
 
 def _taken_by_another(g: Group, f: Frame, sub: str, name: str) -> bool:

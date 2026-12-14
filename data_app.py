@@ -1599,7 +1599,7 @@ class IngestPage:
                     chk = "✔ focus matches" if d <= ingest.FLAT_SET_STEPS else f"{round(d):,} steps off"
                 else:
                     chk = "focus not in the header"
-                shared = self.shared_with(g, st)
+                shared = self.is_on(g, st) and self.shared_with(g, st)    # Fable D120R9-5
                 v = {"copy": TICK_ON if self.is_on(g, st) else TICK_OFF,
                      "night": ingest.night_name(st.night, self.plan.style) if st.night else "",
                      "target": "↳ " + st.label(), "work": "", "lights": "—", "flats": len(st.frames),
@@ -1665,9 +1665,9 @@ class IngestPage:
                 if not g.on:
                     continue                             # its lights (or set) stay on the source: said once below
                 who = self.row_name(g)
-                if g.note.startswith("Flats shared") and not any(
-                        self.shared_with(g, st) for st in ingest.flat_sets(g.view()[1])):
-                    pass                                 # the other target's copy is unticked: not shared now
+                if g.note.startswith("Flats shared") and not any(          # Fable D120R9-5: its own ticked set
+                        self.is_on(g, st) and self.shared_with(g, st) for st in ingest.flat_sets(g.view()[1])):
+                    pass                                 # either side's set unticked: not shared now
                 elif g.note.startswith("⚠"):
                     lines.append(f"{g.note} ({who})")
                 elif g.note and g.kind == "target":
