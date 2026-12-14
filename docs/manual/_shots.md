@@ -127,5 +127,7 @@ side (Frames row with local time, Star size row "on 90% of frames", graph range 
 name), the Ingest notes (Merge cut-name folders… shows under them only when the scan finds a leftover cut-name folder) and
 the Ingest notes after a delete ("Deleting the originals (ended …): …", Kept originals…). 04-checks: when the notes
 are long they scroll in their own box (show its scroll bar if the night's notes run past it). Fable R4: the Name fixes
-window can show a grayed row (Filed as: the whole name, already in the library, OBJECT as shot; its words in the hint color) and its intro sentence for it ("A grayed row is already in the library as its last column says …"). Optional new shot:
+window can show a grayed row (Filed as: the whole name, already in the library, OBJECT as shot; its words in the hint color) and its intro sentence for it ("A grayed row is already in the library as its last column says …"). Fable R8: an
+unticked flat set whose twin row (same night folder) has it ticked reads "Copied with the other row" (only if 04-ticks
+happens to show such a night). Optional new shot:
 06-deleting.png, the Ingest page while the originals are deleted in the background (status strip and busy bar).

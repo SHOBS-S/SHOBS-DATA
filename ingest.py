@@ -442,8 +442,9 @@ class Plan:
     kept_as_shot: int = 0                                 # lights left as shot: their copies are already there
     as_shot: frozenset = frozenset()                      # Fable D120R4-2: those lights' source paths (fix off per light)
     as_fixed: frozenset = frozenset()                     # Fable D120R7-6: unticked lights whose copies are fixed already
-    carry_cut: frozenset = frozenset()                    # Fable D120R7-4: carried lights whose copies say the cut name
+    carry_obj: dict = field(default_factory=dict)         # Fable D120R8-1: carried light -> the OBJECT its own copy has
     kept_fixed: int = 0                                   # … how many of as_fixed (their fix stays on)
+    kept_fixed_carry: int = 0                             # Fable D120R8-5: … of them carried lights (not a cut name)
 
     @property
     def files(self) -> int:
@@ -520,6 +521,19 @@ class Plan:
                 t.existing = None
                 t.target_name = safe_name(t.label)
             self._place(t)
+        self.share_notes()                            # Fable D120R8-3: a Work change can part two rows' flats
+
+    def share_notes(self) -> None:
+        """A target whose flats also go to another target's folder says so; the note goes again when a Work change
+        brings the two back into one folder (Fable D120R8-3)."""
+        targets = [g for g in self.groups if g.kind == "target"]
+        for g in targets:
+            shared = any(o is not g and f in o.flats and folder_key(o) != folder_key(g)
+                         for f in g.flats for o in targets)
+            if shared and not g.note:
+                g.note = SHARED_NOTE
+            elif not shared and g.note == SHARED_NOTE:
+                g.note = ""
 
     def _place(self, g: Group) -> None:
         if g.kind != "target":
@@ -872,11 +886,11 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
             if plan.unzipped:
                 clear_unzipped()
             return plan
-        if not (here["as_shot"] or here["fixed"]) or resorted:
+        if not (here["as_shot"] or here["fixed"] or here["carry_diff"]) or resorted:
             break
         plan, frames = copy.deepcopy(base_plan), copy.deepcopy(base_frames)
         plan.as_shot, plan.as_fixed = frozenset(here["as_shot"]), frozenset(here["fixed"])
-        plan.carry_cut = frozenset(here["carry_cut"])
+        plan.carry_obj = dict(here["carry_obj"])
         resorted = True
     try:
         for g in plan.groups:
@@ -1305,11 +1319,19 @@ def _name_fixes(plan: Plan, rows: dict, keep: set) -> None:
             moves_out[i] = m[:2] + (w, w) + m[4:]
         elif kept_of.get(row_key(m[2])):              # Fable D120R7-4: the OBJECT their own copies have
             kw = kept_of[row_key(m[2])]
-            moves_out[i] = m[:2] + ((kw, m[3]) if any(f.path in plan.carry_cut for f in m[0]) else (kw, kw)) + m[4:]
+            moves_out[i] = m[:2] + (kw, kw) + m[4:]
+    # Fable D120R8-1/R8-2: a carried light whose own copy is in the library (written by a name fix) keeps that
+    # copy's OBJECT, whatever row it sat in on the first pass and whichever lights of its run are unticked
+    cut_rows = {row_key(c[1]) for c in cuts} | {row_key(c[2]) for c in cuts}
+    for i, m in enumerate(moves_out):
+        objs = {plan.carry_obj[f.path] for f in m[0] if f.path in plan.carry_obj}
+        if len(objs) == 1 and row_key(m[2]) in cut_rows:
+            moves_out[i] = m[:3] + (next(iter(objs)),) + m[4:]
     moves_out.extend(cuts)
     _apply_fixes(plan, rows, keep, moves_out)
 
 
+SHARED_NOTE = "Flats shared with another target that night (copied to each)."
 CUT_LEN = 20                                          # the ASIAIR keeps this many characters of an OBJECT name
 
 
@@ -1453,7 +1475,7 @@ def _split_as_shot(plan: Plan, moves: list) -> list:
 
 
 def _apply_fixes(plan: Plan, rows: dict, keep: set, moves: list) -> None:
-    plan.kept_as_shot = plan.kept_fixed = 0
+    plan.kept_as_shot = plan.kept_fixed = plan.kept_fixed_carry = 0
     for cl, shot_as, filed, new_obj, cra, cdec, off, to_deg, kind, lib_kind in _split_as_shot(plan, moves):
         library = lib_kind == "shot"
         night = cl[0].night
@@ -1463,8 +1485,10 @@ def _apply_fixes(plan: Plan, rows: dict, keep: set, moves: list) -> None:
         on = lib_kind == "fixed" or (not library and not any(f.path in keep for f in cl))
         if library:
             plan.kept_as_shot += len(cl)
-        if lib_kind == "fixed":
+        if lib_kind == "fixed" and kind == "cut":
             plan.kept_fixed += len(cl)
+        elif lib_kind == "fixed":
+            plan.kept_fixed_carry += len(cl)
         holds = {id(f) for f in cl if new_obj and not f.checksum and fitsinfo.card_holds(f.obj)}
         fix = NameFix(paths=[f.path for f in cl], night=night, shot_as=shot_as, filed_as=filed, new_obj=new_obj,
                       ra=cra, dec=cdec, off_deg=off, to_deg=to_deg,
@@ -1591,18 +1615,23 @@ def _copy_in(folders: list, path: str):
     return False
 
 
-def _unticked_as_shot(plan: Plan, step=None, cancel=None) -> tuple[set, set]:
+def _unticked_as_shot(plan: Plan, step=None, cancel=None, carry_obj: dict | None = None) -> tuple[set, set]:
     """Fable D120R5-5: lights of a cut-name fix the user unticked whose copies with the name as shot are already in
     the whole name's folder: they stay a grayed row whatever the tick of the rest of the run. Also (Fable D120R7-6)
     those whose copies there are fixed already (OBJECT the whole name, ORIGOBJ the cut name): their fix stays on, as
-    the library has it. Returns (as shot, fixed)."""
+    the library has it. Also (Fable D120R8-5) lights carried onto another target's run, fix unticked, whose copies are
+    already in that target's folder from an ingest with the fix on: their fix stays on too, so the same exposures are
+    never filed a second time under the name they were shot with. Returns (as shot, fixed)."""
     out: set = set()
     fixed: set = set()
     by_path = {f.path: f for g in plan.groups for f in g.frames}
-    fxs = [fx for fx in plan.fixes if fx.kind == "cut" and not fx.on and not fx.library]
+    fxs = [fx for fx in plan.fixes if not fx.on and not fx.library]
+    # a run carried onto a cut name is filed under the whole name (Fable D120-9): look for its copies there
+    whole = {row_key(c.shot_as): c.filed_as for c in plan.fixes if c.kind == "cut"}
     todo, k = sum(len(fx.paths) for fx in fxs), 0
     for fx in fxs:
-        t = match_target(fx.filed_as, fx.ra, fx.dec, plan.targets)
+        goes_to = whole.get(row_key(fx.filed_as), fx.filed_as) if fx.kind != "cut" else fx.filed_as
+        t = match_target(goes_to, fx.ra, fx.dec, plan.targets)
         for p in fx.paths:
             if cancel is not None and cancel.is_set():     # Fable D120R6-5
                 raise Cancelled()
@@ -1616,9 +1645,18 @@ def _unticked_as_shot(plan: Plan, step=None, cancel=None) -> tuple[set, set]:
                 continue
             folder = os.path.join(t.path, _night_folder(t.path, fx.night, plan.style, f.mobs))
             same = _copy_in([folder], p)
-            if same and _as_shot_copy(same, f.obj):
+            if not same:
+                continue
+            if fx.kind != "cut":                      # Fable D120R8-5: a carried light filed there by its fix:
+                obj = _copy_object(same, f.obj)       # its copy has the target's OBJECT (ORIGOBJ the name as shot),
+                if any(obj and (obj == x or is_cut_of(obj, x)) for x in {fx.new_obj, fx.filed_as, goes_to} - {""}) or \
+                        (f.checksum and not obj and _as_shot_copy(same, f.obj)):   # or, with a CHECKSUM card, as shot
+                    fixed.add(p)
+                    if obj and carry_obj is not None:  # the OBJECT its copy has decides (Fable D120R8-1)
+                        carry_obj[p] = obj
+            elif _as_shot_copy(same, f.obj):
                 out.add(p)
-            elif same and _fixed_copy(same, f.obj, fx.filed_as):
+            elif _fixed_copy(same, f.obj, fx.filed_as):
                 fixed.add(p)
     return out, fixed
 
@@ -1633,14 +1671,15 @@ def _fixed_copy(path: str, shot_as: str, whole: str) -> bool:
         str(h.get("OBJECT", "")).strip() == (whole or "").strip()
 
 
-def _copy_says_cut(path: str, label: str) -> bool:
-    """Fable D120R7-4: a carried light's library copy whose OBJECT is a cut of label (written so by an ingest with
-    the run's fix unticked, or brought in by a merge)."""
+def _copy_object(path: str, shot_as: str) -> str:
+    """Fable D120R8-1: the OBJECT of a carried light's library copy, when a fix wrote it (ORIGOBJ the name as shot)."""
     try:
         h = fitsinfo.read_header(path)
     except (OSError, EOFError, zlib.error, fitsinfo.BadFits):
-        return False
-    return is_cut_of(str(h.get("OBJECT", "")).strip(), label)
+        return ""
+    if str(h.get("ORIGOBJ", "")).strip() != (shot_as or "").strip():
+        return ""
+    return str(h.get("OBJECT", "")).strip()
 
 
 def _old_copies_note(plan: Plan, step=None, cancel=None) -> dict:
@@ -1649,9 +1688,11 @@ def _old_copies_note(plan: Plan, step=None, cancel=None) -> dict:
     Returns the source paths of cut-name lights whose copy with the name as shot is already in the very folder the
     fix files them in (Fable D120R3-4, also when their fix is unticked: D120R5-5): the scan sorts again with the fix
     off for those lights, filed in that folder (D120R5-1). Returns {"as_shot": those, "fixed": unticked lights whose
-    copies there are fixed already (D120R7-6), "carry_cut": carried lights whose copies there say the cut name
-    (D120R7-4)}."""
-    carry_cut: set = set()
+    copies there are fixed already (D120R7-6), "carry_obj": carried lights whose own copies there were written by a
+    name fix -> the OBJECT those copies have (D120R7-4, D120R8-1), "carry_diff": those of them whose copy's OBJECT is
+    not the one planned (the scan sorts again)}."""
+    carry_obj: dict = {}
+    carry_diff: set = set()
     by_label = {(g.night, row_key(g.label), any(x.mobs for x in g.frames)): g
                 for g in plan.groups if g.kind == "target"}
     found: dict = {}
@@ -1675,8 +1716,11 @@ def _old_copies_note(plan: Plan, step=None, cancel=None) -> dict:
                     folder = os.path.join(t.path, _night_folder(t.path, g.night, plan.style, f.mobs))
             if f.fix_kind != "cut" and g.folder:       # Fable D120R7-4
                 mine = _copy_in([g.folder], f.path)
-                if mine and _copy_says_cut(mine, g.label):
-                    carry_cut.add(f.path)
+                o = _copy_object(mine, f.shot_as or f.obj) if mine else ""       # Fable D120R8-1
+                if o and (o == g.label or is_cut_of(o, g.label) or is_cut_of(g.label, o)):
+                    carry_obj[f.path] = o
+                    if f.new_obj and o != f.new_obj:
+                        carry_diff.add(f.path)
             # Fable D120R6-2: the folder its fix files it in first, on its own: an as-shot copy there decides
             if f.fix_kind == "cut" and g.folder:
                 mine = _copy_in([g.folder], f.path)
@@ -1705,8 +1749,9 @@ def _old_copies_note(plan: Plan, step=None, cancel=None) -> dict:
                           f"{'is' if one else 'are'} already in {folder} under {name} (from an earlier ingest, the same "
                           f"exposures: {names}). That copy is left as it is: remove {'it' if one else 'them'} "
                           f"by hand so {name}'s reduction does not use the wrong frames.")
-    shot, fixed = _unticked_as_shot(plan, step, cancel)
-    return {"as_shot": here | shot, "fixed": fixed, "carry_cut": carry_cut}
+    shot, fixed = _unticked_as_shot(plan, step, cancel, carry_obj)
+    return {"as_shot": here | shot, "fixed": fixed, "carry_obj": carry_obj,
+            "carry_diff": carry_diff}
 
 
 def _cut_copies_notes(plan: Plan) -> None:
@@ -1724,6 +1769,13 @@ def _cut_copies_notes(plan: Plan) -> None:
                           "the whole name's folder under the whole name (an earlier ingest with the fix on), so the "
                           f"fix stays on for {'it' if n == 1 else 'them'} and the copy finds "
                           f"{'it' if n == 1 else 'them'} there (Name fixes… shows {'it' if n == 1 else 'them'}).")
+    if plan.kept_fixed_carry:                         # Fable D120R8-5
+        n = plan.kept_fixed_carry
+        plan.notes.append(f"{nof(n, 'light')} filed by {'its' if n == 1 else 'their'} pointing "
+                          f"{'is' if n == 1 else 'are'} already in the library with the target {'it' if n == 1 else 'they'} "
+                          "were shot at (an earlier ingest with the fix on), so the fix stays on for "
+                          f"{'it' if n == 1 else 'them'} and the copy finds {'it' if n == 1 else 'them'} there "
+                          f"(Name fixes… shows {'it' if n == 1 else 'them'}).")
     offered = {os.path.normcase(os.path.normpath(c)) for c, _w in plan.cut_leftovers}
     for name, folder, fl, names in plan.cut_found:
         one = len(fl) == 1
@@ -1883,12 +1935,8 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
             del loose[night]
     targets = sorted(rows.values(), key=lambda g: (g.night or date.min, g.label.lower()))
     _nearest_flats(targets)
-    for g in targets:
-        shared = [f for f in g.flats if any(o is not g and f in o.flats and folder_key(o) != folder_key(g)
-                                            for o in targets)]
-        if shared and not g.note:
-            g.note = "Flats shared with another target that night (copied to each)."
     plan.groups.extend(targets)
+    plan.share_notes()
     for night, fl in sorted(loose.items(), key=lambda x: x[0] or date.min):
         folder = os.path.join(plan.library, "Unsorted", night_name(night, plan.style) if night else "Undated")
         note = "No lights that night: kept in Unsorted."
@@ -2484,10 +2532,14 @@ def _name_files(plan: Plan) -> None:
     """Each frame's file name in its folder: its own name made Windows-safe; two different frames that would get the
     same name in one folder (two capture runs both numbering from 0001) keep both, the second as "name (2).fit"."""
     renamed = 0
+    per_folder: dict = {}                             # Fable D120R8-4: names are used per folder, not per row
     for g in plan.groups:
-        used: dict = {}
+        used, given = per_folder.setdefault(folder_key(g), ({}, {}))
         for f in g.frames + g.flats:
             sub = _sub(g, f)
+            if (sub, f.path) in given:                # the same frame reached by two rows of one folder: one name
+                g.names[f.path] = given[(sub, f.path)]
+                continue
             name = safe_name(_library_name(f.path))
             key = (sub, name.lower())
             taken = (key in used and used[key] != f.path) or _taken_by_another(g, f, sub, name)
@@ -2501,6 +2553,7 @@ def _name_files(plan: Plan) -> None:
                 key = (sub, name.lower())
                 renamed += 1
             used[key] = f.path
+            given[(sub, f.path)] = name
             g.names[f.path] = name
     if renamed:
         plan.notes.append(f"{nof(renamed, 'frame')} {'shares' if renamed == 1 else 'share'} a file name with another "
@@ -3342,7 +3395,10 @@ def run(plan: Plan, step=None, cancel=None, replace: set | None = None, group_do
 
 
 def _count(res: Result, src: str, dst: str, state: str, size: int) -> None:
-    res.dests.setdefault(src, []).append(dst)
+    same = dst in res.dests.get(src, [])              # Fable D120R8-3: two rows of one folder placed the same file:
+    res.dests.setdefault(src, []).append(dst)         # it counts for both rows' proof, but is one copy, counted once
+    if same:
+        return
     try:
         res.sizes[dst] = os.path.getsize(dst)
     except OSError:

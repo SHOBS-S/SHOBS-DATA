@@ -1099,7 +1099,8 @@ class NameFixDialog:
                      + ("\n(the name cut short)" if fx.kind == "cut" else
                         f"\n{fx.off_deg:.1f}° from your library's {fx.shot_as}" if fx.kind == "first" else
                         f"\n{fx.off_deg:.1f}° from the {fx.shot_as} lights before"),
-                     (f"{fx.filed_as}\n(already in the library under the whole name)" if fx.lib_fixed else
+                     (f"{fx.filed_as}\n(already in the library under the whole name)" if fx.lib_fixed and fx.kind == "cut" else
+                      f"{fx.filed_as}\n(already in the library with this target)" if fx.lib_fixed else
                       f"{fx.filed_as}\n(already in the library, OBJECT as shot)" if fx.library else
                       f"{fx.filed_as}\n(OBJECT {fx.new_obj}, as in the library)"          # Fable D120R7-5
                       if fx.new_obj and fx.new_obj != fx.filed_as and fx.kind != "cut" and
@@ -1474,12 +1475,9 @@ class IngestPage:
                 g.flats_off = {st.key for st in ingest.flat_sets(g.flats) if self.row_key(g, st) in self.unticked}
         if self.unticked:
             ingest._dark_checks(plan, plan.off_ids())
-        n = plan.unique_files
         src = volume_label(plan.source)
         if plan.groups:
-            copies = (f" ({plan.files} copies: flats that suit two targets go to both)" if plan.files != n else "")
-            self.scanned.set(f"{src}: {n} FITS files to copy{copies}, {human_bytes(plan.total_bytes)}. Nights by local "
-                             "date at the start of the night (noon to noon).")
+            self.show_count_line()
             warns = sum(1 for g in plan.groups for c in g.all_checks() if c[1].startswith("⚠")) + \
                 sum(1 for g in plan.groups if g.note.startswith("⚠")) + \
                 sum(1 for n_ in plan.notes if n_.startswith("⚠"))
@@ -1623,8 +1621,22 @@ class IngestPage:
                     return True
         return False
 
+    def copied_by_twin(self, g, st) -> bool:
+        """Fable D120R8-3: another row going to the same folder has a ticked flat set holding st's frames, so they
+        reach that very Flats folder anyway."""
+        ids = {id(f) for f in st.frames}
+        for o in self.plan.groups if self.plan else []:
+            if o is g or o.kind != "target" or ingest.folder_key(o) != ingest.folder_key(g):
+                continue
+            for x in ingest.flat_sets(o.view()[1]):
+                if self.is_on(o, x) and any(id(f) in ids for f in x.frames):
+                    return True
+        return False
+
     def state_words(self, g, st=None) -> str:
         if not self.is_on(g, st):
+            if st is not None and self.copied_by_twin(g, st):
+                return "Copied with the other row"
             return "Left on the source"
         if st is not None:
             if self.running or self.result:
@@ -1711,6 +1723,18 @@ class IngestPage:
         if self.work_box is not None and e.widget is not self.work_box:
             self.close_work_box()
 
+    def show_count_line(self):
+        """The line above the table: files to copy, and the copies when flats go to two folders (also after a Work
+        change: Fable D120R8-3)."""
+        plan = self.plan
+        if not plan or not plan.groups:
+            return
+        n = plan.unique_files
+        copies = (f" ({plan.files} copies: flats that suit two targets go to both)" if plan.files != n else "")
+        self.scanned.set(f"{volume_label(plan.source)}: {n} FITS files to copy{copies}, "
+                         f"{human_bytes(plan.total_bytes)}. Nights by local date at the start of the night "
+                         "(noon to noon).")
+
     def open_work_box(self, iid, g):
         self.close_work_box()
         x, y, w, h = self.tree.bbox(iid, "work")
@@ -1727,6 +1751,7 @@ class IngestPage:
                 self.work_choice[(g.label, g.night)] = v
                 self.fill()
                 self.show_notes()
+                self.show_count_line()
                 self.app.set_status(f"{g.label} goes to {g.folder}.")
         box.bind("<<ComboboxSelected>>", chosen)
         box.bind("<Escape>", lambda _e: self.close_work_box())

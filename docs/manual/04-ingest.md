@@ -64,7 +64,8 @@ SHOBS-DATA reads every FITS file (`.fit`, `.fits`, `.fts`) in the source and eve
 
 The line under **Source** then says what it found, for example *E:\  (ASISSD): 506 FITS files to copy, 21.4 GB*. When
 a flat set goes with two targets it is copied to both, and the line adds how many copies that makes (two rows going
-to one night folder share it there, as one copy).
+to one night folder share it there, as one copy). The line is brought up to date when you change a row's **Work**, and
+so is the note *Flats shared with another target that night (copied to each).*
 
 > **Note:** A source inside the library's own folders (Exoplanet, Variables, Discovery, Darks, Bias, Unsorted), or the
 > library itself, cannot be scanned: **Scan** is grayed and says why. A capture folder elsewhere on the library's drive
@@ -106,7 +107,8 @@ The columns:
 - **Goes to**: the folder, inside your library (its path is in the sidebar). Each target's night folder also gets an
   empty **Output** folder beside Lights and Flats, ready for SHOBS-P's results.
 - **State**: *Ready*, or for darks and bias *Replaces the old set* (or *Asks before replacing* for a smaller set or one shot
-  at other settings; chapter 5); while copying, how far it has got.
+  at other settings; chapter 5); for an unticked row, *Left on the source* (or, for a flat set, *Copied with the other
+  row*: see below); while copying, how far it has got.
 
 Hover over a column heading for what it means. On a small screen (a 1366 × 768 laptop) every column keeps its width and a scrollbar under the table lets you slide sideways; the Catalog's tables do the same.
 
@@ -126,7 +128,9 @@ when the first one was ticked, and ticks them all when it was not.
   `ingest_log.txt`; the lights come in with a later scan.
 - A flat set that goes with two targets stays on the source if it is unticked under either one. It is still copied
   to the target where it is ticked, but its originals are not offered for deleting, so the next scan finds it again
-  for the other target.
+  for the other target. When the two rows go to one night folder (two names for one star that night), the set is
+  copied into that folder by the row where it is ticked, so the unticked line reads *Copied with the other row*; untick
+  it under both to leave it on the source.
 - An unticked **darks** or **bias** row is left out of the dark checks, as if it were not in the source: the checks
   then say what your library already has.
 - **Copy and verify (N files)** counts the ticked files only. With every row unticked it is grayed (*Every row is
@@ -206,10 +210,15 @@ order they were taken, by name and by place (the plate solution, else RA/DEC):
    one, unless the name was already shot there earlier that night, or your library or another night of this source
    has the name there. It is filed with the target **known** to be at its place: another name's lights there that night (when the
    ASIAIR caught up part-way through, or later), else a target in your library under another name, within **0.3°**
-   (the same 0.3° that finds a target's library folder). A carried run that drifts on a little (a re-centring) goes
+   (the same 0.3° that finds a target's library folder). A carried run that drifts on a little (a recenter) goes
    with it. The note says, for example, *HD 219134 b: 420 lights named HAT-P-23 b were shot here, more than 1° from
    the HAT-P-23 b lights just before (the ASIAIR kept the last target's name), so they are filed with HD 219134 b
-   (OBJECT fixed in the library copy, the old name kept as ORIGOBJ).*
+   (OBJECT fixed in the library copy, the old name kept as ORIGOBJ).* If you untick such a fix later and the library
+   already has those lights with the target they were shot at (an earlier ingest with the fix on), the fix stays on
+   for them, so the same exposures are never filed a second time under the name they were shot with: in **Name
+   fixes…** they are a grayed, ticked row (*(already in the library with this target)*), and the note says *3 lights
+   filed by their pointing are already in the library with the target they were shot at (an earlier ingest with the
+   fix on), so the fix stays on for them and the copy finds them there (Name fixes… shows them).*
 
    With **no known target** at that place, nothing is moved: a mosaic, or a second field of the same target, looks
    the same. The lights stay under their name with one ⚠ for that name: *⚠ 12 lights named HAT-P-23 b were shot more
@@ -343,8 +352,9 @@ reason on hover, while there is nothing to copy or the library has no room:
 Two different frames that would get the same name in one folder (two capture runs both numbering from 0001) are both
 kept: the second becomes *name (2).fit*, and a note under the table says so (*…: both are kept, the new one as
 "name (2).fit"*). The same goes for a different exposure already in the night folder under that name (the night came
-in from two sources, say): the new frame becomes *name (2).fit* (1.1.0; it used to fail). An identical copy already
-there is not "another": it is found as *already there*.
+in from two sources, say): the new frame becomes *name (2).fit* (1.1.0; it used to fail). Two rows going to one night
+folder count as that one folder here too (1.2.0). An identical copy already there is not "another": it is found as
+*already there*.
 
 If a dark or bias set would replace a bigger old one, or one shot at other settings, SHOBS-DATA asks first (chapter
 5). Just before copying it reads the library again: if it changed since the scan (a dark frame added to a set that
