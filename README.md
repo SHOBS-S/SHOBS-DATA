@@ -9,7 +9,12 @@ Part of the SHOBS family with [SHOBS-P](https://github.com/SHOBS-S/SHOBS-P) (pho
 [SHOBS-SCHED](https://github.com/SHOBS-S/SHOBS-SCHED) (planning) and [SHOBS-FLUX](https://github.com/SHOBS-S/SHOBS-FLUX)
 (optical system characterization). Each works on its own.
 
-**Version 1.2.0** (December 2026): deleting the originals runs in the background, with each copy and its original
+**Version 1.3.0** (December 2026): a new Sky map page (page 4; Settings is now page 5) draws where every night in
+the library pointed, from the frames' own headers: each night is its true-size field at its true angle (placed by the
+plate solve, or by the mount's position brought to J2000 and drawn dashed), on an offline whole-sky chart with stars,
+constellation figures and the Milky Way; on the whole sky a dot marks each target, zoom in for the fields, with Find a
+star, Work, Nights and Color by Work or Age, and each target's nights listed with the way to the Catalog. Fainter
+stars (to magnitude 11.5) are fetched once per PC when you zoom in. **Version 1.2.0** (December 2026): deleting the originals runs in the background, with each copy and its original
 read again side by side (both checks kept), and every copy and delete writes its drive timings to data.log
 (issue #5), with Cancel always reaching it and its outcome kept on the Ingest page and in Ingest history; a name the
 ASIAIR cut short at 20 characters (*2MASS J02481220+5052*) is filed with its whole name, OBJECT fixed in the copy, and

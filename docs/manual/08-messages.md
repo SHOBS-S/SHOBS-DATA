@@ -16,6 +16,7 @@ line beside them stays readable.
 | Copying | *Copying and verifying: file 453 of 506 (TOI-2046 b, 29Nov26)…*, *Replacing the old darks set in W:\Darks\120 Sec…* |
 | Deleting the originals | *Checking each copy again and deleting the originals: 120 of 506…* |
 | Merging cut-name folders | *Merging the folders: file 12 of 40…* |
+| Sky map (1.3.0) | *Fetching the faint-star catalog (13.5 MB, once for this PC)…*, then *Fetching the faint-star catalog: 6.2 of 13.5 MB…* (chapter 12) |
 | Quality check | *Checking 2Dec26 · HD219134: listing its frames…*, *…: frame 61 of 210…*, *…: matching the stars across the night…*, *…: saving the results…* (with *(1 of 3)* when several nights are checked) · *Reading the quality results: 1 of 120…* (when the page opens) · *Looking for light frames in …* (Add a folder…) |
 
 ## Buttons

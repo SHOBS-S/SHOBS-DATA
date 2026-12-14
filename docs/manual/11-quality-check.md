@@ -17,7 +17,7 @@ It runs **only when you press Run checks**. Ingest never starts it on its own, s
 
 It never touches a frame. Frames are only read: nothing is moved, renamed, changed or deleted, failed frames included.
 Each checked night gets one small file in its night folder, **night_quality.json**. SHOBS-P and SHOBS-FLUX read it
-(it lists the cloud-hit frames, for instance: chapter 12). Without it they work as they always have.
+(it lists the cloud-hit frames, for instance: chapter 13). Without it they work as they always have.
 
 The Catalog shows nothing about quality. Verdicts are seen only on this page.
 
@@ -232,4 +232,4 @@ listed under *Frames*. When more than half the frames can't be read, the night i
 
 ---
 
-Previous: [10. The Catalog](10-catalogue.md) · Next: [12. With SHOBS-P, SHOBS-SCHED and SHOBS-FLUX](12-with-shobs-p-and-flux.md)
+Previous: [10. The Catalog](10-catalogue.md) · Next: [12. The Sky map](12-sky-map.md)

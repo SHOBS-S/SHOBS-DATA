@@ -52,7 +52,7 @@ New in 0.4.0 (M4, the ledger; chapter 10, *The ledger*):
   planned**; add a row for anything sent another way. Kept with the night (`night_ledger.json`).
 - The Catalog's **Sent** column, a **Pending (not sent yet)** choice in its Results filter, and **Mark pending as
   sent…** for results sent before the ledger existed.
-- The sidebar has its final four pages: **Ingest · Quality check · Catalog · Settings**. The Ingest log page became
+- The sidebar has four pages: **Ingest · Quality check · Catalog · Settings** (1.3.0 adds **Sky map** as page 4). The Ingest log page became
   **Ingest history…** on the Ingest page.
 
 New in 0.5.0 (M5, the quality check; chapter 11):
@@ -66,21 +66,21 @@ New in 0.5.0 (M5, the quality check; chapter 11):
 - **Flats:** a night that has its own flats that suit it is no longer offered another night's flats that carry no
   focus position (FOCUSPOS) (chapter 4).
 
-New in 1.0.0 (M6, the other programs read your library; chapter 12):
+New in 1.0.0 (M6, the other programs read your library; chapter 13):
 
 - **SHOBS-P 2.4.0 and SHOBS-FLUX 1.2.0** open their folder pickers in your library when they have nowhere better to
   start.
 - **SHOBS-P** shows a night's quality-check verdict (a plain note) on its Input page and offers to leave out the frames the check
   marks cloud-hit (it keeps them unless you press the button). **SHOBS-FLUX** shows the verdict as a plain note.
 - Nothing is written into SHOBS-DATA's files by the other programs, and each still works fully without SHOBS-DATA.
-- **Credits and sources** (sidebar) and a **new-version check** at start, like the other SHOBS programs (chapter 13).
+- **Credits and sources** (sidebar) and a **new-version check** at start, like the other SHOBS programs (chapter 14).
 - **MicroObservatory deliveries** (Exoplanet Watch's zip of `.FITS.gz` frames): pick the zip with **Zip…** (or its
   unzipped folder). Frames go to the library unpacked and proven, to a `<night> MOBS` night folder with the night's own
   darks beside them; your library's Darks are never touched (chapter 4). Then check the night on the Quality check
   page before reducing it: the poor delivered nights are what started SHOBS-DATA.
 - Every time SHOBS-DATA shows is your computer's clock time.
 
-New in 1.1.0 (the four-app review; chapters 2 to 13):
+New in 1.1.0 (the four-app review; chapters 2 to 14):
 
 - **Safer with darks, bias and the originals.** Scan waits for the library drive, and a library that changed between
   Scan and Copy stops the copy (scan again), so dark and bias sets never mix and a night never lands in a second
@@ -112,6 +112,16 @@ New in 1.2.0 (chapters 4, 6, 8 and 11):
   target by its library folder's name when SIMBAD does not know the frames' spelling, and names the few frames on one
   side of a meridian flip as such (chapter 11).
 
+New in 1.3.0 (chapter 12):
+
+- **The Sky map page** (page 4; Settings is now page 5) shows where every night in your library pointed, on an
+  offline chart of the whole sky (stars, constellation figures, the Milky Way). On the whole sky a dot marks each
+  target; zoom in and each night is its true-size field at its true angle, placed by the frame's plate solve or, with
+  none, by the mount's position brought to J2000 (drawn dashed). Find a star, Work, Nights and Color by Work or Age;
+  click a target to see its nights and open one in the Catalog.
+- **Fainter stars** (to magnitude 11.5) are fetched once for the PC the first time you zoom in close, and kept in the
+  SHOBS data folder for every SHOBS program.
+
 ## How it was built
 
 | Milestone | What it adds |
@@ -123,12 +133,13 @@ New in 1.2.0 (chapters 4, 6, 8 and 11):
 | M6 (1.0.0, done) | SHOBS-P and SHOBS-FLUX open their folder pickers in your library and read each night's quality check |
 | 1.1.0 | The four-app review's fixes; SHOBS-SCHED finds a night's lights in your library; Group by on the Quality check page |
 | 1.2.0 | Originals deleted in the background; names the camera cut short filed under the whole name; clearer Quality check labels |
+| 1.3.0 | The Sky map: every night's field on a chart of the whole sky (phase 1 of the sky atlas) |
 
 ## With the other SHOBS programs
 
 SHOBS-DATA works on its own: you need nothing else to use it. With the others, the chain is: SHOBS-SCHED plans the
 night, SHOBS-DATA brings the frames in, SHOBS-P reduces them, SHOBS-FLUX learns your system from them. SHOBS-SCHED
-finds a night's lights in your library when you mark a block done (chapter 12). SHOBS-DATA keeps its settings in the
+finds a night's lights in your library when you mark a block done (chapter 13). SHOBS-DATA keeps its settings in the
 SHOBS data folder (`.shobs` in your user folder), as SHOBS-FLUX does.
 
 ---

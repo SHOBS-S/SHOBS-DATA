@@ -1,4 +1,4 @@
-# 12. With SHOBS-P, SHOBS-SCHED and SHOBS-FLUX
+# 13. With SHOBS-P, SHOBS-SCHED and SHOBS-FLUX
 
 SHOBS-DATA works on its own, and so do SHOBS-P, SHOBS-SCHED and SHOBS-FLUX: none of them needs the others. When you use
 SHOBS-DATA beside SHOBS-P (2.4.0 or later), SHOBS-SCHED (1.5.0 or later) or SHOBS-FLUX (1.2.0 or later), they read
@@ -70,4 +70,4 @@ works the same with SHOBS-DATA 1.2.0: it calls only what its own copy has, and t
 
 ---
 
-Previous: [11. The quality check](11-quality-check.md) · Next: [13. Credits, citing and new versions](13-credits-and-new-versions.md)
+Previous: [12. The Sky map](12-sky-map.md) · Next: [14. Credits, citing and new versions](14-credits-and-new-versions.md)

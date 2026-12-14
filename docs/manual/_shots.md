@@ -157,3 +157,55 @@ went to the Recycle Bin) and the 49 SSD originals deleted by DATA, then put back
 W:\DATA shots\_to_delete\ledger_TOI-4427b_1Dec26_120\. 11-running rewrote night_quality.json in
 W:\Variables\HD219134\2Dec26 (same verdict, Marginal; now 'by SHOBS-DATA 1.2.0'); WASP-43's on Library2 likewise.
 
+
+1.3.0 reshoot (the list): the sidebar now has five pages (4 Sky map, 5 Settings) and says "Version 1.3.0", so EVERY
+shot above that shows the sidebar is taken again (dialogs and the 04-work-dropdown / 04-checks crops only if they show
+it); nothing from 1.2.0 is reused where the sidebar shows. New shots for chapter 12, on W:\ (John's real library):
+24. 12-sky-whole.png: the Sky map, whole sky, Color by Work, nothing selected (In view list, key, '3 nights with no
+    position' line under the map).
+25. 12-sky-mid.png: zoomed to Cassiopeia / Perseus (about 45° across), true-size fields with labels (HD 219134, NGC
+    7789, GSC 03308-00462, TOI 4028.01 dashed, HAT-P-32 b MOBS dashed).
+26. 12-sky-zoom.png: HD 219134 selected and Fit to target: its 40 nights as fields (some dashed), the Selected panel
+    and its night list; faint stars showing (after the one-time download).
+
+1.3.0 reshoot done (14 Dec 2026, 15:06-16:02 EST, on e8bc4fa plus the two Sky map nits below, John's PC, 2884 x 1731,
+data_shots rig). EVERY shot above was taken again in one session; nothing from 1.2.0 is reused. 25 images, all with
+the five-page sidebar and 'Version 1.3.0' (dialogs have none): 03-welcome, 03-welcome-filled (first-start home),
+04-ingest-ready, 04-work-dropdown (crop 1897 x 700 of the window from a whole-screen grab), 04-checks (rows + notes
+of the new 04-ingest-ready, cut as before), 04-name-fixes, 04-ticks (Bias unticked), 05-replace-question ('Replace a
+set shot at other settings?'), 04-copying (file 15 of 49), 06-delete-question (answered Keep them), 07-log (the 3 Dec
+D:\ ingest selected), 04-mobs, 07-settings (W:\), 10-catalogue-night, 10-catalogue-target (HD219134 heading
+selected), 10-night (2Dec26 HD219134), 10-ledger (TOI-4427 b 1Dec26), 11-quality (2Dec26 HD219134 selected, no
+nights ticked), 11-running (Check again on 2Dec26 HD219134, frame 7 of 210), 11-quality-target (grouped by Target,
+the 2MASS J02481220+5052548 heading selected), 11-quality-mobs (WASP-43 on Library2, checked again by 1.3.0),
+13-credits (with the new 'Sky map data' section; library W:\); and the NEW 12-sky-whole (whole sky, Color by Work,
+nothing selected), 12-sky-mid (about 43 deg across on Cassiopeia: HD219134, NGC7789, 2MASS J02481220+5052548 (+1
+name), BL Cam, TOI 4028.01 and HAT-P-32 b dashed/mixed, RA and Dec numbered on every line), 12-sky-zoom (HD219134
+selected by double-click, which fits to its 40 nights: about 1.7 deg across, the Selected panel and its night list,
+faint stars to 11.5 showing). 04-name-fixes, 06-delete-question and 07-log came out byte-identical to 1.2.0 (retaken;
+nothing on them changed).
+FAINT-STAR DOWNLOAD TESTED FOR REAL: the shots home (data_shots\home\shobs, no sky folder before) fetched
+sky_deep.bin from the published pre-release sky-data-1 on the first deep zoom (busy bar 'Fetching the faint-star
+catalog: 6.3 of 13.5 MB...'); 13,545,900 bytes, SHA-256 b8320f6d...f9353 as released. (John's own ~\.shobs fetches
+its copy on his first deep zoom.)
+Two nits found while shooting, fixed before the Sky map shots (tests in tests/test_sky_130.py):
+(1) zoomed in, some RA numbers along the bottom were missing (at 43 deg: 2h15m, 2h, 0h30m): the lines' points stepped
+over the narrow label band; the numbers are now placed where each line crosses the edge (data_app.edge_crossing),
+Dec along the left the same way; (2) star dots were sized in raw pixels, so on a 4K screen at 150 % the faint stars
+were single dim pixels: skymap.render takes the screen's scaling (style.ui_scale) and sizes every star for it.
+Fable review of the two fixes: R1 NOT READY (a crossing found across the oval's back seam put false Dec numbers on
+the left edge at 1.2x-3x; the grid test passed on the old code; slow per-point loops), R2 NOT READY (lines ending
+just short of the edge lost their numbers), R3 READY; every finding fixed (seam segments skipped, the old band rule
+kept as the fallback, label offsets scaled with style.px, star discs stamped with array slices). The three 12-sky
+shots were taken last, on the final code (16:02).
+Ingest shots used a new scratch library, W:\DATA shots\Library6: Bias = 5 bias 0006-0010 of 22 Aug from
+Library\Bias (same settings, so 'Replaces the old set'), Darks\.75 Sec = the SSD's 5 darks with GAIN rewritten
+100 -> 0 in the copies (so the darks row 'Asks before replacing'). The SSD ingest was copied into Library6 (Replace;
+the old darks and bias went to the Recycle Bin); the SSD originals KEPT (a checked copy made first:
+W:\DATA shots\_to_delete\SSD_copy_before_130shots + .sha256). 10-ledger's two marked rows came from the 1.2.0 shot
+ledger (dates set to 14 Dec), put in the real night folder for the shot (then Read the library again) and moved
+out after it to W:\DATA shots\_to_delete\ledger_TOI-4427b_1Dec26_130\ (night folder as before). 11-running rewrote
+night_quality.json in W:\Variables\HD219134\2Dec26 (same verdict, Marginal; now 'by SHOBS-DATA 1.3.0'); WASP-43's on
+Library2 likewise. Shots home library back to W:\ (backup data_settings_before_130shots.json). Clicks on Fit to
+target missed (the Claude app's panel over the screen's top-right, as with Scan before); a double-click on the
+target does the same and was used.

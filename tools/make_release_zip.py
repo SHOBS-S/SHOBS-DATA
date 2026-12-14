@@ -16,7 +16,7 @@ It refuses to build when:
     tracked by git, or is tracked but changed and not committed (the zip would not be the commit);
   * a shared file differs from shared_manifest.json (the self-test's own check would fail: run the build kit's
     sync_shared.py, never edit the file here), or the manifest names a file the zip does not hold;
-  * tests/synth.py or tests/__init__.py is missing;
+  * tests/synth.py or tests/__init__.py is missing, or a Sky map data file (skydata/, 1.3.0);
   * README.md's versions paragraph (**Version X**) or CITATION.cff does not carry settings.APP_VERSION, or
     CITATION.cff's date-released is not today (the release day).
 The list of files is printed, so check it against the previous release before attaching the zip.
@@ -38,7 +38,10 @@ FILES_OUT = {".gitignore", ".gitattributes", "selftest_log.txt"}
 PATTERNS_OUT = ("*.pyc", "*.log", "*.zip", "*~", ".DS_Store")
 EXECUTABLE = ("*.sh", "*.command")
 APP_PATTERNS = ("*.py", "*.sh", "*.command", "*.ps1", "*.bat", "requirements.txt", "shared_manifest.json")
-SELFTEST_NEEDS = ("tests/__init__.py", "tests/synth.py")
+SELFTEST_NEEDS = ("tests/__init__.py", "tests/synth.py",
+                  # 1.3.0: the Sky map's offline chart and its licenses
+                  "skydata/sky_stars.bin.gz", "skydata/sky_lines.json", "skydata/sky_milkyway.bin.gz",
+                  "skydata/README.md")
 
 
 def git_files(src: str, *extra: str) -> list[str] | None:
@@ -90,7 +93,7 @@ def gate(src: str, names: list) -> list[str]:
     problems = []
     for need in SELFTEST_NEEDS:
         if need not in names:
-            problems.append(f"{need} is not in the zip: the self-test imports it")
+            problems.append(f"{need} is not in the zip: the app or its self-test needs it")
     sys.path.insert(0, src)
     try:
         import shared_check

@@ -188,6 +188,10 @@ def setup(root) -> ttk.Style:
     st.map("Green.TButton", **button_map(GREEN, GREEN_HOVER, "#ffffff", GREEN_PRESSED, GREEN_DISABLED, "#eef3ee"))
     st.configure("TButton", padding=(s(10), s(4)), background=FRAME_BG, foreground=TEXT)
     st.map("TButton", **button_map(FRAME_BG, "#f0f4f6", TEXT, mix(FRAME_BG, "#000000", 0.25), "#d5dce0", "#8a949a"))
+    # 1.3.0: the chosen half of a two-way switch (Sky map's Color by Work / Age): lit like the current page
+    st.configure("SegOn.TButton", padding=(s(10), s(4)), background=STEP_ACTIVE, foreground="#ffffff")
+    st.map("SegOn.TButton", **button_map(STEP_ACTIVE, STEP_ACTIVE, "#ffffff", mix(STEP_ACTIVE, "#000000", 0.35),
+                                         "#d5dce0", "#8a949a"))
     st.map("Step.TButton", **button_map(STEP, STEP_ACTIVE, SIDE_TEXT, mix(STEP, "#000000", 0.35),
                                         mix(STEP, SIDE, 0.5), "#7f93a3"))
     # forms and containers

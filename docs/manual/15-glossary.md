@@ -1,6 +1,6 @@
-# 14. Words used in this manual
+# 15. Words used in this manual
 
-The words SHOBS-DATA uses, in one place (1.1.0). Where the other SHOBS programs use the same word, it means the same
+The words SHOBS-DATA uses, in one place (1.1.0; 1.3.0 added the Sky map's). Where the other SHOBS programs use the same word, it means the same
 thing there.
 
 **Bias** — Frames of zero (or the shortest) exposure that record the camera's electronic offset. Kept in the library's
@@ -18,6 +18,12 @@ clearest frames, or that has too few stars of its own (chapter 11).
 **Dark set** — The dark frames of one exposure, kept in the library's **Darks** folder for that exposure (e.g.
 `Darks\120 Sec`). One set per folder; a new set replaces the old one after the questions in chapter 5.
 
+**Faint-star catalog** — The Sky map's stars from magnitude 8 to 11.5 (1.35 million, 13.5 MB), fetched once for
+the PC the first time you zoom in close and kept in the SHOBS data folder (`.shobs\sky`) (chapter 12).
+
+**Field** — The patch of sky one frame shows; on the Sky map, each night's field is drawn at its true size and
+angle (chapter 12).
+
 **FWHM** — Full width at half maximum: the star size SHOBS-FLUX and SHOBS-P give. About 2 × **HFR** for the same
 stars.
 
@@ -28,6 +34,9 @@ stars.
 
 **Ingest** — Bringing a night's frames from a source into the library, every copy proven against its original
 (chapter 4). **Ingest history** lists every one (chapter 7).
+
+**J2000** — The standard frame for star positions (the equator and equinox of 1 Jan 2000). The ASIAIR writes the
+mount's position for the date instead; the Sky map brings it back to J2000 (chapter 12).
 
 **Ledger** — The record of where each night's results went and what is still pending, kept in the night folder as
 `night_ledger.json` (chapter 10).
@@ -57,6 +66,9 @@ when you say so, after its copy is proven twice (chapter 6).
 
 **Pending** — A result in a night's Output that is not marked sent (or not planned) in its ledger.
 
+**Plate solve** — Matching a frame's stars to a catalog to find exactly where it points; the answer (the WCS) is
+written into the frame's header. The Sky map places a solved frame by it, drawn solid (chapter 12).
+
 **SHOBS data folder** — The folder `.shobs` in your user folder (on Windows `C:\Users\<you>\.shobs`, on a Mac and on
 Linux `~/.shobs`), shared by the SHOBS programs: SHOBS-DATA's settings and remembered answers, SHOBS-FLUX's camera
 profiles, SHOBS-P's on-sky logs (chapter 2).
@@ -70,6 +82,8 @@ SHOBS-DATA reads its linear limit (chapter 11).
 **Site clock** — **Local time at the telescope** on the Settings page: a UTC offset that dates every night by the
 site's own clock instead of its longitude, for sites near the date line (chapter 3). Frames from more than 3 hours of
 solar time away keep their own longitude's night.
+
+**Sky map** — Page 4: where every night pointed, on a chart of the whole sky (chapter 12).
 
 **Source** — Where an ingest reads frames from: the ASIAIR's SSD, the camera's own storage, any capture folder, or a
 MicroObservatory zip (chapter 4).
@@ -92,4 +106,4 @@ SHOBS-SCHED and SHOBS-FLUX for the magnitude that gives 1 e⁻/s.)
 
 ---
 
-Previous: [13. Credits, citing and new versions](13-credits-and-new-versions.md) · Back to the [contents](README.md)
+Previous: [14. Credits, citing and new versions](14-credits-and-new-versions.md) · Back to the [contents](README.md)
