@@ -157,3 +157,13 @@ went to the Recycle Bin) and the 49 SSD originals deleted by DATA, then put back
 W:\DATA shots\_to_delete\ledger_TOI-4427b_1Dec26_120\. 11-running rewrote night_quality.json in
 W:\Variables\HD219134\2Dec26 (same verdict, Marginal; now 'by SHOBS-DATA 1.2.0'); WASP-43's on Library2 likewise.
 
+
+1.3.0 reshoot (the list): the sidebar now has five pages (4 Sky map, 5 Settings) and says "Version 1.3.0", so EVERY
+shot above that shows the sidebar is taken again (dialogs and the 04-work-dropdown / 04-checks crops only if they show
+it); nothing from 1.2.0 is reused where the sidebar shows. New shots for chapter 12, on W:\ (John's real library):
+24. 12-sky-whole.png: the Sky map, whole sky, Color by Work, nothing selected (In view list, key, '3 nights with no
+    position' line under the map).
+25. 12-sky-mid.png: zoomed to Cassiopeia / Perseus (about 45° across), true-size fields with labels (HD 219134, NGC
+    7789, GSC 03308-00462, TOI 4028.01 dashed, HAT-P-32 b MOBS dashed).
+26. 12-sky-zoom.png: HD 219134 selected and Fit to target: its 40 nights as fields (some dashed), the Selected panel
+    and its night list; faint stars showing (after the one-time download).

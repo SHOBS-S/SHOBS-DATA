@@ -1,16 +1,17 @@
-# SHOBS-DATA User's Manual (version 1.2.0)
+# SHOBS-DATA User's Manual (version 1.3.0)
 
 **Shiloh Hill Observatory Data Ingest and Library (SHOBS-DATA)**
 *Brings each night's frames into your library, every copy proven against its original.*
 
-> 1.2.0 edition, December 2026: the originals deleted in the background, names the camera cut short filed under the
+> 1.3.0 edition, December 2026: the new **Sky map** page (chapter 12) shows where every night pointed, on a chart of
+> the whole sky. 1.2.0 gave the originals deleted in the background, names the camera cut short filed under the
 > whole name, and clearer Quality check labels (chapter 1 lists them). 1.1.0 gave the four-app review's fixes (safer
 > darks, bias and originals; the Quality check grouped by night or target; plain verdict words; night names everywhere
 > and a site clock; the shared setup and start files), SHOBS-SCHED finding a night's lights in your library, and a
-> glossary. 1.0.1 gave the citation SHOBS-DATA's Zenodo DOI (chapter 13). 1.0.0 was the first release. Six milestones:
+> glossary. 1.0.1 gave the citation SHOBS-DATA's Zenodo DOI (chapter 14). 1.0.0 was the first release. Six milestones:
 > M6 (SHOBS-P and SHOBS-FLUX read your library and the quality check), M5 (the quality check of a night's frames
 > before you reduce them), M4 (the ledger of where each night's results went), M3 (the catalog of every night in your
-> library), M2 (fixing what the capture got wrong) and M1 (verified ingest). Written for SHOBS-DATA 1.2.0 and checked
+> library), M2 (fixing what the capture got wrong) and M1 (verified ingest). Written for SHOBS-DATA 1.3.0 and checked
 > against the program. Each chapter is its own file in this folder; this page is the table of contents.
 
 ## Part 1: Getting started
@@ -48,12 +49,15 @@
 11. **[The quality check](11-quality-check.md)**: checking a night's frames before you reduce them: clouds, the sky,
     star size and shape, the target and gaps; the verdicts; what each check does; checking a folder outside the
     library.
-12. **[With SHOBS-P, SHOBS-SCHED and SHOBS-FLUX](12-with-shobs-p-and-flux.md)**: what the other programs read from
+12. **[The Sky map](12-sky-map.md)**: where every night pointed, on a chart of the whole sky: a dot for each target,
+    each night's true-size field when you zoom in (placed by plate solve or by the mount), finding and coloring, a
+    target's nights, the faint stars fetched once.
+13. **[With SHOBS-P, SHOBS-SCHED and SHOBS-FLUX](13-with-shobs-p-and-flux.md)**: what the other programs read from
     SHOBS-DATA (the library folder, each night's quality check, a target's night for SHOBS-SCHED), what they do with
     it, and what stays the same without SHOBS-DATA.
 
 ## Part 5: About
 
-13. **[Credits, citing and new versions](13-credits-and-new-versions.md)**: the Credits and sources page, how to cite
+14. **[Credits, citing and new versions](14-credits-and-new-versions.md)**: the Credits and sources page, how to cite
     SHOBS-DATA, and the new-version check.
-14. **[Words used in this manual](14-glossary.md)**: the words SHOBS-DATA uses, in one place.
+15. **[Words used in this manual](15-glossary.md)**: the words SHOBS-DATA uses, in one place.
