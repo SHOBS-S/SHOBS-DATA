@@ -36,8 +36,11 @@ later reads only open folders that changed).
   moves it about 10′ to 20′ for nights shot now. N.I.N.A. and MicroObservatory write J2000 (EQUINOX 2000) and are
   used as written. The size comes from the frame's pixel count, pixel size and focal length (the pixel size the
   ASIAIR writes already includes the binning), or from the program's own arcseconds-per-pixel value when it writes one
-  (MicroObservatory). The angle comes from ROTATOR when the header has it: the ASIAIR writes its solved image angle
-  there, so its unsolved frames still sit at the right angle. A frame with no angle is drawn square to RA and Dec.
+  (MicroObservatory). On ASIAIR frames the angle comes from ROTATOR, where the ASIAIR writes its solved image angle,
+  so its unsolved frames still sit at the right angle. Other programs' frames (N.I.N.A. writes its rotator's own
+  angle there, which is not the same thing) are drawn square to RA and Dec.
+- **A night whose header gives no size** (no pixel size or focal length) is placed but has no field: zoomed in, it is a
+  small dashed square at its place, beside its target's other nights.
 
 A mount position is only as good as the mount's pointing: on John's library, precessed ASIAIR positions land within
 1′ to 3′ of the plate solve, and MicroObservatory's target positions can be 15′ from where the frame really is.
