@@ -120,7 +120,7 @@ differs, as chapter 5 shows; (3) a checked night's tick box ticked (only to be i
 not, and the status line says to use Check again (ch 11). Not a bug: Scan and Zip clicks that seemed to do nothing
 were landing on the Claude app's panel over that corner of the screen; the window was moved left for the shots.
 
-1.2.0 reshoot (planned, after Fable R2 is clean): the sidebar says "Version 1.2.0" on every page, so EVERY shot above
+1.2.0 reshoot (the list; done 13 Dec 2026, record below): the sidebar says "Version 1.2.0" on every page, so EVERY shot above
 is taken again; nothing from 1.1.0 is reused. Pages that changed in 1.2.0 besides the version: the Quality check right
 side (Frames row with local time, Star size row "on 90% of frames", graph range with its unit, the footer's legend,
 "Times: local (…)" and the wrapped HFR/FWHM line, the Notes line), the Name fixes window (its intro now names a cut
@@ -131,3 +131,29 @@ window can show a grayed row (Filed as: the whole name, already in the library, 
 unticked flat set whose twin row (same night folder) has it ticked reads "Copied with the other row" (only if 04-ticks
 happens to show such a night). Optional new shot:
 06-deleting.png, the Ingest page while the originals are deleted in the background (status strip and busy bar).
+
+1.2.0 reshoot done (13 Dec 2026, 19:50-20:10 EST, on 7a51f94 (code) + eab9af9 (manual), John's PC, 2884 x 1731,
+data_shots rig). EVERY shot above was taken again in one session; nothing from 1.1.0 is reused. 22 images, all with
+'Version 1.2.0' on the sidebar (dialogs have none): 03-welcome, 03-welcome-filled (first-start home), 04-ingest-ready,
+04-work-dropdown (crop 1897 x 700 of the window from a whole-screen grab), 04-name-fixes, 04-ticks (Bias unticked),
+05-replace-question ('Replace a set shot at other settings?'), 04-copying (file 8 of 49), 06-delete-question,
+07-log (the 3 Dec D:\ ingest selected), 04-mobs, 07-settings (W:\), 10-catalogue-night, 10-catalogue-target
+(HD219134 heading selected), 10-night (2Dec26 HD219134), 10-ledger (TOI-4427 b 1Dec26), 11-running (Check again on
+2Dec26 HD219134, frame 7 of 210), 11-quality (2Dec26 HD219134 selected: the 1.2.0 Frames row with local time, star
+size 'on 90% of frames', graph ranges with units, the legend; NO nights ticked: every night in the library is now
+checked, so none can be ticked for Run checks, and chapter 11's caption needs only the selected night),
+11-quality-target (grouped by Target, the 2MASS J02481220+5052548 heading selected), 11-quality-mobs (WASP-43 on
+Library2, checked again by 1.2.0), 13-credits; and 04-checks (the table's rows and the notes under it from the
+04-ingest-ready screen, the empty middle left out). 06-deleting (optional) not taken: the background delete of the
+49 scratch originals finished in under 3 s, too fast to catch; the notes line 'Deleting the originals (ended 19:55):
+✔ Deleted 49 originals from the source.' showed as chapter 6 says. Name fixes and Merge cut-name folders… show no
+cut-name rows here: the scratch night has none.
+Ingest shots used a new scratch library, W:\DATA shots\Library5: Bias = 5 bias of 22 Aug from Library\Bias (same
+settings, so 'Replaces the old set'), Darks\.75 Sec = the SSD's 5 darks with GAIN rewritten 100 -> 0 in the copies
+(so the darks row 'Asks before replacing'). The SSD ingest was copied into Library5 (Replace; the old darks and bias
+went to the Recycle Bin) and the 49 SSD originals deleted by DATA, then put back from a checked copy
+(W:\DATA shots\SSD again; the emptied folder in W:\DATA shots\_to_delete\SSD_emptied_by_120shots).
+10-ledger's two marked rows were made for the shot; the ledger file was then moved out of the real night folder to
+W:\DATA shots\_to_delete\ledger_TOI-4427b_1Dec26_120\. 11-running rewrote night_quality.json in
+W:\Variables\HD219134\2Dec26 (same verdict, Marginal; now 'by SHOBS-DATA 1.2.0'); WASP-43's on Library2 likewise.
+
