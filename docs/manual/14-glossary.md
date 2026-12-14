@@ -18,7 +18,13 @@ clearest frames, or that has too few stars of its own (chapter 11).
 **Dark set** — The dark frames of one exposure, kept in the library's **Darks** folder for that exposure (e.g.
 `Darks\120 Sec`). One set per folder; a new set replaces the old one after the questions in chapter 5.
 
+**FWHM** — Full width at half maximum: the star size SHOBS-FLUX and SHOBS-P give. About 2 × **HFR** for the same
+stars.
+
 **Grayed** — A button that cannot do anything right now; hover over it for the reason (chapter 8).
+
+**HFR** — Half-flux radius: the radius that holds half a star's light. The quality check's star size, in arcseconds
+(or pixels when the plate scale is unknown). About half the **FWHM** SHOBS-FLUX and SHOBS-P give (chapter 11).
 
 **Ingest** — Bringing a night's frames from a source into the library, every copy proven against its original
 (chapter 4). **Ingest history** lists every one (chapter 7).

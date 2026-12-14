@@ -63,7 +63,9 @@ SHOBS-DATA reads every FITS file (`.fit`, `.fits`, `.fts`) in the source and eve
 - your library's own folders, if the library happens to be inside the source (a note says so).
 
 The line under **Source** then says what it found, for example *E:\  (ASISSD): 506 FITS files to copy, 21.4 GB*. When
-a flat set goes with two targets it is copied to both, and the line adds how many copies that makes.
+a flat set goes with two targets it is copied to both, and the line adds how many copies that makes (two rows going
+to one night folder share it there, as one copy). The line is brought up to date when you change a row's **Work**, and
+so is the note *Flats shared with another target that night (copied to each).*
 
 > **Note:** A source inside the library's own folders (Exoplanet, Variables, Discovery, Darks, Bias, Unsorted), or the
 > library itself, cannot be scanned: **Scan** is grayed and says why. A capture folder elsewhere on the library's drive
@@ -101,10 +103,12 @@ The columns:
   flat set, *✔ focus matches* when it is within 20 steps of its lights' focus, else how many steps off it is, and
   *shared* when the set also goes to another target);
   the full sentence for anything that is not a plain ✔ is in the notes under the table (see *The checks* below).
+  When the notes are long, they scroll in their own box, so the table and the buttons keep their room.
 - **Goes to**: the folder, inside your library (its path is in the sidebar). Each target's night folder also gets an
   empty **Output** folder beside Lights and Flats, ready for SHOBS-P's results.
 - **State**: *Ready*, or for darks and bias *Replaces the old set* (or *Asks before replacing* for a smaller set or one shot
-  at other settings; chapter 5); while copying, how far it has got.
+  at other settings; chapter 5); for an unticked row, *Left on the source* (or, for a flat set, *Copied with the other
+  row*: see below); while copying, how far it has got.
 
 Hover over a column heading for what it means. On a small screen (a 1366 × 768 laptop) every column keeps its width and a scrollbar under the table lets you slide sideways; the Catalog's tables do the same.
 
@@ -124,7 +128,9 @@ when the first one was ticked, and ticks them all when it was not.
   `ingest_log.txt`; the lights come in with a later scan.
 - A flat set that goes with two targets stays on the source if it is unticked under either one. It is still copied
   to the target where it is ticked, but its originals are not offered for deleting, so the next scan finds it again
-  for the other target.
+  for the other target. When the two rows go to one night folder (two names for one star that night), the set is
+  copied into that folder by the row where it is ticked, so the unticked line reads *Copied with the other row*; untick
+  it under both to leave it on the source.
 - An unticked **darks** or **bias** row is left out of the dark checks, as if it were not in the source: the checks
   then say what your library already has.
 - **Copy and verify (N files)** counts the ticked files only. With every row unticked it is grayed (*Every row is
@@ -156,7 +162,8 @@ star).* If VSX does not answer (no internet, or the site is busy), the guess is 
 not answer, so this is only a guess*.
 
 **To change it,** click the target's **Work** cell and pick from the list. The **Goes to** folder changes with it. If
-you move a target that was found in your library to another Work, it gets a new folder of its own there.
+you move a target that was found in your library to another Work, it gets a new folder of its own there; pick its
+first Work again and it goes back to the library folder that was found.
 
 ![A target's Work drop-down](images/04-work-dropdown.png)
 
@@ -204,10 +211,15 @@ order they were taken, by name and by place (the plate solution, else RA/DEC):
    one, unless the name was already shot there earlier that night, or your library or another night of this source
    has the name there. It is filed with the target **known** to be at its place: another name's lights there that night (when the
    ASIAIR caught up part-way through, or later), else a target in your library under another name, within **0.3°**
-   (the same 0.3° that finds a target's library folder). A carried run that drifts on a little (a re-centring) goes
+   (the same 0.3° that finds a target's library folder). A carried run that drifts on a little (a recenter) goes
    with it. The note says, for example, *HD 219134 b: 420 lights named HAT-P-23 b were shot here, more than 1° from
    the HAT-P-23 b lights just before (the ASIAIR kept the last target's name), so they are filed with HD 219134 b
-   (OBJECT fixed in the library copy, the old name kept as ORIGOBJ).*
+   (OBJECT fixed in the library copy, the old name kept as ORIGOBJ).* If you untick such a fix later and the library
+   already has those lights with the target they were shot at (an earlier ingest with the fix on), the fix stays on
+   for them, so the same exposures are never filed a second time under the name they were shot with: in **Name
+   fixes…** they are a grayed, ticked row (*(already in the library with this target)*), and the note says *3 lights
+   filed by their pointing are already in the library with the target they were shot at (an earlier ingest with the
+   fix on), so the fix stays on for them and the copy finds them there (Name fixes… shows them).*
 
    With **no known target** at that place, nothing is moved: a mosaic, or a second field of the same target, looks
    the same. The lights stay under their name with one ⚠ for that name: *⚠ 12 lights named HAT-P-23 b were shot more
@@ -223,6 +235,58 @@ order they were taken, by name and by place (the plate solution, else RA/DEC):
    HAT-P-23 b at the start of the night were shot 51.0° from where HAT-P-23 b is shot later that night (or your
    library has it), with no known target there: the ASIAIR may have kept the last session's target name (or it is a
    second field or a mosaic of HAT-P-23 b). They stay under HAT-P-23 b: check them.*
+
+3. **A name the camera cut short** (from 1.2.0). The ASIAIR keeps only **20 characters** of a target's name, so
+   *2MASS J02481220+5052548* is shot as *2MASS J02481220+5052*. Lights whose name is exactly 20 characters long and
+   is, letter for letter, the start of exactly **one** longer name (a library folder, its lights' OBJECT, or another
+   name shot that night) are filed with that target, and their library copies get the whole name as OBJECT (the cut
+   name kept as ORIGOBJ). When both pointings are known they must agree within **1°**; a whole-name folder you made
+   by hand, with no light in it yet, is enough on its own. The row says, for example, *50 lights named 2MASS
+   J02481220+5052 (the camera cut the name short) are filed with 2MASS J02481220+5052548; OBJECT set to the whole
+   name in the library copies, the cut name kept as ORIGOBJ.*, and the notes *50 lights with a name the camera cut
+   short are filed under the whole name (Name fixes… to see or undo).* A shorter name is never taken for a cut one
+   (*HD 219134* is not *HD 219134 comp* cut short, nor *TIC 123456789* *TIC 123456789.01*), nor is a name that could
+   be the start of two names, or lights pointing elsewhere. These fixes are in **Name fixes…** too (*the name cut
+   short*), where you can untick them. This works whatever OBJECT the whole-name folder's own lights carry (frames
+   from the same ASIAIR carry the cut name too).
+
+   **A leftover cut-name folder.** Before 1.2.0 such a night was filed as a new target under the cut name (usually
+   in Discovery). When your library has a folder of the cut name beside the folder of the whole name, new nights
+   still go to the whole name, and a ⚠ note says *Your library has a folder named with a name the camera cut short,
+   …, beside the folder of the whole name, …*. **Merge cut-name folders…** (under the notes) asks first, then
+   moves every night folder (and any other file) from the cut-name folder into the whole name's folder. Nothing is
+   overwritten: a file of the same name already there (or a file where its night folder would go) stays in the
+   cut-name folder and is listed afterwards (*Not moved*); a night's `ingest_log.txt`, kept in both, is added to the end of the other. Files are
+   moved, never copied, so both folders must be on the same drive: when they are not (a work folder linked to
+   another drive) the button is not offered and a ⚠ note says to move the nights by hand. The moved frames keep their OBJECT as shot (the cut name). The cut-name folder goes
+   once it is empty. **Cancel** stops between files. Merging changes the library, so scan again afterwards (*✔ Merged:
+   12 files moved into the whole name's folder. Scan again.*). It is grayed while a job runs, while the originals are
+   deleted, and after a copy (scan again first). When the cut-name folder holds only files that are already in the
+   whole name's (the same night ingested under both names), the button is not offered; a ⚠ note says to compare them
+   and remove the cut-name folder's copies by hand. Once it is empty, the next scan removes its empty folders; when
+   all that is left is a night's `ingest_log.txt`, the button is offered again, so the merge adds that log to the
+   other and the folder goes. When a file (not a folder) in the whole name's folder has a night's name, that night
+   cannot be merged: a ⚠ note says *… cannot be merged whole into the folder of the whole name, …: a file stands
+   where a folder would go (…). Move or rename that file, then scan again.* The brackets give the file's place below
+   the whole name's folder (such as *10Dec26*). Until it is moved, the *holds only files that are already in…* note
+   is not shown for that folder (nights a merge can move are still offered).
+
+   Lights may already be in the whole name's folder with the name as shot: a night ingested with the cut-name fix
+   unticked, a night brought in by **Merge cut-name folders…**, or lights with a CHECKSUM card. Scanning the same
+   source again then leaves the fix off for those lights alone and files them in that folder (*… already in the whole
+   name's folder with the name as shot (an earlier ingest with the fix unticked, a merged night, or a CHECKSUM card),
+   so the fix is left off for them and the copy finds them there (Name fixes… shows them)*), so the copy finds them
+   already there instead of failing on them. New lights of the same run, shot after that ingest, still get their fix,
+   in the same row. Lights carried onto that run (named for the last target, shot at the star's place) go to that
+   row too, with the OBJECT their copies already have (in **Name fixes…** their **Filed as** cell adds *(OBJECT …, as
+   in the library)*). The night's `ingest_log.txt` marks each kept light *(OBJECT '…' kept as shot)*, and **Ingest
+   history…** says *already in the whole name's folder with the name as shot*. In **Name fixes…** those lights are a
+   grayed row (**Filed as**: the whole name, *(already in the library, OBJECT as shot)*) whose tick cannot be
+   changed, whatever you tick for the rest. Lights ingested the ordinary way (fix on) are found as they are: the fix
+   stays on. If you untick the fix for such lights later, the library already has them under the whole name, so the
+   fix stays on for them: a grayed, ticked row (*(already in the library under the whole name)*) and the note *N
+   lights with a name the camera cut short are already in the whole name's folder under the whole name (an earlier
+   ingest with the fix on), so the fix stays on for them and the copy finds them there (Name fixes… shows them).*
 
 Nothing else moves: lights of the right name, going back to a target after a carried run or after a long pause, two
 names shot at one place, a target revisited later in the night, a meridian flip, dithering, a comet whose library
@@ -251,7 +315,9 @@ is in the night folder's `ingest_log.txt` and in **Ingest history…**.
 
 If an earlier ingest (0.1.0, or with a fix unticked) already put such lights under the wrong name, a ⚠ note says
 where and names the files (the same exposures: same DATE-OBS and pixel data, even if their headers were repaired
-since): that copy is left as it is, for you to remove by hand.
+since): that copy is left as it is, for you to remove by hand. When they are under a cut name, the note points to
+**Merge cut-name folders…** instead (*⚠ 4 lights now filed under the whole name are already in … under the cut name
+…*).
 
 If the source is gone when you press **OK** (the drive unplugged), nothing changes and the status line says so
 (*✖ The source could not be read again, so the name fixes are as they were: …*).
@@ -287,8 +353,9 @@ reason on hover, while there is nothing to copy or the library has no room:
 Two different frames that would get the same name in one folder (two capture runs both numbering from 0001) are both
 kept: the second becomes *name (2).fit*, and a note under the table says so (*…: both are kept, the new one as
 "name (2).fit"*). The same goes for a different exposure already in the night folder under that name (the night came
-in from two sources, say): the new frame becomes *name (2).fit* (1.1.0; it used to fail). An identical copy already
-there is not "another": it is found as *already there*.
+in from two sources, say): the new frame becomes *name (2).fit* (1.1.0; it used to fail). Two rows going to one night
+folder count as that one folder here too (1.2.0). An identical copy already there is not "another": it is found as
+*already there*.
 
 If a dark or bias set would replace a bigger old one, or one shot at other settings, SHOBS-DATA asks first (chapter
 5). Just before copying it reads the library again: if it changed since the scan (a dark frame added to a set that

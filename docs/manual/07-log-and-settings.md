@@ -11,8 +11,11 @@ Escape closes it, and it follows a new ingest while it is open.
 Every ingest is listed, newest first: **When**, **Source**, **Files**, **Verified**, **Failed** (✖ when any did),
 **Originals deleted** and how long it **Took**. Click one to see its rows underneath: each target night, dark set and
 bias set, how many verified, its state and its folder, then each **Name fix** (how many lights, the name on them,
-where they point, whether they were filed by pointing) and any frame **Left on the source** because it was cut short
-there. A scan that found only cut-short frames is listed too (once, however often you scan it), so they are on
+where they point, whether they were filed by pointing; for a name the camera cut short, *(the camera cut the name
+short)* and whether it was filed under the whole name), any frame **Left on the source** because it was cut short
+there, and from 1.2.0 each **Original kept** when the originals were deleted, with the reason (✖ when its copy may be
+bad, no mark when its library copy had been moved), and whether that delete was stopped before the end (with how
+many originals it did not reach: they are still on the source). A scan that found only cut-short frames is listed too (once, however often you scan it), so they are on
 record. **Open this folder** opens the
 first folder that ingest filled. The history file is rewritten whole or not at all when **Originals deleted** is
 filled in, so a crash or a full disk at that moment can never empty it (1.1.0).
@@ -46,7 +49,7 @@ every file by name. It is appended to, never rewritten.
 
   | Setting | Default | What it does |
   |---|---|---|
-  | A frame is cloud-hit when its stars lose … mag | 0.5 | Against the night's clearest frames (0.5 mag is about 37 % of the light). 0.05 to 5. |
+  | A frame is cloud-hit when its stars lose … mag | 0.5 | Against the night's clearest frames (0.5 mag is about 37% of the light). 0.05 to 5. |
   | Night is Marginal when cloud-hit frames pass … % | 20 | Below this, with nothing else wrong: Worth reducing. Whole number, 1 to 99. |
   | Night is Not worth reducing when cloud-hit frames pass … % | 80 | Must be bigger than the Marginal share. Whole number, 2 to 100. |
   | … or when usable frames are fewer than … frames | 3 | Usable: not cloud-hit, has stars, target on the frame, under the linear limit. 3 from 1.1.0 (it was 20, which called every short clear run not worth reducing): a 20 saved by an earlier version is put back to 3 once; a number you type later is kept. |

@@ -9,7 +9,14 @@ Part of the SHOBS family with [SHOBS-P](https://github.com/SHOBS-S/SHOBS-P) (pho
 [SHOBS-SCHED](https://github.com/SHOBS-S/SHOBS-SCHED) (planning) and [SHOBS-FLUX](https://github.com/SHOBS-S/SHOBS-FLUX)
 (optical system characterization). Each works on its own.
 
-**Version 1.1.0** (December 2026): the four-app review's fixes (Scan waits for the library and a library changed
+**Version 1.2.0** (December 2026): deleting the originals runs in the background, with each copy and its original
+read again side by side (both checks kept), and every copy and delete writes its drive timings to data.log
+(issue #5), with Cancel always reaching it and its outcome kept on the Ingest page and in Ingest history; a name the
+ASIAIR cut short at 20 characters (*2MASS J02481220+5052*) is filed with its whole name, OBJECT fixed in the copy, and
+a folder left under the cut name can be merged into the whole name's; a TOI's .01 and .02 keep their own folders; the
+Quality check finds a target by its library folder's name when SIMBAD does not know the frames' spelling,
+labels its times as local, says which star size range it gives (and that FWHM is about 2 × HFR), and names the few
+frames on one side of a meridian flip as such; the shared files of build kit 1.0.5. **Version 1.1.0** (December 2026): the four-app review's fixes (Scan waits for the library and a library changed
 since the scan stops the copy; a dark or bias set at other settings is never replaced unasked; each copy and original
 read again before an original is deleted; a taken file name gets "name (2)"), the Quality check grouped by Night or
 Target with plain verdict words, night names and a site clock (UTC offset) everywhere, and the setup and start files

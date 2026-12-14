@@ -1,17 +1,17 @@
-# SHOBS-DATA User's Manual (version 1.1.0)
+# SHOBS-DATA User's Manual (version 1.2.0)
 
 **Shiloh Hill Observatory Data Ingest and Library (SHOBS-DATA)**
 *Brings each night's frames into your library, every copy proven against its original.*
 
-> 1.1.0 edition, December 2026: the four-app review's fixes (safer darks, bias and originals; the Quality check
-> grouped by night or target; plain verdict words; night names everywhere and a site clock; the shared setup and start
-> files), SHOBS-SCHED finding a night's lights in your library, and a glossary (chapter 1 lists them). 1.0.1 gave the
-> citation SHOBS-DATA's Zenodo DOI (chapter 13). 1.0.0 was the first
-> release. Six milestones: M6 (SHOBS-P and SHOBS-FLUX read your library and the quality check), M5 (the quality check of
-> a night's frames before you reduce them), M4 (the ledger of where each night's results went), M3 (the catalog of
-> every night in your library), M2 (fixing what the capture got wrong) and M1 (verified ingest). Written for SHOBS-DATA
-> 1.1.0 and checked against the program. Each chapter is its own file in this folder; this page is the table of
-> contents.
+> 1.2.0 edition, December 2026: the originals deleted in the background, names the camera cut short filed under the
+> whole name, and clearer Quality check labels (chapter 1 lists them). 1.1.0 gave the four-app review's fixes (safer
+> darks, bias and originals; the Quality check grouped by night or target; plain verdict words; night names everywhere
+> and a site clock; the shared setup and start files), SHOBS-SCHED finding a night's lights in your library, and a
+> glossary. 1.0.1 gave the citation SHOBS-DATA's Zenodo DOI (chapter 13). 1.0.0 was the first release. Six milestones:
+> M6 (SHOBS-P and SHOBS-FLUX read your library and the quality check), M5 (the quality check of a night's frames
+> before you reduce them), M4 (the ledger of where each night's results went), M3 (the catalog of every night in your
+> library), M2 (fixing what the capture got wrong) and M1 (verified ingest). Written for SHOBS-DATA 1.2.0 and checked
+> against the program. Each chapter is its own file in this folder; this page is the table of contents.
 
 ## Part 1: Getting started
 

@@ -20,6 +20,7 @@ import traceback
 import tkinter as tk
 from datetime import date, datetime
 from tkinter import filedialog, ttk
+from tkinter import font as tkfont
 
 import catalogue
 import credits as cr
@@ -598,21 +599,39 @@ class Jobs:
         self.q: queue.Queue = queue.Queue()
         self.active = 0
         self.label = ""
+        self.page = None
         self.cancel = threading.Event()
+        # 1.2.0 (SHOBS-DATA #5): deleting the originals runs beside everything else (its two re-checks per file take
+        # minutes on a big night): it holds back only what could touch a source (Ingest) or the library choice
+        self.bg_active = 0
+        self.bg_cancel = threading.Event()
         self._poll()
 
     @property
     def busy(self) -> bool:
         return self.active > 0
 
-    def run(self, work, done, label: str, clear_status: bool = False):
+    @property
+    def deleting(self) -> bool:
+        """The originals are being deleted (a background job)."""
+        return self.bg_active > 0
+
+    def run(self, work, done, label: str, clear_status: bool = False, background: bool = False):
         """work(step, cancel) runs in a thread; done(result, exc) runs here. clear_status: a job the user started
         (scan, copy, delete, Run checks, Check again, Add folder) clears a plain leftover line; a background read
-        never does, or it would wipe the answer a job just gave (shots 1.0.0: 'Checked 3 nights' vanished)."""
-        self.active += 1
-        self.label = label
-        self.cancel = threading.Event()
-        cancel = self.cancel
+        never does, or it would wipe the answer a job just gave (shots 1.0.0: 'Checked 3 nights' vanished).
+        background (1.2.0, #5): the job does not make the app busy (other pages and jobs go on); it has its own
+        cancel (bg_cancel) and shows on the busy bar beside any other job (the bar shows every job's words)."""
+        if background:
+            self.bg_active += 1
+            self.bg_cancel = threading.Event()
+            cancel = self.bg_cancel
+        else:
+            self.active += 1
+            self.label = label
+            self.page = getattr(self.app, "page_index", None)   # the page that started it (it can be gone back to)
+            self.cancel = threading.Event()
+            cancel = self.cancel
         tok = self.app.busy_bar.begin(label + "…")
         # the bar's words take over from a plain leftover line (3 Dec shots: 'X goes to …' sat beside 'Copying …')
         try:
@@ -626,10 +645,10 @@ class Jobs:
 
         def target():
             try:
-                self.q.put(("done", (done, tok), (work(step, cancel), None)))
+                self.q.put(("done", (done, tok, background), (work(step, cancel), None)))
             except Exception as exc:
                 settings.log(f"{label} failed: {exc!r}\n{traceback.format_exc()}")
-                self.q.put(("done", (done, tok), (None, exc)))
+                self.q.put(("done", (done, tok, background), (None, exc)))
         threading.Thread(target=target, daemon=True).start()
         self.app.refresh_gates()
 
@@ -646,8 +665,11 @@ class Jobs:
                     except Exception:
                         self.app.report_callback_exception(*sys.exc_info())
                     continue
-                done, tok = a
-                self.active -= 1
+                done, tok, bg = a
+                if bg:
+                    self.bg_active -= 1
+                else:
+                    self.active -= 1
                 self.app.busy_bar.end(tok)
                 try:
                     done(*b)
@@ -669,11 +691,11 @@ class Jobs:
         """Tests: pump the event loop until no job is running."""
         import time
         t0 = time.time()
-        while self.active and time.time() - t0 < timeout:
+        while (self.active or self.bg_active) and time.time() - t0 < timeout:
             self.app.update()
             time.sleep(0.02)
         self.app.update()
-        return not self.active
+        return not (self.active or self.bg_active)
 
 
 # ---- Settings (and the first run) -----------------------------------------------------------------------------------
@@ -743,7 +765,7 @@ class SettingsPage:
                                    style="Group.TLabelframe", padding=px(f, 12))
         self.qvars: dict = {}
         rows = (("qc_cloud_mag", "A frame is cloud-hit when its stars lose", "mag",
-                 "Against the night's clearest frames. 0.5 mag is about 37 % of the light gone."),
+                 "Against the night's clearest frames. 0.5 mag is about 37% of the light gone."),
                 ("qc_marginal_pct", "Night is Marginal when cloud-hit frames pass", "%",
                  "Below this, with nothing else wrong: Worth reducing."),
                 ("qc_bother_pct", "Night is Not worth reducing when cloud-hit frames pass", "%", ""),
@@ -879,6 +901,8 @@ class SettingsPage:
     def save_why(self) -> str:
         if self.app.jobs.busy:
             return "Wait for the running job to finish."
+        if self.app.jobs.deleting:
+            return DELETING_WHY
         p = self.library.get().strip()
         if not p:
             return "Pick the library folder first."
@@ -1010,10 +1034,22 @@ class NameFixDialog:
         w.configure(background=style.CARD)
         body = ttk.Frame(w, style="Card.TFrame", padding=px(app, 16))
         body.pack(fill=tk.BOTH, expand=True)
-        ttk.Label(body, text="These lights kept the name of the lights before them although the telescope had moved "
-                             "more than 1° onto another known target: the ASIAIR Autorun kept the last target's name. "
-                             "Each group is filed with the target it points at; untick one to file it by its name "
-                             "instead.",
+        cut_ = any(fx.kind == "cut" for fx in plan.fixes)
+        carry_ = any(fx.kind != "cut" for fx in plan.fixes)
+        intro = []
+        if carry_:
+            intro.append("Some lights kept the name of the lights before them although the telescope had moved more "
+                         "than 1° onto another known target: the ASIAIR Autorun kept the last target's name.")
+        if cut_:                                      # 1.2.0 (nit 4)
+            intro.append("Some lights carry a name the camera cut short (the ASIAIR keeps 20 characters of a name): "
+                         "they go to the target of the whole name, where its pointing is known to agree.")
+        intro.append("Each group is filed as the last column says; untick one to file it by its name as shot "
+                     "instead.")
+        if any(fx.library for fx in plan.fixes):      # Fable D120R4-2
+            intro.append("A grayed row is already in the library as its last column says (an earlier ingest, a "
+                         "merged night, or a CHECKSUM card), so it is filed the same way again and its tick cannot "
+                         "be changed.")
+        ttk.Label(body, text=" ".join(intro),
                   style="Card.TLabel", wraplength=px(app, 820), justify=tk.LEFT).pack(anchor="w", fill=tk.X)
         holder = ttk.Frame(body, style="Card.TFrame")
         holder.pack(fill=tk.BOTH, expand=True, pady=(px(app, 12), px(app, 8)))
@@ -1047,24 +1083,35 @@ class NameFixDialog:
         for r, fx in enumerate(plan.fixes, start=1):
             v = tk.BooleanVar(value=fx.on)
             self.vars.append((v, fx))
-            ttk.Checkbutton(grid, variable=v, style="Card.TCheckbutton").grid(row=r, column=0, padx=px(app, 6),
-                                                                              sticky="nw")
+            cb = ttk.Checkbutton(grid, variable=v, style="Card.TCheckbutton")
+            cb.grid(row=r, column=0, padx=px(app, 6), sticky="nw")
+            if fx.library:                            # Fable D120R4-2: the library decides; grayed, not ticked
+                cb.state(["disabled"])
             when = ""
             if fx.first and fx.last:
                 lo, hi = local_hm(fx.first, fx.night_lon), local_hm(fx.last, fx.night_lon)
                 when = f", {lo}–{hi}" if lo != hi else f", {lo}"
             cells = (f"{ingest.nof(len(fx.paths), 'light')}{when}",
                      fx.shot_as,
-                     ra_dec_words(fx.ra, fx.dec),
-                     f"{fx.to_deg:.2f}° from {fx.filed_as}"
-                     + (f"\n{fx.off_deg:.1f}° from your library's {fx.shot_as}" if fx.kind == "first" else
+                     ra_dec_words(fx.ra, fx.dec) if fx.ra is not None and fx.dec is not None else "not in the header",
+                     (f"{fx.to_deg:.2f}° from {fx.filed_as}" if fx.to_deg is not None else
+                      "no pointing to compare")                  # Fable D120R2-6, D120R3-7: either side
+                     + ("\n(the name cut short)" if fx.kind == "cut" else
+                        f"\n{fx.off_deg:.1f}° from your library's {fx.shot_as}" if fx.kind == "first" else
                         f"\n{fx.off_deg:.1f}° from the {fx.shot_as} lights before"),
-                     fx.filed_as + ("\n(OBJECT left as shot)" if not fx.new_obj else
+                     (f"{fx.filed_as}\n(already in the library under the whole name)" if fx.lib_fixed and fx.kind == "cut" else
+                      f"{fx.filed_as}\n(already in the library with this target)" if fx.lib_fixed else
+                      f"{fx.filed_as}\n(already in the library, OBJECT as shot)" if fx.library else
+                      f"{fx.filed_as}\n(OBJECT {fx.new_obj}, as in the library)"          # Fable D120R7-5
+                      if fx.new_obj and fx.new_obj != fx.filed_as and fx.kind != "cut" and
+                      ingest.is_cut_of(fx.new_obj, fx.filed_as) else
+                      fx.filed_as + ("\n(OBJECT left as shot)" if not fx.new_obj else
                                     "" if not fx.kept_obj else
                                     "\n(OBJECT left as shot)" if fx.kept_obj >= len(fx.paths) else
-                                    f"\n(OBJECT left as shot for {fx.kept_obj})"))
-            for c, t in enumerate(cells, start=1):
-                ttk.Label(grid, text=t, style="Card.TLabel", justify=tk.LEFT).grid(row=r, column=c, sticky="nw",
+                                    f"\n(OBJECT left as shot for {fx.kept_obj})")))
+            for c, t in enumerate(cells, start=1):         # Fable D120R5-4: a library row reads grayed
+                ttk.Label(grid, text=t, style="Hint.TLabel" if fx.library else "Card.TLabel",
+                          justify=tk.LEFT).grid(row=r, column=c, sticky="nw",
                                                                                     padx=px(app, 6),
                                                                                     pady=px(app, 3))
         ttk.Label(body, text="A fixed frame's library copy gets the new OBJECT, with the old name kept as ORIGOBJ in "
@@ -1082,7 +1129,7 @@ class NameFixDialog:
             pass
 
     def ok(self):
-        keep = {p for v, fx in self.vars if not v.get() for p in fx.paths}
+        keep = {p for v, fx in self.vars if not v.get() and not fx.library for p in fx.paths}
         self.win.destroy()
         self.on_ok(keep)
 
@@ -1110,6 +1157,70 @@ def local_hm(when, lon=None) -> str:
         return ""
 
 
+class NotesBox(ttk.Frame):
+    """1.2.0 (Fable D120R3-1): the Ingest page's notes, as a label would show them, but never taller than the room it
+    is given: past that it scrolls. set_style('Warn.TLabel' | 'Card.TLabel') colors it as those label styles."""
+
+    def __init__(self, parent, var: tk.StringVar):
+        super().__init__(parent, style="Card.TFrame")
+        self.var = var
+        self.text = tk.Text(self, wrap="word", height=1, relief="flat", borderwidth=0, highlightthickness=0,
+                            font="TkDefaultFont", background=style.CARD, foreground=style.TEXT, cursor="arrow",
+                            padx=0, pady=0, takefocus=0)
+        self.sb = ttk.Scrollbar(self, orient=tk.VERTICAL, command=self.text.yview)
+        self.text.configure(yscrollcommand=self.sb.set)
+        self.text.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self.text.configure(state="disabled")
+        self.most = 0                                    # the height (pixels) it may take; 0: as tall as it needs
+        var.trace_add("write", lambda *_a: self.show())
+        self.text.bind("<Configure>", lambda _e: self.after_idle(self.size), add="+")
+        self.show()
+
+    def set_style(self, name: str):
+        warn = name == "Warn.TLabel"
+        self.text.configure(background=style.WARN_BG if warn else style.CARD,
+                            foreground=style.WARN_FG if warn else style.TEXT)
+
+    def cget_text(self) -> str:
+        return self.var.get()
+
+    def show(self):
+        try:
+            self.text.configure(state="normal")
+            self.text.delete("1.0", tk.END)
+            self.text.insert("1.0", self.var.get())
+            self.text.configure(state="disabled")
+            self.size()
+        except tk.TclError:
+            pass
+
+    def fit(self, most_px: int):
+        self.most = max(0, int(most_px))
+        self.size()
+
+    def size(self):
+        try:
+            if not self.var.get():
+                self.text.configure(height=1)
+                self.sb.pack_forget()
+                return
+            line = max(1, tkfont.nametofont("TkDefaultFont").metrics("linespace"))
+            try:
+                need = int(self.text.count("1.0", "end-1c", "displaylines")[0]) + 1
+            except (tk.TclError, TypeError, IndexError):
+                need = self.var.get().count("\n") + 1
+            fit = need if not self.most else max(2, min(need, self.most // line))
+            if int(self.text.cget("height")) != fit:
+                self.text.configure(height=fit)
+            if fit < need:
+                if not self.sb.winfo_manager():
+                    self.sb.pack(side=tk.RIGHT, fill=tk.Y, before=self.text)
+            elif self.sb.winfo_manager():
+                self.sb.pack_forget()
+        except tk.TclError:
+            pass
+
+
 class IngestPage:
     def __init__(self, app: "App", parent):
         self.app = app
@@ -1126,10 +1237,12 @@ class IngestPage:
         self.source_entry.bind("<Return>", lambda _e: self.scan())
         self.browse_button = ttk.Button(row, text="Browse…", command=self.browse)
         self.browse_button.pack(side=tk.LEFT)
-        app.gates.add(self.browse_button, lambda: "Wait for the running job to finish." if app.jobs.busy else "")
+        app.gates.add(self.browse_button, lambda: "Wait for the running job to finish." if app.jobs.busy else
+                      DELETING_WHY if app.jobs.deleting else "")
         self.zip_button = ttk.Button(row, text="Zip…", command=self.browse_zip)
         self.zip_button.pack(side=tk.LEFT, padx=(px(f, 6), 0))
-        app.gates.add(self.zip_button, lambda: "Wait for the running job to finish." if app.jobs.busy else "",
+        app.gates.add(self.zip_button, lambda: "Wait for the running job to finish." if app.jobs.busy else
+                      DELETING_WHY if app.jobs.deleting else "",
                       "A zip of frames, such as a MicroObservatory (Exoplanet Watch) delivery")
         self.scan_button = ttk.Button(row, text="Scan", command=self.scan)
         self.scan_button.pack(side=tk.LEFT, padx=(px(f, 6), 0))
@@ -1172,22 +1285,36 @@ class IngestPage:
             self.tree.bind(ev, lambda _e: self.close_work_box(), add="+")
         self.work_box = None
         self.notes = tk.StringVar()
-        self.notes_label = ttk.Label(f, textvariable=self.notes, style="Card.TLabel", wraplength=px(f, 900),
-                                     justify=tk.LEFT)
+        # 1.2.0 (Fable R2/R3): the buttons under the table always keep their room, the table keeps at least
+        # TABLE_FLOOR_ROWS rows, and the notes take what is left, with their own scrollbar when they need more
+        low = self.lower = ttk.Frame(f, style="Card.TFrame")
+        low.pack(side=tk.BOTTOM, fill=tk.X, before=tf)
+        self.tf = tf
+        self.notes_label = NotesBox(low, self.notes)
         self.notes_label.pack(anchor="w", fill=tk.X, pady=(px(f, 10), px(f, 6)))
-        style_follow(self.notes_label, f)
-        self.failed_button = ttk.Button(f, text="Failed files…", command=self.show_failed)   # DATA-13
-        btns = ttk.Frame(f, style="Card.TFrame")
+        self.extras = ttk.Frame(low, style="Card.TFrame")                    # Failed files…, Kept originals…, Merge…
+        self.extras.pack(anchor="w", fill=tk.X)
+        f.bind("<Configure>", lambda _e: self.fit_notes(), add="+")
+        self.notes.trace_add("write", lambda *_a: self.frame.after_idle(self.fit_notes))
+        self.failed_button = ttk.Button(self.extras, text="Failed files…", command=self.show_failed)   # DATA-13
+        self.kept_button = ttk.Button(self.extras, text="Kept originals…", command=self.show_kept)    # D120-2
+        self.delete_kept: list = []
+        self.delete_lines: list = []                     # the last delete's outcome, kept in the notes
+        btns = ttk.Frame(low, style="Card.TFrame")
         btns.pack(anchor="w", pady=(px(f, 6), 0))
         self.go_button = style.green_button(btns, "Copy and verify", self.go)
         self.go_button.pack(side=tk.LEFT)
         app.gates.add(self.go_button, self.go_why)
         self.cancel_button = ttk.Button(btns, text="Cancel", command=self.cancel)
         self.cancel_button.pack(side=tk.LEFT, padx=(px(f, 8), 0))
-        app.gates.add(self.cancel_button, lambda: "" if app.jobs.busy else "Nothing is running.")
+        app.gates.add(self.cancel_button, self.cancel_why)
         self.fixes_button = ttk.Button(btns, text="Name fixes…", command=self.show_fixes)
         self.fixes_button.pack(side=tk.LEFT, padx=(px(f, 24), 0))
-        app.gates.add(self.fixes_button, self.fixes_why, "Lights named for one target but pointing at another")
+        app.gates.add(self.fixes_button, self.fixes_why, "Lights filed under another name than the one they were "
+                      "shot with: named for one target but pointing at another, or a name the camera cut short")
+        self.merge_button = ttk.Button(self.extras, text="Merge cut-name folders…", command=self.merge_cut)
+        app.gates.add(self.merge_button, self.merge_why, "Move the nights in a folder named with a name the camera cut "
+                      "short into the folder of the whole name")
         self.work_choice: dict = {}                      # (target label, night) → Work the user chose (kept over a rescan)
         self.keep_names: set = set()                     # lights the user wants filed by their name
         self.unticked: set = set()                       # what the user unticked (kept over a rescan): light, dark
@@ -1210,6 +1337,28 @@ class IngestPage:
                       "No ingests yet: every Copy and verify is listed here.", "Every ingest: when, from where, how "
                       "many files, and anything that did not verify")
 
+    TABLE_FLOOR_ROWS = 4
+
+    def fit_notes(self):
+        """The notes box's height: all of them when they fit, else what leaves the table its floor (Fable D120R3-1)."""
+        try:
+            f, nb = self.frame, self.notes_label
+            if f.winfo_height() <= 1:
+                return
+            row = int(ttk.Style(f).lookup("Treeview", "rowheight") or 0) or px(f, 24)
+            floor = px(f, 30) + self.TABLE_FLOOR_ROWS * row + self.hsb_height()
+            top = self.tf.winfo_y()                      # everything above the table
+            rest = self.lower.winfo_reqheight() - nb.winfo_reqheight()
+            nb.fit(f.winfo_height() - top - floor - rest - px(f, 22))
+        except tk.TclError:
+            pass
+
+    def hsb_height(self) -> int:
+        try:
+            return self.hsb.winfo_reqheight() if self.hsb is not None else 0
+        except (AttributeError, tk.TclError):
+            return 0
+
     def refresh(self):
         self.fill()
 
@@ -1221,13 +1370,19 @@ class IngestPage:
         self.scanned.set(why)
         self.notes.set("")
         self.failed_button.pack_forget()
+        self.kept_button.pack_forget()
+        self.delete_lines = []
+        self.merge_button.pack_forget()
         self.go_button.configure(text="Copy and verify")
+        self.show_merge_button()
         self.fill()
 
     # -- scanning
     def scan_why(self) -> str:
         if self.app.jobs.busy:
             return "Wait for the running job to finish."
+        if self.app.jobs.deleting:
+            return DELETING_WHY
         if not self.app.prefs.get("library"):
             return "Choose your library first (Settings)."
         lib_there = self.app.probe.is_dir(self.app.prefs["library"])   # 1.1.0 (DATA-1): never scan without it
@@ -1291,6 +1446,9 @@ class IngestPage:
         self.scanned.set("")
         self.notes.set("")
         self.failed_button.pack_forget()
+        self.kept_button.pack_forget()
+        self.delete_lines = []
+        self.merge_button.pack_forget()
         self.fill()
         lib, style_ = self.app.prefs["library"], self.app.prefs.get("night_style", "start")
         focus_tol = settings.flat_focus_steps(self.app.prefs.get("flat_focus_steps"))
@@ -1317,12 +1475,9 @@ class IngestPage:
                 g.flats_off = {st.key for st in ingest.flat_sets(g.flats) if self.row_key(g, st) in self.unticked}
         if self.unticked:
             ingest._dark_checks(plan, plan.off_ids())
-        n = plan.unique_files
         src = volume_label(plan.source)
         if plan.groups:
-            copies = (f" ({plan.files} copies: flats that suit two targets go to both)" if plan.files != n else "")
-            self.scanned.set(f"{src}: {n} FITS files to copy{copies}, {human_bytes(plan.total_bytes)}. Nights by local "
-                             "date at the start of the night (noon to noon).")
+            self.show_count_line()
             warns = sum(1 for g in plan.groups for c in g.all_checks() if c[1].startswith("⚠")) + \
                 sum(1 for g in plan.groups if g.note.startswith("⚠")) + \
                 sum(1 for n_ in plan.notes if n_.startswith("⚠"))
@@ -1343,6 +1498,7 @@ class IngestPage:
             self.app.set_status(bad or f"No FITS frames to copy in {src}.")
         self.fill()
         self.show_notes()
+        self.show_merge_button()
         self.copy_count()
 
     def copy_count(self):
@@ -1443,7 +1599,7 @@ class IngestPage:
                     chk = "✔ focus matches" if d <= ingest.FLAT_SET_STEPS else f"{round(d):,} steps off"
                 else:
                     chk = "focus not in the header"
-                shared = self.shared_with(g, st)
+                shared = self.is_on(g, st) and self.shared_with(g, st)    # Fable D120R9-5
                 v = {"copy": TICK_ON if self.is_on(g, st) else TICK_OFF,
                      "night": ingest.night_name(st.night, self.plan.style) if st.night else "",
                      "target": "↳ " + st.label(), "work": "", "lights": "—", "flats": len(st.frames),
@@ -1458,7 +1614,19 @@ class IngestPage:
         """Another target's ticked flat set holds frames of st (N3: an unticked one does not count)."""
         ids = {id(f) for f in st.frames}
         for o in self.plan.groups if self.plan else []:
-            if o is g or o.kind != "target":
+            if o is g or o.kind != "target" or ingest.folder_key(o) == ingest.folder_key(g):
+                continue                                 # Fable D120R7-1: a row of the same folder is not another
+            for x in ingest.flat_sets(o.view()[1]):
+                if self.is_on(o, x) and any(id(f) in ids for f in x.frames):
+                    return True
+        return False
+
+    def copied_by_twin(self, g, st) -> bool:
+        """Fable D120R8-3: another row going to the same folder has a ticked flat set holding st's frames, so they
+        reach that very Flats folder anyway."""
+        ids = {id(f) for f in st.frames}
+        for o in self.plan.groups if self.plan else []:
+            if o is g or o.kind != "target" or ingest.folder_key(o) != ingest.folder_key(g):
                 continue
             for x in ingest.flat_sets(o.view()[1]):
                 if self.is_on(o, x) and any(id(f) in ids for f in x.frames):
@@ -1467,6 +1635,8 @@ class IngestPage:
 
     def state_words(self, g, st=None) -> str:
         if not self.is_on(g, st):
+            if st is not None and self.copied_by_twin(g, st):
+                return "Copied with the other row"
             return "Left on the source"
         if st is not None:
             if self.running or self.result:
@@ -1495,9 +1665,9 @@ class IngestPage:
                 if not g.on:
                     continue                             # its lights (or set) stay on the source: said once below
                 who = self.row_name(g)
-                if g.note.startswith("Flats shared") and not any(
-                        self.shared_with(g, st) for st in ingest.flat_sets(g.view()[1])):
-                    pass                                 # the other target's copy is unticked: not shared now
+                if g.note.startswith("Flats shared") and not any(          # Fable D120R9-5: its own ticked set
+                        self.is_on(g, st) and self.shared_with(g, st) for st in ingest.flat_sets(g.view()[1])):
+                    pass                                 # either side's set unticked: not shared now
                 elif g.note.startswith("⚠"):
                     lines.append(f"{g.note} ({who})")
                 elif g.note and g.kind == "target":
@@ -1515,9 +1685,10 @@ class IngestPage:
                 lines.append(f"{ingest.nof(left, 'file')} in unticked rows {'stays' if left == 1 else 'stay'} on the "
                              "source, untouched; scan again to copy "
                              f"{'it' if left == 1 else 'them'} later.")
+        lines += self.delete_lines                       # Fable D120-2: the last delete's outcome stays
         self.notes.set("\n".join(lines))
         try:
-            self.notes_label.configure(style="Warn.TLabel" if any(x.startswith(("⚠", "✖")) for x in lines)
+            self.notes_label.set_style("Warn.TLabel" if any(x.startswith(("⚠", "✖")) for x in lines)
                                        else "Card.TLabel")
         except tk.TclError:
             pass
@@ -1552,6 +1723,18 @@ class IngestPage:
         if self.work_box is not None and e.widget is not self.work_box:
             self.close_work_box()
 
+    def show_count_line(self):
+        """The line above the table: files to copy, and the copies when flats go to two folders (also after a Work
+        change: Fable D120R8-3)."""
+        plan = self.plan
+        if not plan or not plan.groups:
+            return
+        n = plan.unique_files
+        copies = (f" ({plan.files} copies: flats that suit two targets go to both)" if plan.files != n else "")
+        self.scanned.set(f"{volume_label(plan.source)}: {n} FITS files to copy{copies}, "
+                         f"{human_bytes(plan.total_bytes)}. Nights by local date at the start of the night "
+                         "(noon to noon).")
+
     def open_work_box(self, iid, g):
         self.close_work_box()
         x, y, w, h = self.tree.bbox(iid, "work")
@@ -1568,6 +1751,7 @@ class IngestPage:
                 self.work_choice[(g.label, g.night)] = v
                 self.fill()
                 self.show_notes()
+                self.show_count_line()
                 self.app.set_status(f"{g.label} goes to {g.folder}.")
         box.bind("<<ComboboxSelected>>", chosen)
         box.bind("<Escape>", lambda _e: self.close_work_box())
@@ -1600,13 +1784,79 @@ class IngestPage:
             return
         NameFixDialog(self.app, self.plan, self.fixes_chosen)
 
+    # -- 1.2.0 (John, 13 Dec 2026): a leftover folder of a cut name, merged into the whole name's
+    def show_merge_button(self):
+        if self.plan is not None and self.plan.cut_leftovers:   # its own row under the notes (Fable D120R2-3)
+            self.merge_button.pack(side=tk.LEFT, padx=(0, px(self.frame, 8)), pady=(0, px(self.frame, 4)))
+        else:
+            self.merge_button.pack_forget()
+
+    def merge_why(self) -> str:
+        if self.app.jobs.busy:
+            return "Wait for the running job to finish."
+        if self.app.jobs.deleting:
+            return DELETING_WHY
+        if self.plan is None or not self.plan.cut_leftovers:
+            return "No folder of a cut name beside its whole name's in this scan."
+        if self.result is not None:
+            return "Done. Scan again first: the library changed with the copy."
+        return ""
+
+    def merge_cut(self):
+        if self.merge_why():
+            return
+        pairs = list(self.plan.cut_leftovers)
+        lines = "\n".join(f"• {c}\n   into {w}" for c, w in pairs)
+        key = ask(self.app, "Merge the cut-name folders?",
+                  f"{lines}\n\nEvery night folder (and any other file) moves into the whole name's folder. A file "
+                  "that is already there under the same name stays where it is and is listed afterwards; nothing is "
+                  "overwritten. A night's ingest_log.txt, kept in both, is added to the end of the other. Files are "
+                  "moved, never copied, so both folders must be on the same drive. The frames' OBJECT stays as shot "
+                  "(the cut name). The cut-name folder goes once it is empty.",
+                  [("cancel", "Cancel"), ("merge", "Merge")], safe="cancel", green="merge")
+        if key != "merge":
+            return
+
+        def work(step, cancel):
+            return [(c, w) + ingest.merge_folder(c, w, step, cancel) for c, w in pairs]
+        self.app.jobs.run(work, self.merged, "Merging the folders", clear_status=True)
+
+    def merged(self, got, exc):
+        self.app.catalogue_page.stale = True
+        if exc is not None:
+            self.app.set_status(f"✖ Merging stopped: {exc}. Details are in {settings.log_path()}.")
+            self.reset("The library changed: scan again.")
+            return
+        moved = sum(m for _c, _w, m, _l in got)
+        left = [x for _c, _w, _m, lft in got for x in lft]
+        self.reset("The library changed (folders merged): scan again.")
+        if left:                                     # Fable D120R2-2: worded from each file's own reason
+            why = {ingest.MERGE_CLASH: "a file of that name was already there",
+                   ingest.MERGE_STOPPED: "stopped before it was reached",
+                   ingest.MERGE_OTHER_DRIVE: "the folders are on different drives",
+                   ingest.MERGE_BLOCKED: "a file stands where its night folder would go"}
+            counts: dict = {}
+            for _p, w in left:
+                k = why.get(w, "it could not be moved")
+                counts[k] = counts.get(k, 0) + 1
+            reasons = "; ".join(f"{n}: {k}" for k, n in counts.items())
+            head = "Merging stopped" if ingest.MERGE_STOPPED in {w for _p, w in left} else "Merged"
+            self.app.set_status(f"⚠ {head}: {ingest.nof(moved, 'file')} moved; {ingest.nof(len(left), 'file')} "
+                                f"stayed in the cut-name folder ({reasons}). Scan again.")
+            show_list(self.app, "Not moved", f"{ingest.nof(len(left), 'file')} stayed where "
+                      f"{'it was' if len(left) == 1 else 'they were'}; each reason says why.",
+                      [f"{p}  —  {why}" for p, why in left])
+        else:
+            self.app.set_status(f"✔ Merged: {ingest.nof(moved, 'file')} moved into the whole name's folder. "
+                                "Scan again.")
+
     def fixes_chosen(self, keep: set):
         """keep: source paths to file by their name. A change rescans the same source (flats and darks follow the new
         rows). If the source cannot be read again now, nothing changes, and the status says so."""
         plan = self.plan
         if plan is None:
             return
-        now = {p for fx in plan.fixes if not fx.on for p in fx.paths}
+        now = {p for fx in plan.fixes if not fx.on and not fx.library for p in fx.paths}
         if keep == now:
             return
         self.source.set(plan.source)
@@ -1624,6 +1874,8 @@ class IngestPage:
     def go_why(self) -> str:
         if self.app.jobs.busy:
             return "Wait for the running job to finish."
+        if self.app.jobs.deleting:
+            return DELETING_WHY
         if self.result is not None:
             return "Done. Scan again to copy more."
         if self.stopped:
@@ -1711,11 +1963,29 @@ class IngestPage:
                 pass
         self.app.after(400, self._tick)
 
+    def own_job(self) -> bool:
+        """A job of this page's own is running (a scan or a copy), not another page's (a library read, a check)."""
+        j = self.app.jobs
+        return j.busy and j.label.startswith(("Scanning", "Copying", "Merging"))
+
     def cancel(self):
-        if self.app.jobs.busy:
-            self.app.jobs.cancel.set()
-            self.app.set_status("Calling off the scan…" if self.app.jobs.label.startswith("Scanning") else
+        # 1.2.0 (Fable D120-1): the background delete is stopped on its own, whatever else runs: a library read
+        # started from the Catalog is not Ingest's to call off, and calling it off instead let every original go
+        j = self.app.jobs
+        if j.deleting:
+            j.bg_cancel.set()
+            self.app.set_status("Stopping the delete after the current file (the rest of the originals stay)…")
+        elif self.own_job():
+            j.cancel.set()
+            self.app.set_status("Calling off the scan…" if j.label.startswith("Scanning") else
                                 "Stopping after the current file…")
+
+    def cancel_why(self) -> str:
+        if self.app.jobs.deleting:
+            return ""
+        if self.own_job():
+            return ""
+        return "Nothing of this page's is running." if self.app.jobs.busy else "Nothing is running."
 
     def done(self, res, exc):
         self.running = False
@@ -1786,14 +2056,14 @@ class IngestPage:
         if len(res.failed) > 12:
             lines.append(f"✖ … and {len(res.failed) - 12} more: Failed files… lists every one.")
         if res.failed:                                   # 1.1.0 (DATA-13): the whole list, never only the log
-            self.failed_button.pack(anchor="w", after=self.notes_label, pady=(0, px(self.frame, 4)))
+            self.failed_button.pack(side=tk.LEFT, padx=(0, px(self.frame, 8)), pady=(0, px(self.frame, 4)))
         else:
             self.failed_button.pack_forget()
         if res.files_ok:
             lines.append("An ingest log is in each night folder (ingest_log.txt).")
         self.notes.set("\n".join(lines))
         try:
-            self.notes_label.configure(style="Warn.TLabel" if any(x.startswith("✖") for x in lines)
+            self.notes_label.set_style("Warn.TLabel" if any(x.startswith("✖") for x in lines)
                                        else "Card.TLabel")
         except tk.TclError:
             pass
@@ -1840,10 +2110,15 @@ class IngestPage:
             return
         paths, dests, sizes = list(res.verified_sources), dict(res.dests), dict(res.sizes)
         sums, osums = dict(res.copy_sums), dict(res.orig_sums)
+        logged = tuple(res.logged) if res.logged else ("", "")
+        # 1.2.0 (SHOBS-DATA #5): in the background, so the other pages (Catalog, Quality check, …) can be used while
+        # each copy and its original are read again; Ingest waits (it could touch the same source)
         self.app.jobs.run(lambda step, cancel: ingest.delete_originals(paths, dests, step, cancel, sizes=sizes,
                                                                        copy_sums=sums, orig_sums=osums),
-                          self.deleted,
-                          "Deleting the originals", clear_status=True)
+                          lambda got, exc: self.deleted(got, exc, logged),
+                          "Deleting the originals", clear_status=True, background=True)
+        self.app.set_status("Deleting the originals in the background: each copy and its original are read again "
+                            "first. The other pages can be used meanwhile.")
 
     def show_failed(self):
         res = self.result
@@ -1853,31 +2128,75 @@ class IngestPage:
                   "each original is still on the source. Fix what the reason says and scan again.",
                   [f"{path}  —  {why}" for path, why in res.failed])
 
-    def deleted(self, got, exc):
+    def deleted(self, got, exc, logged=("", "")):
         if exc is not None:
-            self.app.set_status(f"✖ Deleting stopped: {exc}. Details are in {settings.log_path()}.")
+            n, kept = getattr(exc, "deleted", 0), list(getattr(exc, "kept", []) or [])
+            ingest.note_deleted(n, *logged, kept=kept, stopped=True)        # Fable D120-16: what was done is kept
+            line = (f"✖ Deleting stopped by an error after {ingest.nof(n, 'original')} deleted: {exc}. The rest "
+                    f"are still on the source. Details are in {settings.log_path()}.")
+            self.app.set_status(line)
+            self.show_delete_outcome(line, kept)
+            self.app.refresh_history()
             return
         n, kept = got
-        ingest.note_deleted(n, *(self.result.logged if self.result else ("", "")))
-        self.app.set_status(delete_words(n, kept))
+        ingest.note_deleted(n, *logged, kept=kept, stopped=any(w == ingest.STOPPED for _p, w in kept))
+        line = delete_words(n, kept)
+        self.app.set_status(line)
+        # 1.2.0 (Fable D120-2): the delete now ends while you may be on another page, and the status line goes with
+        # the next click: the outcome also stays in this page's notes (and the kept files in a list), and in Ingest
+        # history and data.log
+        self.show_delete_outcome(line, kept)
         self.app.refresh_history()
+
+    def show_delete_outcome(self, line: str, kept: list):
+        self.delete_kept = list(kept)
+        ended = datetime.now().strftime("%H:%M")
+        old = set(self.delete_lines)
+        self.delete_lines = [f"{DELETE_NOTE} (ended {ended}): {line}"]
+        if kept:
+            who = "The original kept is" if len(kept) == 1 else f"The {len(kept)} originals kept are"
+            self.delete_lines.append(f"{who} listed in Kept originals… with the reason for each.")
+            self.kept_button.pack(side=tk.LEFT, padx=(0, px(self.frame, 8)), pady=(0, px(self.frame, 4)))
+        else:
+            self.kept_button.pack_forget()
+        lines = [x for x in self.notes.get().split("\n") if x and x not in old] + self.delete_lines
+        self.notes.set("\n".join(lines))
+        try:
+            warn = style.kind_of(line) != "ok" or any(x.startswith(("✖", "⚠")) for x in lines)
+            self.notes_label.set_style("Warn.TLabel" if warn else "Card.TLabel")
+        except tk.TclError:
+            pass
+
+    def show_kept(self):
+        kept = getattr(self, "delete_kept", None)
+        if not kept:
+            return
+        show_list(self.app, "Kept originals", f"{ingest.nof(len(kept), 'original')} from the last delete "
+                  f"{'is' if len(kept) == 1 else 'are'} not deleted; each reason says why. A file whose library copy "
+                  "may be bad: delete that copy, check the drive, and ingest again from the original.",
+                  [f"{p}  —  {why}" for p, why in kept])
 
 
 GUARD = "its copy in the library is not where it was proven"
+DELETING_WHY = "Wait: the originals are still being deleted (the busy bar shows how far)."
+DELETE_NOTE = "Deleting the originals"
 
 
 def delete_words(n: int, kept: list) -> str:
     """The status after deleting originals (John, 1 Dec 2026): plain words and right plurals; the guard keeping
     originals whose library copy was moved or changed since the copy is the app doing its job (no ✖); only a real
-    failure to delete gets a ⚠ (the original is still there either way, so never a ✖)."""
-    stopped = [k for k in kept if k[1] == "not deleted: stopped"]
+    failure to delete gets a ⚠ (the original is still there either way, so never a ✖). A copy that read back
+    differently gets the one ✖ (the library copy may be bad). 1.2.0 (Fable D120-2): the line's worst mark leads it,
+    so it is never taken for a plain line and wiped by the next click."""
+    stopped = [k for k in kept if k[1] == ingest.STOPPED]
     guard = [k for k in kept if k[1] == GUARD]
+    gone = [k for k in kept if k[1] == ingest.GONE]                               # Fable D120-14
     reread = [k for k in kept if k[1] in (ingest.REREAD_COPY, ingest.REREAD_ORIG)]   # 1.1.0 (DATA-5)
-    other = [k for k in kept if k not in stopped and k not in guard and k not in reread]
+    other = [k for k in kept if k not in stopped and k not in guard and k not in reread and k not in gone]
     done = (f"Deleted {ingest.nof(n, 'original')} from the source." if n else "No originals deleted.")
     if stopped:
         done = f"Stopped: {ingest.nof(n, 'original')} deleted, {len(stopped)} kept."
-    words = [("✔ " if n and not (guard or other or stopped or reread) else "") + done]
+    words = []
     if guard:
         g = len(guard)
         words.append(f"{ingest.nof(g, 'original')} kept on the source: {'its' if g == 1 else 'their'} library "
@@ -1886,14 +2205,20 @@ def delete_words(n: int, kept: list) -> str:
     if reread:
         k = len(reread)
         names = ", ".join(os.path.basename(p) for p, _w in reread[:5]) + ("…" if k > 5 else "")
-        words.append(f"✖ {ingest.nof(k, 'original')} kept: {'it or its copy' if k == 1 else 'they or their copies'} "
+        words.append(f"{ingest.nof(k, 'original')} kept: {'it or its copy' if k == 1 else 'they or their copies'} "
                      f"read differently the second time ({names}). The library copy may be bad: delete it, check "
                      "the drive, card reader and cable, and ingest again from the original.")
+    if gone:
+        k = len(gone)
+        words.append(f"{ingest.nof(k, 'original')} {'was' if k == 1 else 'were'} no longer on the source (unplugged?), "
+                     f"so {'it was' if k == 1 else 'they were'} not deleted here.")
     if other:
         k = len(other)
-        words.append(f"⚠ {ingest.nof(k, 'original')} could not be deleted ({other[0][1]}); "
+        words.append(f"{ingest.nof(k, 'original')} could not be deleted ({other[0][1]}); "
                      f"{'it is' if k == 1 else 'they are'} still on the source.")
-    return " ".join(words)
+    lead = ("✖ " if reread else "⚠ " if (other or gone) else
+            "✔ " if n and not (guard or stopped) else "")
+    return lead + " ".join([done] + words)
 
 
 def norm(s: str) -> str:
@@ -3072,12 +3397,29 @@ class LogPage:
                 out.append(f"  {g.get('night', ''):12s} {g.get('label', '')[:34]:34s} {g.get('verified', 0):>4}/"
                            f"{g.get('files', 0):<4} {g.get('state', '')[:30]:30s} {g.get('folder', '')}")
             for x in e.get("name_fixes", []):
-                how = "filed by pointing" if x.get("on") else "kept under its name (unticked)"
                 obj = f", OBJECT now '{x.get('object')}'" if x.get("on") and x.get("object") else ""
+                if x.get("kind") == "cut":                # Fable D120-12: said as what it is
+                    how = ("filed under the whole name" if x.get("on") else       # Fable D120R6-4
+                           "already in the whole name's folder with the name as shot" if x.get("library") else
+                           "kept under the cut name (unticked)")
+                    out.append(f"Name fix {x.get('night', '')}: {x.get('frames')} light(s) named '{x.get('shot_as')}' "
+                               f"(the camera cut the name short) are {x.get('filed_as')}: {how}{obj}")
+                    continue
+                how = "filed by pointing" if x.get("on") else "kept under its name (unticked)"
                 out.append(f"Name fix {x.get('night', '')}: {x.get('frames')} light(s) named '{x.get('shot_as')}' "
                            f"point at {x.get('filed_as')}: {how}{obj}")
             for line in e.get("left_on_source", []):
                 out.append(f"⚠ Left on the source: {line}")
+            stopped = e.get("delete_stopped")
+            if stopped:
+                n = stopped if isinstance(stopped, int) and stopped is not True else 0
+                out.append("The delete of the originals was stopped before the end"
+                           + (f": {ingest.nof(n, 'original')} not reached {'is' if n == 1 else 'are'} still on the "
+                              "source." if n else "."))
+            for p, why in e.get("kept_originals", []):     # 1.2.0 (Fable D120-2); a mark only where it needs you
+                mark = ("✖ " if why in (ingest.REREAD_COPY, ingest.REREAD_ORIG) else
+                        "" if why in (GUARD, ingest.STOPPED) else "⚠ ")
+                out.append(f"{mark}Original kept: {p}  ({why})")
             self.detail.insert("1.0", "\n".join(out))
         self.detail.configure(state="disabled")
         self.app.refresh_gates()
@@ -3112,6 +3454,20 @@ class LogPage:
 
 
 # ---- Quality check (M5) ----------------------------------------------------------------------------------------------
+HFR_FWHM_WORDS = ("Star size is the half-flux radius (HFR). SHOBS-FLUX and SHOBS-P give FWHM, the full width at half "
+                  "maximum: about 2 × HFR for the same stars.")
+
+
+def hfr_unit(res: dict) -> str:
+    """The Star size unit of a result: '″' or 'px' (1.2.0 results say it; older ones: from their Star size words)."""
+    u = res.get("hfr_unit")
+    if u in ("arcsec", "px"):
+        return "″" if u == "arcsec" else "px"
+    words = dict((c[0], c[1]) for c in res.get("checks", []) if isinstance(c, (list, tuple)) and len(c) == 2)
+    w = str(words.get("Star size", ""))
+    return "″" if "″" in w else "px" if " px" in w else ""
+
+
 def axis_num(v: float) -> str:
     """A strip's range number: whole numbers with thousands commas from 1,000 up (65,535 ADU, never 6.554e+04);
     four significant figures below."""
@@ -3797,7 +4153,8 @@ class QualityPage:
                     done.append((r, None, "its Lights folder is not there (nothing was saved)"))
                     continue
                 try:
-                    res = qc.check(paths, target, prefs, step=lambda t: step(f"{head}: {t}"), cancel=cancel)
+                    res = qc.check(paths, target, prefs, step=lambda t: step(f"{head}: {t}"), cancel=cancel,
+                                   also=r.get("target_name") or "")
                 except qc.Stopped:
                     break
                 except qc.NotChecked as exc:
@@ -3977,8 +4334,10 @@ class QualityPage:
             self.checks.insert("", tk.END, values=tuple(c))
         notes = res.get("notes") or []
         when = res.get("checked", "")
+        zone = res.get("local_time")                  # 1.2.0 (nit 3): the times above are the computer's local time
+        times = (f"Times are local ({zone})." if zone else "Times are this computer's local time.")
         self.notes.set(("Notes: " + " ".join(notes) + "\n" if notes else "") +
-                       f"Checked {when.replace('T', ' ').rstrip('Z')} UTC by {res.get('written_by', '')}.")
+                       f"{times} Checked {when.replace('T', ' ').rstrip('Z')} UTC by {res.get('written_by', '')}.")
         ttk.Label(self.where_row, text="Results file:", style="Hint.TLabel").pack(side=tk.LEFT)
         path = qc.result_path(r["folder"], r["library"])
         Link(self.where_row, self.app, path).pack(side=tk.LEFT, padx=(px(self.frame, 4), 0))
@@ -4032,7 +4391,7 @@ class QualityPage:
             ("Starlight lost", "mag", [num(f.get("starlight_lost_mag")) for f in fr], 0.0, None,
              num(lim.get("qc_cloud_mag")), style.WARN_FG),
             ("Sky level", "ADU", [num(f.get("sky_adu")) for f in fr], None, None, None, None),
-            ("Star size (HFR)", "", [num(f.get("hfr")) for f in fr], None, None, None, None),
+            ("Star size (HFR)", hfr_unit(res), [num(f.get("hfr")) for f in fr], None, None, None, None),
             ("Target peak", "ADU", [num(f.get("target_peak_adu")) for f in fr], 0.0, None,
              num(res.get("linear_limit_adu")), style.BAD),
         ]
@@ -4076,8 +4435,11 @@ class QualityPage:
             pad = (b - a) * 0.08
             a2, b2 = (a if lo is not None else a - pad), b + pad
             Y = lambda val: bot - 3 - (val - a2) / (b2 - a2) * (sh - 6)
-            c.create_text(px(c, 4), bot - px(c, 4), anchor="sw", fill=style.HINT, font=style.font(8),
-                          text=f"{axis_num(a)} to {axis_num(b)} {unit}".strip())
+            if name == "Star size (HFR)":           # 1.2.0 (nits 2, 6): as the table writes it, unit and all
+                rng = f"{a:.1f} to {b:.1f}{'″' if unit == '″' else (' ' + unit if unit else '')}"
+            else:
+                rng = f"{axis_num(a)} to {axis_num(b)} {unit}".strip()
+            c.create_text(px(c, 4), bot - px(c, 4), anchor="sw", fill=style.HINT, font=style.font(8), text=rng)
             if line:
                 c.create_line(x0, Y(line), x1, Y(line), fill=line_col, dash=(4, 3))
             pts, prev = [], None
@@ -4116,8 +4478,10 @@ class QualityPage:
                     xx = X(h.astimezone(t0.tzinfo))
                     c.create_line(xx, px(c, 2), xx, y - gapy, fill=style.LINE)
                     if x0 + room < xx < x1 - room:          # not on top of the start and end labels
-                        c.create_text(xx, y - gapy + px(c, 2), anchor="n", text=h.strftime(fmt), fill=style.HINT,
-                                      font=style.font(8))
+                        # Fable R1 follow-up: labeled by the clock at that moment (a night across a DST change
+                        # reads 00:00, 01:00, 01:00, never a 02:00 the clock never showed)
+                        c.create_text(xx, y - gapy + px(c, 2), anchor="n", text=h.astimezone().strftime(fmt),
+                                      fill=style.HINT, font=style.font(8))
                 h += timedelta(hours=stp)
                 ticks += 1
         ends = (lambda t: t.astimezone().strftime("%d %b %H:%M")) if span > 86400 else qc.local_hm
@@ -4127,12 +4491,46 @@ class QualityPage:
         items = [("#f6dfb8", "cloud-hit frames"), (style.FRAME_BG, "no frames (a gap)")]
         if any(f.get("not_measured") == "few stars" and f.get("cloud") for f in fr):
             items.append((style.WARN_FG, "too few stars to measure"))
-        xx = x0
+        # Fable D120-4: the legend, the zone label and the HFR line wrap to the canvas width (a 1024-wide window
+        # leaves it about 390 px), and nothing is drawn on top of anything else
+        xx, bottom = x0, ly + 9
+
+        def place(make, width):
+            """Put an item of this width at the next spot on the row, or at the start of a new row."""
+            nonlocal xx, ly, bottom
+            if xx > x0 and xx + width > x1:
+                xx, ly = x0, bottom + px(c, 6)
+            bb = make(xx, ly)
+            xx = bb[2] + 14
+            bottom = max(bottom, bb[3])
+
+        def width_of(text):
+            t = c.create_text(0, -1000, anchor="w", text=text, font=style.font(8))
+            w = c.bbox(t)[2] - c.bbox(t)[0]
+            c.delete(t)
+            return w
         for col, words in items:
-            c.create_rectangle(xx, ly, xx + 12, ly + 9, fill=col, outline=style.LINE)
-            t = c.create_text(xx + 16, ly + 4, anchor="w", text=words, fill=style.HINT, font=style.font(8))
-            xx = c.bbox(t)[2] + 14
-        c.configure(height=ly + px(c, 16))
+            def legend(x, yy, col=col, words=words):
+                r = c.create_rectangle(x, yy, x + 12, yy + 9, fill=col, outline=style.LINE)
+                t = c.create_text(x + 16, yy + 4, anchor="w", text=words, fill=style.HINT, font=style.font(8))
+                tb, rb = c.bbox(t), c.bbox(r)
+                return (rb[0], min(tb[1], rb[1]), tb[2], max(tb[3], rb[3]))
+            place(legend, 16 + width_of(words))
+        # 1.2.0 (nit 3): the times are the computer's local time; (nit 7): HFR against FLUX's and SHOBS-P's FWHM.
+        # Fable D120-13: the ticks above are this computer's clock, so the label is too (and both zones on a night
+        # whose clock changed)
+        words = f"Times: local ({qc.local_zones(t0, t1)})"
+        wz = width_of(words)
+        if xx > x0 and xx + wz <= x1:                    # at the right end of the legend's last row
+            t = c.create_text(x1, ly + 4, anchor="e", text=words, fill=style.HINT, font=style.font(8))
+            bottom = max(bottom, c.bbox(t)[3])
+        else:                                            # a row of its own
+            ly = bottom + px(c, 6)
+            t = c.create_text(x0, ly + 4, anchor="w", text=words, fill=style.HINT, font=style.font(8))
+            bottom = c.bbox(t)[3]
+        t = c.create_text(x0, bottom + px(c, 6), anchor="nw", fill=style.HINT, font=style.font(8),
+                          text=HFR_FWHM_WORDS, width=max(px(c, 100), x1 - x0))
+        c.configure(height=c.bbox(t)[3] + px(c, 6))
 
 
 # ---- the window -----------------------------------------------------------------------------------------------------
@@ -4174,7 +4572,7 @@ class App(tk.Tk):
             return
         if not self.catalogue_page.keep_or_lose_note():
             return
-        if not self.jobs.busy or self.jobs.label == "Reading the library":
+        if (not self.jobs.busy or self.jobs.label == "Reading the library") and not self.jobs.deleting:
             self.jobs.cancel.set()                    # a library read just stops: nothing is written
             self.destroy()
             return
@@ -4184,10 +4582,11 @@ class App(tk.Tk):
         if key != "stop":
             return
         self.jobs.cancel.set()
+        self.jobs.bg_cancel.set()                     # 1.2.0 (#5): the background delete stops too
         self.set_status("Stopping after the current file, then closing…")
 
         def wait():
-            if self.jobs.busy:
+            if self.jobs.busy or self.jobs.deleting:
                 self.after(200, wait)
             else:
                 self.destroy()
@@ -4255,8 +4654,11 @@ class App(tk.Tk):
         """The pages are greyed until there is a library, and while a job runs."""
         if i != SETTINGS_PAGE and not self.prefs.get("library"):
             return "Choose your library first (Settings)."
-        if self.jobs.busy and i != getattr(self, "page_index", None) and self.jobs.label != "Reading the library":
-            return "Wait for the running job to finish."
+        if self.jobs.busy and i not in (getattr(self, "page_index", None), self.jobs.page) and \
+                self.jobs.label != "Reading the library":
+            # 1.2.0 (Fable D120-15): the Ingest page (its Cancel) stays in reach while the originals are deleted
+            if not (i == PAGES.index("Ingest") and self.jobs.deleting):
+                return "Wait for the running job to finish."
         return ""
 
     def _build(self):

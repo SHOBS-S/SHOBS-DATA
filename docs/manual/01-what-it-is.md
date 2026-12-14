@@ -99,6 +99,19 @@ New in 1.1.0 (the four-app review; chapters 2 to 13):
 - **The same setup and start files as SHOBS-P and SHOBS-SCHED** (Python 3.13, 3.12 and 3.11 tried first, ready-made
   packages only; a Mac app with **Create shortcut.command**), and a self-test that checks them.
 
+New in 1.2.0 (chapters 4, 6, 8 and 11):
+
+- **Deleting the originals runs in the background.** You can use the Catalog, the Quality check and Settings while
+  it runs. Each copy and its original are still read again before anything is deleted, now side by side, so each file
+  takes as long as the slower drive. **Cancel** stops it between files, and the outcome stays on the Ingest page
+  (**Kept originals…**) and in **Ingest history…** (chapter 6).
+- **A name the camera cut short.** The ASIAIR keeps only 20 characters of a target's name; those lights are filed
+  with the whole name, their library copies get the whole name as OBJECT, and a folder left under the cut name can be
+  merged into the whole name's (chapter 4).
+- **The Quality check** labels its times as local, says which star size range it gives and in what unit, finds a
+  target by its library folder's name when SIMBAD does not know the frames' spelling, and names the few frames on one
+  side of a meridian flip as such (chapter 11).
+
 ## How it was built
 
 | Milestone | What it adds |
@@ -109,6 +122,7 @@ New in 1.1.0 (the four-app review; chapters 2 to 13):
 | M5 (0.5.0, done) | The **Quality check** page: checking a night's frames (yours and others') **before** anyone spends time reducing it |
 | M6 (1.0.0, done) | SHOBS-P and SHOBS-FLUX open their folder pickers in your library and read each night's quality check |
 | 1.1.0 | The four-app review's fixes; SHOBS-SCHED finds a night's lights in your library; Group by on the Quality check page |
+| 1.2.0 | Originals deleted in the background; names the camera cut short filed under the whole name; clearer Quality check labels |
 
 ## With the other SHOBS programs
 
