@@ -5115,26 +5115,33 @@ class SkyPage:
                                                           "solve" if f["fp"]["by"] == "solve" else "mount"))
         self.app.refresh_gates()
 
-    def fill_view_list(self):
-        tv = self.view_tree
-        tv.delete(*tv.get_children())
+    def in_view(self) -> list:
+        """The groups whose center is in the window, most nights first."""
         v = self.view
         shown = []
         for g in self.groups:
-            if v is None or v.radius() >= 180 or float(skymap.separation(g["ra"], g["dec"], v.ra0, v.dec0)) <= \
-                    v.radius():
-                if v is not None and v.radius() < 180:
-                    x, y, _ = v.forward(g["ra"], g["dec"])
-                    if not (0 <= float(x) <= v.width and 0 <= float(y) <= v.height):
-                        continue
-                shown.append(g)
+            if v is not None and v.radius() < 180:
+                if float(skymap.separation(g["ra"], g["dec"], v.ra0, v.dec0)) > v.radius():
+                    continue
+                x, y, _ = v.forward(g["ra"], g["dec"])
+                if not (0 <= float(x) <= v.width and 0 <= float(y) <= v.height):
+                    continue
+            shown.append(g)
         shown.sort(key=lambda g: (-len(g["items"]), list_name(g).lower()))
-        for g in shown:
-            tv.insert("", tk.END, iid=str(g["index"]), values=(list_name(g), len(g["items"])))
+        return shown
+
+    def fill_view_list(self):
+        """The In view list (nothing selected) and the status strip's count (always)."""
+        shown = self.in_view()
         nn = sum(len(g["items"]) for g in shown)
-        self.side_sub.set(f"{len(shown)} target{'s' if len(shown) != 1 else ''}, {nn} night{'s' if nn != 1 else ''}"
-                          if shown else "No nights here. Zoom out, or change Find a star, Work or Nights.")
-        self.in_view = (len(shown), nn)
+        if self.selected is None:
+            tv = self.view_tree
+            tv.delete(*tv.get_children())
+            for g in shown:
+                tv.insert("", tk.END, iid=str(g["index"]), values=(list_name(g), len(g["items"])))
+            self.side_sub.set(f"{len(shown)} target{'s' if len(shown) != 1 else ''}, {nn} "
+                              f"night{'s' if nn != 1 else ''}" if shown else
+                              "No nights here. Zoom out, or change Find a star, Work or Nights.")
         if self.app.page_index == PAGES.index("Sky map"):
             self.app.set_status(f"Sky map: {len(shown)} target{'s' if len(shown) != 1 else ''}, {nn} "
                                 f"night{'s' if nn != 1 else ''} in view.")
@@ -5259,8 +5266,7 @@ class SkyPage:
                            f"About {_deg_words(across)} across · north up, east to the left")
         self._key()
         if not quick:
-            if self.selected is None:
-                self.fill_view_list()
+            self.fill_view_list()
             self.app.refresh_gates()
 
     def _polyline(self, v, pts, **kw):

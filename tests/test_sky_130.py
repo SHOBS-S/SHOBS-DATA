@@ -291,6 +291,7 @@ def test_select_fit_and_rectangles(app):
     assert not sp.is_whole() and not sp.whole_b.instate(["disabled"])
     kinds = {sp.canvas.type(i) for i, k in sp.items.items() if k == g["index"]}
     assert kinds == {"polygon"}                                 # zoomed in: true-size fields, not a dot
+    assert app.status_var.get() == "Sky map: 1 target, 2 nights in view."   # the count follows the view
     dashed = [i for i, k in sp.items.items() if k == g["index"] and sp.canvas.itemcget(i, "dash")]
     assert dashed                                               # placed by the mount: dashed
     assert "No solve" in " ".join(sp.key.itemcget(i, "text") for i in sp.key.find_all() if
