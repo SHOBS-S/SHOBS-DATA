@@ -5197,6 +5197,7 @@ class SkyPage:
         if self._deep is not None:
             return self._deep
         p = skymap.deep_path(settings.data_dir())
+        skymap.sweep_parts(skymap.deep_dir(settings.data_dir()))   # pieces of a download cut off long ago
         if skymap.deep_ok(p):
             try:
                 self._deep = skymap.DeepStars(p)
@@ -5291,7 +5292,7 @@ class SkyPage:
             deep = self.deep()
             if deep is None and self._deep_state != "fetching":
                 self.fetch_deep()
-        if want_deep and deep is None:
+        if want_deep and deep is None and not self._closing:
             if self._deep_state == "fetching":
                 self.note_var.set("Fainter stars appear here once the faint-star catalog has arrived.")
                 self.retry_link.configure(text="")

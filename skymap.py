@@ -186,9 +186,6 @@ def deep_ok(path: str) -> bool:
         return False
 
 
-
-
-
 def part_path(folder: str) -> str:
     """This program's part-file (its process number in the name: two SHOBS programs fetching at once never share
     one)."""
@@ -214,8 +211,8 @@ def sweep_parts(folder: str, older_than: float = 3600.0) -> None:
 
 def download_deep(data_dir: str, step=None, cancel=None, opener=None) -> str:
     """Fetch the faint-star file once into the shared SHOBS data folder, check its size and SHA-256, then put it in
-    place whole. It is written to a part-file beside it (part_path; one left by a download cut off by closing the
-    program is replaced by the next try and swept after an hour), then renamed. Returns its path. Raises
+    place whole. It is written to a part-file beside it (part_path), then renamed; one left by a download cut off
+    hard is removed after an hour (sweep_parts, at every download and whenever the Sky map opens the file). Returns its path. Raises
     OSError / ValueError, or InterruptedError when called off."""
     import urllib.request
     folder = deep_dir(data_dir)
