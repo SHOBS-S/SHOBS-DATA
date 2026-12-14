@@ -98,7 +98,7 @@ def test_first_run_then_ingest(app, tmp_path):
     assert app.history_win is None and app.log_page is None
     app.refresh_history()                            # nothing open: nothing to refresh, no error
     # the sidebar: four pages; Quality check (M5) open once there is a library
-    assert data_app.PAGES == ("Ingest", "Quality check", "Catalog", "Settings")
+    assert data_app.PAGES == ("Ingest", "Quality check", "Catalog", "Sky map", "Settings")   # 1.3.0: Sky map
     assert not app.step_buttons[data_app.QUALITY_PAGE].instate(["disabled"])
     assert app.step_why(data_app.QUALITY_PAGE) == ""
 

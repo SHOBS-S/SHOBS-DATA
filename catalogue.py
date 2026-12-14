@@ -33,10 +33,12 @@ import fitsinfo
 import ingest
 import ledger
 import settings
+import skymap
 
 NOTE_FILE = "night_note.txt"
 CACHE_NAME = "data_catalogue.json"
-CACHE_VERSION = 4                 # raise when what is read from a header changes (old entries are then re-read)
+CACHE_VERSION = 5                 # raise when what is read from a header changes (old entries are then re-read)
+                                  # 5 (1.3.0): each night's footprint on the sky (skymap.footprint)
 LIGHT_DIR_NAMES = {"lights", "light", "science"}
 _LIGHT_DIR_RX = re.compile(r"^(lights?|science)(?![a-z0-9_])", re.I)    # 'Lights post-flip', 'Science Files - after flip (dew)'
 FLAT_DIR_NAMES = {"flats", "flat"}
@@ -115,6 +117,7 @@ class Night:
     ledger: list = field(default_factory=list)        # M4: what the user said about where results went (stored rows)
     ledger_problem: str = ""                          # the night's ledger file is there but cannot be read
     kinds_cache: tuple | None = field(default=None, repr=False, compare=False)
+    fp: dict | None = None                            # 1.3.0: where the first light looked (skymap.footprint)
 
     @property
     def lights_dirs(self) -> list:
@@ -281,7 +284,17 @@ def _light_info(path: str, in_lights_dir: bool = False) -> dict | None:
         "airmass": fitsinfo.num(h, "AIRMASS"),
         "mobs": mobs,
         "said": said,
+        "fp": _footprint(h, when, mobs),
     }
+
+
+def _footprint(h: dict, when, mobs: bool):
+    """1.3.0: the frame's footprint for the Sky map; an odd header never stops the read."""
+    try:
+        return skymap.footprint(h, when, mobs)
+    except Exception as exc:                          # noqa: BLE001 - one odd header is only left off the map
+        settings.log(f"catalogue: no footprint ({type(exc).__name__}: {exc})")
+        return None
 
 
 def _is_mobs(h: dict, path: str) -> bool:
@@ -552,7 +565,8 @@ def _night(library: str, top: str, folder: str, fits: list, entry: dict) -> Nigh
               obj=f.get("obj", ""), camera=f.get("camera", ""), telescope=f.get("telescope", ""),
               gain=f.get("gain"), offset=f.get("offset"), temp=f.get("temp"), focus=f.get("focus"),
               ra=f.get("ra"), dec=f.get("dec"), airmass=(f.get("airmass"), last.get("airmass")),
-              first=when, last=wlast, longitude=lon, mobs=bool(f.get("mobs")), said=f.get("said", ""))
+              first=when, last=wlast, longitude=lon, mobs=bool(f.get("mobs")), said=f.get("said", ""),
+              fp=f.get("fp") if isinstance(f.get("fp"), dict) else None)
     return n
 
 

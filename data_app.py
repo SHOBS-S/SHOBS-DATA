@@ -22,6 +22,8 @@ from datetime import date, datetime
 from tkinter import filedialog, ttk
 from tkinter import font as tkfont
 
+import numpy as np
+
 import catalogue
 import credits as cr
 import fitsinfo
@@ -29,12 +31,13 @@ import ingest
 import ledger
 import qc
 import settings
+import skymap
 import style
 from style import px
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 APP_USER_MODEL_ID = "ShilohHill.SHOBS-DATA"
-PAGES = ("Ingest", "Quality check", "Catalog", "Settings")
+PAGES = ("Ingest", "Quality check", "Catalog", "Sky map", "Settings")   # 1.3.0: Sky map is page 4
 QUALITY_PAGE = PAGES.index("Quality check")
 SETTINGS_PAGE = PAGES.index("Settings")
 WELCOME_SUBTITLE = "Where your library is and how night folders are named."
@@ -46,6 +49,8 @@ SUBTITLES = {
     "Quality check": "Looks at every light frame of the nights you tick, before you reduce them: clouds, the sky, star "
                      "size and shape, the target, gaps. Runs only when you press Run checks; the limits are on the "
                      "Settings page.",
+    "Sky map": "Where every night in the library pointed, drawn from the frames' own headers. Each night is its "
+               "true-size field; on the whole sky, where those are too small to see, a dot marks each target.",
     "Settings": "Where your library is, how night folders are named, and which flats go with which lights.",
 }
 
@@ -2556,6 +2561,8 @@ class CataloguePage:
         try:
             self._read_done(cat, exc)
         finally:
+            if getattr(self.app, "page_index", None) == PAGES.index("Sky map"):
+                self.app.sky_page.fill()          # 1.3.0: the Sky map draws what was just read
             # check 5 S1: the Quality check list follows every outcome (a failed or called-off read too), so it
             # never shows a night that Refresh already let go
             if getattr(self.app, "page_index", None) == QUALITY_PAGE:
@@ -4533,6 +4540,898 @@ class QualityPage:
         c.configure(height=c.bbox(t)[3] + px(c, 6))
 
 
+# ---- 1.3.0: the Sky map ---------------------------------------------------------------------------------------------
+WORK_COLORS = {"Exoplanet": "#4fc3f7", "Variables": "#ffb74d", "Discovery": "#ce93d8"}
+OTHER_COLOR = "#a5d6a7"
+AGE_COLORS = (("Last 30 days", 30, "#fff176"), ("Last 12 months", 365, "#ffb74d"), ("Older", None, "#90a4ae"))
+SKY_PERIODS = ("All", "Last 30 days", "Last 90 days", "This year", "Last year")
+DOT_PX = 7                      # a field smaller than this (its longer side, in pixels) is shown as its target's dot
+SKY_MAX_PX_PER_DEG = 4000.0     # deepest zoom: a 14" RC field is about 1900 px across
+SIDE_W = 270
+
+
+def sky_period(name: str, today: date | None = None) -> tuple:
+    """(first, last) night of a Nights choice; None for no limit."""
+    from datetime import timedelta
+    today = today or date.today()
+    if name == "Last 30 days":
+        return today - timedelta(days=30), None
+    if name == "Last 90 days":
+        return today - timedelta(days=90), None
+    if name == "This year":
+        return date(today.year, 1, 1), None
+    if name == "Last year":
+        return date(today.year - 1, 1, 1), date(today.year - 1, 12, 31)
+    return None, None
+
+
+def sky_fields(nights: list) -> tuple[list, list]:
+    """(fields, nights with no position). A field is one target-night's footprint; the same frames filed under two
+    names (a copy of a night kept under each of the star's names) are ONE field with both names."""
+    fields, seen, none = [], {}, []
+    for n in nights:
+        fp = n.fp
+        if not fp:
+            none.append(n)
+            continue
+        k = (n.first.isoformat() if n.first else catalogue.norm_path(n.lights_dir), round(fp["ra"], 3),
+             round(fp["dec"], 3), n.n_lights)
+        f = seen.get(k)
+        if f is not None:
+            f["nights"].append(n)
+            if n.target not in f["names"]:
+                f["names"].append(n.target)
+            continue
+        f = {"nights": [n], "names": [n.target], "fp": fp, "ra": fp["ra"], "dec": fp["dec"], "show": True}
+        seen[k] = f
+        fields.append(f)
+    for f in fields:
+        f["keys"] = {x.key for x in f["nights"]}
+    return fields, none
+
+
+def group_names(g: dict) -> list:
+    """A group's names, one spelling per star (HD219134 and HD 219134 are one star: the spelling used most wins)."""
+    from collections import Counter
+    by_key: dict = {}
+    for it in g["items"]:
+        for n in it[3]["nights"]:
+            by_key.setdefault(n.key, Counter())[n.target] += 1
+    return sorted((c.most_common(1)[0][0] for c in by_key.values()), key=str.lower)
+
+
+def field_color(f: dict, by: str, today: date | None = None) -> str:
+    n = f["nights"][0]
+    if by == "Age":
+        today = today or date.today()
+        d = n.latest
+        age = (today - d).days if d else 10 ** 6
+        for _name, days, c in AGE_COLORS:
+            if days is None or age <= days:
+                return c
+    return WORK_COLORS.get(n.work, OTHER_COLOR)
+
+
+def group_words(g: dict) -> dict:
+    """What the Selected panel and the hover note say about a group of fields (one target at one place)."""
+    fs = g["items"]
+    nights = [x for f in fs for x in f[3]["nights"][:1]]
+    names = group_names(g)
+    days = sorted(d for n in nights for d in (n.night, n.latest) if d)
+    frames = sum(n.all_lights for n in nights)
+    sizes = sorted({(round(f[3]["fp"]["w"] * 60), round(f[3]["fp"]["h"] * 60)) for f in fs if f[3]["fp"]["w"]})
+    scopes = sorted({("MicroObservatory" if n.mobs else (n.camera or n.telescope)).strip() for n in nights} - {""})
+    by = {f[3]["fp"]["by"] for f in fs}
+    span = ""
+    if days:
+        a, b = days[0], days[-1]
+        span = ingest.night_name(a) if a == b else f"{ingest.night_name(a)} – {ingest.night_name(b)}"
+    return {"names": names, "nights": len(fs), "frames": frames, "span": span,
+            "field": ", ".join(f"{w}′ × {h}′" for w, h in sizes[:3]) + (" …" if len(sizes) > 3 else ""),
+            "scope": ", ".join(scopes[:3]) or "not in the headers",
+            "by": "plate solve" if by == {"solve"} else ("mount position (no plate solve)" if by == {"mount"} else
+                                                          "plate solve; some by mount position")}
+
+
+def list_name(g: dict) -> str:
+    """A group's name for a list: its first name, and how many more it goes by (the same frames kept under two
+    names); the Selected panel and the hover note give them all."""
+    names = group_names(g)
+    return names[0] + (f" (+{len(names) - 1} name{'s' if len(names) > 2 else ''})" if len(names) > 1 else "")
+
+
+class SkyPage:
+    """Page 4 (1.3.0): where every night in the library pointed, drawn from the frames' own headers on a whole-sky
+    oval (RA 0h in the middle, east to the left). A field too small to see at the zoom is shown as its target's dot
+    (nights within 1 deg share a dot, bigger for more nights); zoomed in, every night is its true-size rectangle at its
+    true angle: solid when placed by a plate solve, dashed when placed by the mount. No warnings: a field is drawn where
+    it was."""
+
+    def __init__(self, app: "App", parent):
+        self.app = app
+        self.fields: list = []
+        self.groups: list = []
+        self.no_pos: list = []
+        self.selected: dict | None = None         # a group
+        self.view: skymap.View | None = None
+        self._bright = None
+        self._lines = None
+        self._mw = None
+        self._deep = None
+        self._deep_state = ""                      # "" / "fetching" / "failed" / "ok"
+        self._deep_cancel = threading.Event()
+        self._job = None
+        self._drag = None
+        self._img = None
+        self._fill_job = None
+        self.items: dict = {}                      # canvas item -> group index
+        self.drawn_px: dict = {}                   # group index -> how it was drawn ('dot' / 'box')
+        f = self.frame = ttk.Frame(parent, style="Card.TFrame")
+        self._build(f)
+
+    # -- building
+    def _build(self, f):
+        app = self.app
+        row = ttk.Frame(f, style="Card.TFrame")
+        row.pack(fill=tk.X)
+        ttk.Label(row, text="Find a star", style="Bold.TLabel").pack(side=tk.LEFT)
+        self.find = tk.StringVar()
+        e = ttk.Entry(row, textvariable=self.find, width=18)
+        e.pack(side=tk.LEFT, padx=(px(f, 6), px(f, 12)))
+        self.find.trace_add("write", lambda *_a: self.fill_soon())
+        ttk.Label(row, text="Work", style="Bold.TLabel").pack(side=tk.LEFT)
+        self.work = tk.StringVar(value="All")
+        cb = ttk.Combobox(row, textvariable=self.work, state="readonly", width=10,
+                          values=("All", *catalogue.WORKS, "Unsorted"))
+        cb.pack(side=tk.LEFT, padx=(px(f, 6), px(f, 12)))
+        cb.bind("<<ComboboxSelected>>", lambda _e: self.fill())
+        ttk.Label(row, text="Nights", style="Bold.TLabel").pack(side=tk.LEFT)
+        self.period = tk.StringVar(value="All")
+        cb = ttk.Combobox(row, textvariable=self.period, state="readonly", width=13, values=SKY_PERIODS)
+        cb.pack(side=tk.LEFT, padx=(px(f, 6), px(f, 12)))
+        cb.bind("<<ComboboxSelected>>", lambda _e: self.fill())
+        row = ttk.Frame(f, style="Card.TFrame")       # the second row: how the map is drawn, and where it looks
+        row.pack(fill=tk.X, pady=(px(f, 6), 0))
+        ttk.Label(row, text="Color by", style="Bold.TLabel").pack(side=tk.LEFT)
+        self.color_by = tk.StringVar(value="Work")
+        self.by_buttons = {}
+        for name in ("Work", "Age"):
+            b = ttk.Button(row, text=name, command=lambda n=name: self.set_color_by(n))
+            b.pack(side=tk.LEFT, padx=(px(f, 6) if name == "Work" else 0, 0))
+            self.by_buttons[name] = b
+        self.show_lines = tk.BooleanVar(value=True)
+        self.show_mw = tk.BooleanVar(value=True)
+        ttk.Checkbutton(row, text="Constellation lines", variable=self.show_lines, style="Card.TCheckbutton",
+                        command=self.redraw).pack(side=tk.LEFT, padx=(px(f, 14), 0))
+        ttk.Checkbutton(row, text="Milky Way", variable=self.show_mw, style="Card.TCheckbutton",
+                        command=lambda: self.redraw(background=True)).pack(side=tk.LEFT, padx=(px(f, 8), 0))
+        self.plus_b = ttk.Button(row, text="+", width=3, command=lambda: self.zoom_by(2.0))
+        self.plus_b.pack(side=tk.RIGHT)
+        self.minus_b = ttk.Button(row, text="−", width=3, command=lambda: self.zoom_by(0.5))
+        self.minus_b.pack(side=tk.RIGHT, padx=(px(f, 6), px(f, 2)))
+        self.fit_b = ttk.Button(row, text="Fit to target", command=self.fit_selected)
+        self.fit_b.pack(side=tk.RIGHT, padx=(px(f, 6), 0))
+        self.whole_b = ttk.Button(row, text="Whole sky", command=self.whole_sky)
+        self.whole_b.pack(side=tk.RIGHT)
+        app.gates.add(self.plus_b, lambda: "" if self.view is None or
+                      self.view.px_per_deg * 2 <= SKY_MAX_PX_PER_DEG * 1.01 else "This is the deepest zoom.")
+        app.gates.add(self.minus_b, lambda: "The whole sky is showing." if self.is_whole() else "")
+        app.gates.add(self.whole_b, lambda: "The whole sky is showing." if self.is_whole() else "")
+        app.gates.add(self.fit_b, lambda: "" if self.selected else "Click a target on the map (or in the list) first.")
+        self.set_color_by("Work", draw=False)
+
+        body = ttk.Frame(f, style="Card.TFrame")
+        body.pack(fill=tk.BOTH, expand=True, pady=(px(f, 8), 0))
+        side = self.side = ttk.Frame(body, style="Card.TFrame", width=px(f, SIDE_W))
+        side.pack(side=tk.RIGHT, fill=tk.Y, padx=(px(f, 12), 0))
+        side.pack_propagate(False)
+        left = ttk.Frame(body, style="Card.TFrame")
+        left.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self.canvas = tk.Canvas(left, background=_hex(skymap.OUT_RGB), highlightthickness=1,
+                                highlightbackground=style.LINE, cursor="fleur")
+        self.canvas.pack(fill=tk.BOTH, expand=True)
+        foot = ttk.Frame(left, style="Card.TFrame")
+        foot.pack(fill=tk.X, pady=(px(f, 6), 0))
+        self.scale_var = tk.StringVar()
+        ttk.Label(foot, textvariable=self.scale_var, style="Hint.TLabel").pack(side=tk.LEFT)
+        self.nopos_link = ttk.Label(foot, text="", style="Link.TLabel", cursor="hand2")
+        self.nopos_link.pack(side=tk.RIGHT)
+        self.nopos_link.bind("<Button-1>", lambda _e: self.list_no_position())
+        self.nopos_var = tk.StringVar()
+        ttk.Label(foot, textvariable=self.nopos_var, style="Hint.TLabel").pack(side=tk.RIGHT)
+        self.note_var = tk.StringVar()
+        self.note_row = ttk.Frame(left, style="Card.TFrame")
+        self.note_row.pack(fill=tk.X)
+        ttk.Label(self.note_row, textvariable=self.note_var, style="Hint.TLabel").pack(side=tk.LEFT)
+        self.retry_link = ttk.Label(self.note_row, text="", style="Link.TLabel", cursor="hand2")
+        self.retry_link.pack(side=tk.LEFT, padx=(px(f, 6), 0))
+        self.retry_link.bind("<Button-1>", lambda _e: self.fetch_deep(force=True))
+        self._build_side(side)
+
+        c = self.canvas
+        c.bind("<Configure>", lambda _e: self.redraw(background=True))
+        c.bind("<ButtonPress-1>", self.on_press)
+        c.bind("<B1-Motion>", self.on_drag)
+        c.bind("<ButtonRelease-1>", self.on_release)
+        c.bind("<Double-Button-1>", lambda _e: self.fit_selected())
+        c.bind("<Motion>", self.on_motion)
+        c.bind("<Leave>", lambda _e: self.hide_tip())
+        c.bind("<MouseWheel>", lambda e: self.wheel(e, 1 if e.delta > 0 else -1))
+        c.bind("<Button-4>", lambda e: self.wheel(e, 1))
+        c.bind("<Button-5>", lambda e: self.wheel(e, -1))
+        for key, fac in (("<plus>", 2.0), ("<equal>", 2.0), ("<KP_Add>", 2.0), ("<minus>", 0.5),
+                         ("<KP_Subtract>", 0.5)):
+            c.bind(key, lambda _e, k=fac: self.zoom_by(k))
+
+    def _build_side(self, side):
+        self.side_title = tk.StringVar(value="In view")
+        self.side_sub = tk.StringVar()
+        ttk.Label(side, textvariable=self.side_title, style="Section.TLabel", wraplength=px(side, SIDE_W - 10),
+                  justify=tk.LEFT).pack(anchor="w")
+        ttk.Label(side, textvariable=self.side_sub, style="Hint.TLabel", wraplength=px(side, SIDE_W - 10),
+                  justify=tk.LEFT).pack(anchor="w", pady=(0, px(side, 6)))
+        # In view: every target in the window
+        self.view_box = ttk.Frame(side, style="Card.TFrame")
+        tv = self.view_tree = ttk.Treeview(self.view_box, columns=("t", "n"), show="headings", selectmode="browse",
+                                           height=10)
+        tv.heading("t", text="Target")
+        tv.heading("n", text="Nights")
+        tv.column("t", width=px(side, 180), stretch=True)
+        tv.column("n", width=px(side, 60), anchor="e", stretch=False)
+        sb = ttk.Scrollbar(self.view_box, orient="vertical", command=tv.yview)
+        tv.configure(yscrollcommand=sb.set)
+        sb.pack(side=tk.RIGHT, fill=tk.Y)
+        tv.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        tv.bind("<<TreeviewSelect>>", lambda _e: self.on_view_pick())
+        # Selected: one target's facts, its nights with show tick-boxes, and the way to the Catalog
+        self.sel_box = ttk.Frame(side, style="Card.TFrame")
+        self.facts = tk.Text(self.sel_box, height=7, wrap="word", relief="flat", background=style.CARD,
+                             font=style.font(10), padx=0, pady=0, cursor="arrow")
+        self.facts.tag_configure("k", foreground=style.HINT)
+        self.facts.pack(fill=tk.X)
+        self.facts.configure(state="disabled")
+        nb = ttk.Frame(self.sel_box, style="Card.TFrame")
+        tv = self.night_tree = ttk.Treeview(nb, columns=("show", "night", "by"), show="headings",
+                                            selectmode="browse", height=6)
+        tv.heading("show", text="Show")
+        tv.heading("night", text="Night")
+        tv.heading("by", text="By")
+        tv.column("show", width=px(side, 56), anchor="center", stretch=False)
+        tv.column("night", width=px(side, 110), stretch=True)
+        tv.column("by", width=px(side, 66), stretch=False)
+        sb = ttk.Scrollbar(nb, orient="vertical", command=tv.yview)
+        tv.configure(yscrollcommand=sb.set)
+        sb.pack(side=tk.RIGHT, fill=tk.Y)
+        tv.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        tv.bind("<ButtonRelease-1>", self.on_night_click)
+        tv.bind("<Double-Button-1>", lambda _e: self.open_night())
+        tv.bind("<<TreeviewSelect>>", lambda _e: self.app.refresh_gates())
+        nb.pack(fill=tk.BOTH, expand=True, pady=(px(side, 6), 0))
+        btns = ttk.Frame(self.sel_box, style="Card.TFrame")
+        btns.pack(fill=tk.X, pady=(px(side, 6), 0))
+        self.open_night_b = ttk.Button(btns, text="Open night", command=self.open_night)
+        self.open_night_b.pack(side=tk.LEFT)
+        self.open_cat_b = ttk.Button(btns, text="Open in Catalog", command=self.open_in_catalog)
+        self.open_cat_b.pack(side=tk.LEFT, padx=(px(side, 6), 0))
+        self.app.gates.add(self.open_night_b, lambda: "" if self.picked_field() else "Pick a night in the list.")
+        self.app.gates.add(self.open_cat_b, lambda: "" if self.selected else "Click a target first.")
+        self.back_b = ttk.Button(self.sel_box, text="Back to the list", command=lambda: self.select(None))
+        self.back_b.pack(anchor="w", pady=(px(side, 6), 0))
+        # the key
+        key = self.key = tk.Canvas(side, height=px(side, 78), background=style.CARD, highlightthickness=0)
+        key.pack(side=tk.BOTTOM, fill=tk.X, pady=(px(side, 8), 0))
+        self.view_box.pack(fill=tk.BOTH, expand=True)
+
+    # -- data
+    def refresh(self):
+        cp = self.app.catalogue_page
+        lib = self.app.prefs.get("library") or ""
+        if cp.cat is not None and catalogue.norm_path(cp.cat.library) != catalogue.norm_path(lib):
+            cp.library_changed()
+        if cp.stale and not cp.read_why():
+            cp.read()                              # the busy bar says 'Reading the library'; fill() follows
+        self.fill()
+
+    def sky_data(self):
+        if self._bright is None:
+            try:
+                self._bright = skymap.load_bright()
+                self._lines = skymap.load_lines()
+                self._mw = skymap.load_milky_way()
+            except (OSError, ValueError) as exc:
+                settings.log(f"sky map: the bundled sky data could not be read: {exc!r}")
+                self._bright = (np.zeros(0), np.zeros(0), np.zeros(0))
+                self._lines = {"lines": [], "names": []}
+                self._mw = None
+        return self._bright
+
+    def nights(self) -> list:
+        cat = self.app.catalogue_page.cat
+        if cat is None:
+            return []
+        first, last = sky_period(self.period.get())
+        out = []
+        for n in catalogue.select(cat, self.find.get(), self.work.get()):
+            d = n.latest or n.night
+            if first and (d is None or d < first):
+                continue
+            if last and (n.night is None or n.night > last):
+                continue
+            out.append(n)
+        return out
+
+    def fill_soon(self):
+        if self._fill_job is not None:
+            try:
+                self.app.after_cancel(self._fill_job)
+            except tk.TclError:
+                pass
+        if self.app.testing:
+            self._fill_job = None
+            self.fill()
+            return
+        self._fill_job = self.app.after(200, self._fill_now)
+
+    def _fill_now(self):
+        self._fill_job = None
+        self.fill()
+
+    def fill(self):
+        keep = set(self.selected["keys"]) if self.selected else None
+        hidden = {id(n) for f in self.fields if not f["show"] for n in f["nights"]}
+        self.fields, self.no_pos = sky_fields(self.nights())
+        for f in self.fields:
+            if any(id(n) in hidden for n in f["nights"]):
+                f["show"] = False
+        self.groups = skymap.groups([(f["keys"], f["ra"], f["dec"], f) for f in self.fields])
+        for i, g in enumerate(self.groups):
+            g["index"] = i
+        if keep:                                   # the same star, nearest to where it was
+            old = self.selected
+            near = [g for g in self.groups if g["keys"] & keep]
+            self.selected = min(near, key=lambda g: float(skymap.separation(g["ra"], g["dec"], old["ra"],
+                                                                             old["dec"]))) if near else None
+        else:
+            self.selected = None
+        n = len(self.no_pos)
+        self.nopos_var.set(f"{n} night{'s' if n != 1 else ''} with no position in the headers. " if n else "")
+        self.nopos_link.configure(text="List them…" if n else "")
+        self.show_side()
+        self.redraw(background=True)
+
+    def list_no_position(self):
+        if not self.no_pos:
+            return
+        lines = [f"{n.target}  {n.night_label}  —  {n.rel}" for n in self.no_pos]
+        show_list(self.app, "Nights with no position", "These nights' frames say nothing about where the telescope "
+                  "pointed (no plate solve and no RA/DEC in the header), so they are not on the map. Every other "
+                  "page lists them as usual.", lines)
+
+    # -- the view
+    def is_whole(self) -> bool:
+        v = self.view
+        return v is None or (v.zoom <= 1.0001 and abs(v.dec0) < 1e-6 and abs((v.ra0 + 180) % 360 - 180) < 1e-6)
+
+    def size(self) -> tuple:
+        c = self.canvas
+        return max(c.winfo_width(), px(c, 200)), max(c.winfo_height(), px(c, 120))
+
+    def set_view(self, ra0: float, dec0: float, scale: float | None):
+        w, h = self.size()
+        whole = skymap.View(w, h).whole_scale()
+        scale = max(whole, min(scale or whole, SKY_MAX_PX_PER_DEG * 180.0 / math.pi))
+        if scale <= whole * 1.0001:
+            ra0, dec0, scale = 0.0, 0.0, whole        # the whole sky: always RA 0h in the middle, as the key says
+        self.view = skymap.View(w, h, ra0, dec0, scale)
+        self.redraw(background=True)
+
+    def whole_sky(self):
+        self.set_view(0.0, 0.0, None)
+
+    def zoom_by(self, k: float, at: tuple | None = None):
+        v = self.view
+        if v is None:
+            return
+        ra0, dec0 = v.ra0, v.dec0
+        if at is not None and k > 1:                  # toward the point under the pointer
+            ra, dec, inside = v.inverse(np.array([at[0]]), np.array([at[1]]))
+            if inside[0]:
+                f = 1.0 - 1.0 / k
+                a, b = skymap.unit(ra0, dec0), skymap.unit(float(ra[0]), float(dec[0]))
+                ra0, dec0 = (float(x) for x in skymap.radec(a * (1 - f) + b * f))
+        self.set_view(ra0, dec0, v.scale * k)
+        self.app.refresh_gates()
+
+    def wheel(self, e, sign: int):
+        self.zoom_by(1.5 if sign > 0 else 1 / 1.5, (e.x, e.y))
+
+    def fit_selected(self):
+        g = self.selected
+        if g is None:
+            return
+        pts = [(g["ra"], g["dec"])]
+        for it in g["items"]:
+            f = it[3]
+            pts.extend(tuple(p) for p in (f["fp"]["corners"] or [[f["ra"], f["dec"]]]))
+        r = max(float(skymap.separation(g["ra"], g["dec"], a, b)) for a, b in pts)
+        w, h = self.size()
+        ppd = 0.36 * min(w, h) / max(r, 0.05)
+        self.set_view(g["ra"], g["dec"], ppd * 180.0 / math.pi)
+        self.app.refresh_gates()
+
+    # -- pointer
+    def on_press(self, e):
+        self.canvas.focus_set()
+        self.hide_tip()
+        self._drag = (e.x, e.y, self.view, False)
+
+    def on_drag(self, e):
+        if not self._drag or self.view is None:
+            return
+        x0, y0, v0, moved = self._drag
+        if not moved and abs(e.x - x0) + abs(e.y - y0) < 4:
+            return
+        self._drag = (x0, y0, v0, True)
+        if v0.zoom <= 1.0001:
+            return                                    # the whole sky does not move; zoom in first
+        ra, dec, inside = v0.inverse(np.array([v0.cx - (e.x - x0)]), np.array([v0.cy - (e.y - y0)]))
+        self.view = skymap.View(v0.width, v0.height, float(ra[0]), float(dec[0]), v0.scale)
+        self.redraw(background=True, quick=True)
+
+    def on_release(self, e):
+        d, self._drag = self._drag, None
+        if d and d[3]:
+            self.redraw(background=True)
+            return
+        g = self.group_at(e.x, e.y)
+        self.select(g)
+
+    def group_at(self, x, y):
+        c = self.canvas
+        hit = None
+        for item in reversed(c.find_overlapping(x - 3, y - 3, x + 3, y + 3)):
+            i = self.items.get(item)
+            if i is not None:
+                hit = self.groups[i]
+                break
+        return hit
+
+    def on_motion(self, e):
+        if self._drag:
+            return
+        g = self.group_at(e.x, e.y)
+        if g is None:
+            self.hide_tip()
+            return
+        w = group_words(g)
+        text = f"{' / '.join(w['names'])}\n{w['nights']} night{'s' if w['nights'] != 1 else ''} · {w['span']}"
+        self.show_tip(e.x, e.y, text)
+
+    def show_tip(self, x, y, text):
+        c = self.canvas
+        c.delete("tip")
+        t = c.create_text(x + 14, y + 12, text=text, anchor="nw", fill=style.TEXT, font=style.font(9), tags="tip")
+        b = c.bbox(t)
+        if b is None:
+            return
+        w, h = self.size()
+        dx = min(0, w - 4 - b[2]) - min(0, b[0] - 4)
+        dy = (-(b[3] - b[1]) - 30) if b[3] > h - 4 else 0
+        c.move(t, dx, dy)
+        b = c.bbox(t)
+        r = c.create_rectangle(b[0] - 5, b[1] - 3, b[2] + 5, b[3] + 3, fill="#ffffff", outline=style.LINE,
+                               tags="tip")
+        c.tag_raise(t, r)
+
+    def hide_tip(self):
+        self.canvas.delete("tip")
+
+    # -- choosing a target
+    def select(self, g):
+        self.selected = g
+        self.show_side()
+        self.redraw()
+        self.app.refresh_gates()
+
+    def on_view_pick(self):
+        sel = self.view_tree.selection()
+        if sel:
+            i = int(sel[0])
+            if 0 <= i < len(self.groups):
+                self.select(self.groups[i])
+
+    def picked_field(self):
+        sel = self.night_tree.selection()
+        if not sel or self.selected is None:
+            return None
+        i = int(sel[0])
+        items = self.selected["items"]
+        return items[i][3] if 0 <= i < len(items) else None
+
+    def on_night_click(self, e):
+        tv = self.night_tree
+        if tv.identify_column(e.x) != "#1":
+            return
+        iid = tv.identify_row(e.y)
+        if not iid or self.selected is None:
+            return
+        f = self.selected["items"][int(iid)][3]
+        f["show"] = not f["show"]
+        tv.set(iid, "show", "☑" if f["show"] else "☐")
+        self.redraw()
+
+    def open_night(self):
+        f = self.picked_field()
+        if f is None:
+            return
+        self.app.show_page(PAGES.index("Catalog"))
+        self.app.catalogue_page.show_night(f["nights"][0])
+
+    def open_in_catalog(self):
+        g = self.selected
+        if g is None:
+            return
+        cp = self.app.catalogue_page
+        cp.find.set(group_words(g)["names"][0])
+        cp.work.set("All")
+        cp.start.set("")
+        cp.end.set("")
+        if cp.night is not None and not cp.keep_or_lose_note():
+            return
+        cp.night = None
+        self.app.show_page(PAGES.index("Catalog"))
+
+    def show_side(self):
+        g = self.selected
+        if g is None:
+            self.sel_box.pack_forget()
+            self.view_box.pack(fill=tk.BOTH, expand=True)
+            self.side_title.set("In view")
+            self.fill_view_list()
+        else:
+            self.view_box.pack_forget()
+            self.sel_box.pack(fill=tk.BOTH, expand=True)
+            w = group_words(g)
+            self.side_title.set(" / ".join(w["names"]))
+            self.side_sub.set(f"{w['nights']} night{'s' if w['nights'] != 1 else ''} at this place")
+            t = self.facts
+            t.configure(state="normal")
+            t.delete("1.0", tk.END)
+            for k, v in (("Nights", f"{w['nights']} ({w['span']})"), ("Frames", f"{w['frames']:,}"),
+                         ("Field", w["field"] or "size not in the headers"), ("Camera", w["scope"]),
+                         ("Placed by", w["by"]), ("Center", f"RA {skymap.ra_words(g['ra'])}  "
+                                                            f"Dec {skymap.dec_words(g['dec'])}")):
+                t.insert(tk.END, f"{k}  ", "k")
+                t.insert(tk.END, f"{v}\n")
+            t.configure(state="disabled", height=7)
+            tv = self.night_tree
+            tv.delete(*tv.get_children())
+            order = sorted(range(len(g["items"])), key=lambda i: g["items"][i][3]["nights"][0].night or date.min,
+                           reverse=True)
+            for i in order:
+                f = g["items"][i][3]
+                n = f["nights"][0]
+                tv.insert("", tk.END, iid=str(i), values=("☑" if f["show"] else "☐", n.night_label,
+                                                          "solve" if f["fp"]["by"] == "solve" else "mount"))
+        self.app.refresh_gates()
+
+    def fill_view_list(self):
+        tv = self.view_tree
+        tv.delete(*tv.get_children())
+        v = self.view
+        shown = []
+        for g in self.groups:
+            if v is None or v.radius() >= 180 or float(skymap.separation(g["ra"], g["dec"], v.ra0, v.dec0)) <= \
+                    v.radius():
+                if v is not None and v.radius() < 180:
+                    x, y, _ = v.forward(g["ra"], g["dec"])
+                    if not (0 <= float(x) <= v.width and 0 <= float(y) <= v.height):
+                        continue
+                shown.append(g)
+        shown.sort(key=lambda g: (-len(g["items"]), list_name(g).lower()))
+        for g in shown:
+            tv.insert("", tk.END, iid=str(g["index"]), values=(list_name(g), len(g["items"])))
+        nn = sum(len(g["items"]) for g in shown)
+        self.side_sub.set(f"{len(shown)} target{'s' if len(shown) != 1 else ''}, {nn} night{'s' if nn != 1 else ''}"
+                          if shown else "No nights here. Zoom out, or change Find a star, Work or Nights.")
+        self.in_view = (len(shown), nn)
+        if self.app.page_index == PAGES.index("Sky map"):
+            self.app.set_status(f"Sky map: {len(shown)} target{'s' if len(shown) != 1 else ''}, {nn} "
+                                f"night{'s' if nn != 1 else ''} in view.")
+
+    def set_color_by(self, name: str, draw: bool = True):
+        self.color_by.set(name)
+        for k, b in self.by_buttons.items():
+            b.configure(style="SegOn.TButton" if k == name else "TButton")
+        if draw:
+            self.redraw()
+
+    # -- the faint stars (downloaded once per PC)
+    def deep(self):
+        if self._deep is not None:
+            return self._deep
+        p = skymap.deep_path(settings.data_dir())
+        if skymap.deep_ok(p):
+            try:
+                self._deep = skymap.DeepStars(p)
+                self._deep_state = "ok"
+                return self._deep
+            except (OSError, ValueError) as exc:
+                settings.log(f"sky map: the faint-star file could not be read: {exc!r}")
+        return None
+
+    def fetch_deep(self, force: bool = False):
+        if self._deep_state == "fetching" or (self._deep_state == "failed" and not force) or self.app.testing:
+            return
+        if not skymap.DEEP_SHA256:
+            return
+        self._deep_state = "fetching"
+        self.note_var.set("")
+        self.retry_link.configure(text="")
+        mb = skymap.DEEP_BYTES / 1e6
+        tok = self.app.busy_bar.begin(f"Fetching the faint-star catalog ({mb:.1f} MB, once for this PC)…")
+        cancel = self._deep_cancel = threading.Event()
+
+        def step(got):
+            self.app.jobs.q.put(("words", tok, f"Fetching the faint-star catalog: {got / 1e6:.1f} of {mb:.1f} MB…"))
+
+        def work():
+            try:
+                skymap.download_deep(settings.data_dir(), step, cancel)
+                err = None
+            except Exception as exc:                  # noqa: BLE001 - offline, refused, cut short: all say the same
+                err = exc
+                settings.log(f"sky map: the faint-star download failed: {exc!r}")
+            self.app.jobs.later(lambda: self._fetched(tok, err))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _fetched(self, tok, err):
+        self.app.busy_bar.end(tok)
+        if err is None:
+            self._deep_state = ""
+            self.deep()
+            self.redraw(background=True)
+        else:
+            self._deep_state = "failed"
+            self.redraw(background=True)
+
+    def stop(self):
+        self._deep_cancel.set()
+
+    # -- drawing
+    def redraw(self, background: bool = False, quick: bool = False):
+        if self.view is None:
+            w, h = self.size()
+            self.view = skymap.View(w, h)
+        else:
+            w, h = self.size()
+            if (w, h) != (self.view.width, self.view.height):
+                v = self.view
+                whole = v.zoom <= 1.0001
+                self.view = skymap.View(w, h, v.ra0, v.dec0, None if whole else v.scale)
+        if self._job is not None:
+            try:
+                self.app.after_cancel(self._job)
+            except tk.TclError:
+                pass
+            self._job = None
+        if quick or self.app.testing:
+            self._draw(background, quick)
+        else:
+            self._job = self.app.after_idle(lambda: self._draw(background, False))
+
+    def _draw(self, background: bool, quick: bool):
+        self._job = None
+        v, c = self.view, self.canvas
+        bright = self.sky_data()
+        deep = None
+        want_deep = skymap.star_limit(v) > 8.0 and v.radius() <= 20.0
+        if want_deep:
+            deep = self.deep()
+            if deep is None and self._deep_state != "fetching":
+                self.fetch_deep()
+        if want_deep and deep is None:
+            if self._deep_state == "fetching":
+                self.note_var.set("Fainter stars appear here once the faint-star catalog has arrived.")
+                self.retry_link.configure(text="")
+            else:
+                self.note_var.set("Stars to magnitude 8 shown here: fainter stars come from a one-time download "
+                                  "that needs the internet.")
+                self.retry_link.configure(text="Fetch it now" if skymap.DEEP_SHA256 else "")
+        else:
+            self.note_var.set("")
+            self.retry_link.configure(text="")
+        if background or self._img is None:
+            stars = skymap.stars_near(v, bright, deep)
+            img = skymap.render(v, self._mw if self.show_mw.get() else None, stars, step=3 if quick else 1)
+            photo = tk.PhotoImage(master=c, data=skymap.ppm(img), format="PPM")
+            if quick:
+                photo = photo.zoom(3)
+            self._img = photo
+        c.delete("all")
+        c.create_image(0, 0, image=self._img, anchor="nw", tags="bg")
+        self._grid(v, c)
+        if self.show_lines.get():
+            self._constellations(v, c)
+        self._targets(v, c, quick)
+        across = (v.width / v.px_per_deg) if v.zoom > 1.0001 else 360.0
+        self.scale_var.set("Whole sky · RA 0h in the middle, east to the left" if v.zoom <= 1.0001 else
+                           f"About {_deg_words(across)} across · north up, east to the left")
+        self._key()
+        if not quick:
+            if self.selected is None:
+                self.fill_view_list()
+            self.app.refresh_gates()
+
+    def _polyline(self, v, pts, **kw):
+        """A line through sky points, broken where it crosses the oval's back seam."""
+        if len(pts) < 2:
+            return
+        ra = np.array([p[0] for p in pts], float)
+        dec = np.array([p[1] for p in pts], float)
+        x, y, lon = v.forward(ra, dec)
+        jump = np.abs(np.diff(lon)) > math.pi * 0.9
+        seg = [x[0], y[0]]
+        w, h = v.width, v.height
+        for i in range(1, len(x)):
+            if jump[i - 1] or abs(x[i] - x[i - 1]) > w * 0.6:
+                if len(seg) >= 4:
+                    self._line(seg, w, h, **kw)
+                seg = []
+            seg += [x[i], y[i]]
+        if len(seg) >= 4:
+            self._line(seg, w, h, **kw)
+
+    def _line(self, seg, w, h, **kw):
+        xs, ys = seg[0::2], seg[1::2]
+        if max(xs) < -50 or min(xs) > w + 50 or max(ys) < -50 or min(ys) > h + 50:
+            return
+        self.canvas.create_line(*[float(max(-1e5, min(1e5, s))) for s in seg], **kw)
+
+    def _grid(self, v, c):
+        col = "#2c4356"
+        lab = "#7f98ab"
+        lines = skymap.graticule(v)
+        for kind, val, pts in lines:
+            self._polyline(v, pts, fill=col, width=1, tags="grid")
+        f = style.font(8)
+        if v.zoom <= 1.0001:
+            for hh in range(0, 24, 2):
+                if hh == 12:
+                    continue                          # the seam: both edges of the oval
+                x, y, _ = v.forward(hh * 15.0, 0.0)
+                c.create_text(float(x), float(y) + 9, text=f"{hh}h", fill=lab, font=f, tags="grid")
+            for d in (-60, -30, 30, 60):
+                x, y, _ = v.forward(180.0 - 1e-6, d)
+                c.create_text(float(x) - 4, float(y), text=f"{d:+d}°", fill=lab, font=f, anchor="e", tags="grid")
+            return
+        # zoomed: numbers along the bottom (RA) and the left edge (Dec), where their lines meet the edges
+        for kind, val, pts in lines:
+            ra = np.array([p[0] for p in pts], float)
+            dec = np.array([p[1] for p in pts], float)
+            x, y, _ = v.forward(ra, dec)
+            if kind == "ra":
+                k = np.nonzero((y > v.height - 22) & (y < v.height - 6) & (x > 20) & (x < v.width - 20))[0]
+                if len(k):
+                    c.create_text(float(x[k[0]]), v.height - 10, text=skymap.ra_words(val), fill=lab, font=f,
+                                  tags="grid")
+            else:
+                k = np.nonzero((x > 6) & (x < 60) & (y > 14) & (y < v.height - 24))[0]
+                if len(k):
+                    c.create_text(8, float(y[k[0]]) - 7, text=skymap.dec_words(val), fill=lab, font=f, anchor="w",
+                                  tags="grid")
+
+    def _constellations(self, v, c):
+        data = self._lines or {}
+        for seg in data.get("lines", []):
+            self._polyline(v, seg, fill="#4d6a80", width=1, tags="con")
+        if v.zoom >= 2.5:
+            names = data.get("names", [])
+            if names:
+                ra = np.array([n[1] for n in names], float)
+                dec = np.array([n[2] for n in names], float)
+                x, y, _ = v.forward(ra, dec)
+                for (name, _r, _d), xx, yy in zip(names, x, y):
+                    if 0 <= xx <= v.width and 0 <= yy <= v.height:
+                        c.create_text(float(xx), float(yy), text=name.upper(), fill="#6f8ba0", font=style.font(8),
+                                      tags="con")
+
+    def _targets(self, v, c, quick: bool):
+        self.items = {}
+        by = self.color_by.get()
+        ppd = v.px_per_deg
+        today = date.today()
+        labels = []
+        for g in self.groups:
+            shown = [it[3] for it in g["items"] if it[3]["show"]]
+            if not shown:
+                continue
+            col = field_color(shown[0], by, today)
+            big = max(max(f["fp"]["w"], f["fp"]["h"]) for f in shown) * ppd
+            sel = g is self.selected
+            gx, gy, _ = v.forward(g["ra"], g["dec"])
+            gx, gy = float(gx), float(gy)
+            if big < DOT_PX or not all(f["fp"]["corners"] for f in shown):
+                if not (-20 <= gx <= v.width + 20 and -20 <= gy <= v.height + 20):
+                    continue
+                r = min(12.0, 3.0 + 1.6 * math.sqrt(len(shown)))
+                if sel:
+                    c.create_oval(gx - r - 4, gy - r - 4, gx + r + 4, gy + r + 4, outline="#ffffff", width=2,
+                                  tags="sel")
+                it = c.create_oval(gx - r, gy - r, gx + r, gy + r, fill=col, outline=_dark(col), width=1,
+                                   stipple="" if not quick else "", tags=("fp",))
+                self.items[it] = g["index"]
+                labels.append((g, gx + r + 4, gy, sel))
+                continue
+            xs_all = []
+            for f in shown:
+                cs = f["fp"]["corners"]
+                x, y, lon = v.forward([p[0] for p in cs], [p[1] for p in cs])
+                if np.ptp(lon) > math.pi:
+                    continue
+                if max(x) < -10 or min(x) > v.width + 10 or max(y) < -10 or min(y) > v.height + 10:
+                    continue
+                pts = [float(q) for xy in zip(x, y) for q in xy]
+                dash = (4, 3) if f["fp"]["by"] == "mount" else ()
+                # outlines only (Tk has no see-through fill): nights stacked on one field read as one thick edge
+                it = c.create_polygon(*pts, fill="", outline=col, width=2.2 if sel else 1.3, dash=dash,
+                                      tags=("fp",))
+                self.items[it] = g["index"]
+                xs_all.append((max(x), min(y)))
+            if xs_all:
+                labels.append((g, max(a for a, _ in xs_all) + 4, min(b for _, b in xs_all) + 6, sel))
+        # names beside the targets: always the selected one; every one when they are few enough to read
+        few = len(labels) <= 24
+        for g, x, y, sel in labels:
+            if not (sel or few):
+                continue
+            n = len([it for it in g["items"] if it[3]["show"]])
+            text = list_name(g) + (f" · {n}" if n > 1 else "")
+            if 0 <= x <= v.width and 0 <= y <= v.height:
+                c.create_text(x, y, text=text, anchor="w", fill="#ffffff" if sel else "#dfe8ee",
+                              font=style.font(9, "bold") if sel else style.font(8), tags="label")
+
+    def _key(self):
+        k = self.key
+        k.delete("all")
+        f = style.font(9)
+        y = 8
+        if self.color_by.get() == "Age":
+            entries = [(c, n) for n, _d, c in AGE_COLORS]
+        else:
+            entries = [(c, n) for n, c in WORK_COLORS.items()] + [(OTHER_COLOR, "Other")]
+        x = 2
+        for col, name in entries:
+            k.create_oval(x, y - 5, x + 10, y + 5, fill=col, outline=_dark(col))
+            t = k.create_text(x + 14, y, text=name, anchor="w", font=f, fill=style.TEXT)
+            x = k.bbox(t)[2] + 10
+            if x > px(k, SIDE_W - 70):
+                x, y = 2, y + 18
+        y += 22
+        k.create_rectangle(2, y - 6, 18, y + 6, outline="#c27c0e", fill="#ffe0b2", width=1.5)
+        k.create_text(24, y, text="Placed by plate solve", anchor="w", font=f, fill=style.TEXT)
+        y += 18
+        k.create_rectangle(2, y - 6, 18, y + 6, outline="#c27c0e", fill="#ffe0b2", width=1.5, dash=(3, 2))
+        k.create_text(24, y, text="No solve: mount position", anchor="w", font=f, fill=style.TEXT)
+        k.configure(height=y + 10)
+
+
+def _hex(rgb) -> str:
+    return "#%02x%02x%02x" % tuple(int(v) for v in rgb)
+
+
+def _dark(col: str) -> str:
+    return style.mix(col, "#000000", 0.35)
+
+
+def _deg_words(d: float) -> str:
+    if d >= 10:
+        return f"{d:.0f}°"
+    if d >= 1:
+        return f"{d:.1f}°"
+    return f"{d * 60:.0f}′"
+
+
 # ---- the window -----------------------------------------------------------------------------------------------------
 class App(tk.Tk):
     def __init__(self, testing: bool = False):
@@ -4572,6 +5471,7 @@ class App(tk.Tk):
             return
         if not self.catalogue_page.keep_or_lose_note():
             return
+        self.sky_page.stop()                          # 1.3.0: a faint-star download stops (nothing half-kept)
         if (not self.jobs.busy or self.jobs.label == "Reading the library") and not self.jobs.deleting:
             self.jobs.cancel.set()                    # a library read just stops: nothing is written
             self.destroy()
@@ -4727,8 +5627,9 @@ class App(tk.Tk):
         self.ingest_page = IngestPage(self, holder)
         self.quality_page = QualityPage(self, holder)
         self.catalogue_page = CataloguePage(self, holder)
+        self.sky_page = SkyPage(self, holder)
         self.settings_page = SettingsPage(self, holder)
-        self.pages = [self.ingest_page, self.quality_page, self.catalogue_page, self.settings_page]
+        self.pages = [self.ingest_page, self.quality_page, self.catalogue_page, self.sky_page, self.settings_page]
         self.history_win = None
         self.log_page = None                   # the Ingest history window's list, while it is open
         for p in self.pages:

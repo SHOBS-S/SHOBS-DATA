@@ -41,6 +41,17 @@ CREDITS = [
          "Armbrust, J. W., and Shiloh Hill Observatory, SHOBS-FLUX: Shiloh Hill Observatory Optical System "
          "Characterization, Zenodo, doi:10.5281/zenodo.24115980 (all versions).", "https://github.com/SHOBS-S/SHOBS-FLUX"),
     ]),
+    ("Sky map data", [   # 1.3.0: the Sky map's offline chart (skydata/README.md has the licenses in full)
+        ("AT-HYG v4.0 (Augmented Tycho-HYG)", "The Sky map's stars (to magnitude 8 in the program, to 11.5 in the "
+         "faint-star catalog fetched once per PC) and its Milky Way glow, which SHOBS-DATA makes from the star "
+         "counts. Under CC BY-SA 4.0; the derived files are shared under the same license.",
+         "Nash, D., AT-HYG (astronexus), CC BY-SA 4.0, from Tycho-2 and Hipparcos (ESA 1997, ESA SP-1200) and Gaia "
+         "DR3. This work has made use of data from the European Space Agency (ESA) mission Gaia, processed by the "
+         "Gaia Data Processing and Analysis Consortium (DPAC).", "https://codeberg.org/astronexus/athyg"),
+        ("d3-celestial", "The constellation figures (after the IAU's) and name positions on the Sky map.",
+         "Frohn, O., d3-celestial, Copyright (c) 2015, BSD-3-Clause license.",
+         "https://github.com/ofrohn/d3-celestial"),
+    ]),
     ("Libraries", [
         ("Astropy", "Reading FITS headers and pixel data, and the frames' plate solutions (WCS).",
          "Astropy Collaboration 2013, A&A 558, A33; 2018, AJ 156, 123; 2022, ApJ 935, 167.", "https://www.astropy.org"),

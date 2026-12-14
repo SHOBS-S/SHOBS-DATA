@@ -35,8 +35,8 @@ DEEP_STEP = 2.0                        # the faint-star file's cells: 2 deg of D
 # the faint-star file: published once as a release asset of SHOBS-DATA; its size and SHA-256 are checked after the
 # download, so a damaged or different file is never used
 DEEP_URL = "https://github.com/SHOBS-S/SHOBS-DATA/releases/download/sky-data-1/sky_deep.bin"
-DEEP_SHA256 = ""                       # set by the build (tools/build_sky_data.py prints it)
-DEEP_BYTES = 0
+DEEP_SHA256 = "b8320f6dc59322cd65aefb2c30bdde6c2540d1dd22174b80304cae27559f9353"   # tools/build_sky_data.py prints it
+DEEP_BYTES = 13545900                  # 1,350,463 stars, magnitude 8.0 to 11.5
 MAGIC = b"SHOBSSKY"
 STAR = np.dtype([("ra", "<u4"), ("dec", "<i4"), ("mag", "<i2")])
 _RA_K = 4294967296.0 / 360.0
@@ -548,22 +548,162 @@ class View:
         return View(self.width, self.height, ra0, dec0, scale if scale is not None else self.scale)
 
 
+# ---- the picture under the lines: sky, Milky Way and stars ----------------------------------------------------------
+SKY_RGB = (20, 34, 46)            # inside the oval
+OUT_RGB = (14, 26, 36)            # around it
+MW_RGB = (74, 92, 112)            # the Milky Way at its brightest
+STAR_RGB = (232, 238, 243)
+
+
+def star_limit(view: View) -> float:
+    """Faintest magnitude drawn at this zoom: about 6 for the whole sky, 8 by 8x, then the faint file's 11.5."""
+    z = view.zoom
+    return float(min(11.5, 6.0 + 2.6 * math.log10(max(z, 1.0)) + (1.5 if z > 12 else 0.0)))
+
+
+def render(view: View, mw: np.ndarray | None, stars, step: int = 1) -> np.ndarray:
+    """The RGB picture (height x width x 3, uint8) of the oval, the Milky Way glow (when mw is given) and the stars
+    ((ra, dec, mag) arrays, already cut to what is near the view). step 2 draws at half size (while dragging)."""
+    w, h = max(1, view.width // step), max(1, view.height // step)
+    ys, xs = np.mgrid[0:h, 0:w]
+    ra, dec, inside = view.inverse((xs + 0.5) * step, (ys + 0.5) * step)
+    img = np.empty((h, w, 3), np.float32)
+    img[:] = OUT_RGB
+    sky = np.array(SKY_RGB, np.float32)
+    img[inside] = sky
+    if mw is not None:
+        fx = ra / 360.0 * MW_W - 0.5
+        fy = np.clip((90.0 - dec) / 180.0 * MW_H - 0.5, 0.0, MW_H - 1.001)
+        x0 = np.floor(fx).astype(int)
+        y0 = fy.astype(int)
+        tx, ty = (fx - x0).astype(np.float32), (fy - y0).astype(np.float32)
+        x0, x1 = x0 % MW_W, (x0 + 1) % MW_W
+        g = mw.astype(np.float32)
+        top = g[y0, x0] * (1 - tx) + g[y0, x1] * tx
+        bot = g[y0 + 1, x0] * (1 - tx) + g[y0 + 1, x1] * tx
+        a = ((top * (1 - ty) + bot * ty) / 255.0) * inside
+        a = (a ** 1.3)[..., None] * 0.55
+        img = img * (1 - a) + np.array(MW_RGB, np.float32) * a
+    if stars is not None and len(stars[0]):
+        sra, sdec, smag = stars
+        lim = star_limit(view)
+        keep = smag <= lim
+        sra, sdec, smag = sra[keep], sdec[keep], smag[keep]
+        x, y, _ = view.forward(sra, sdec)
+        x, y = x / step, y / step
+        ok = (x >= 0) & (x < w) & (y >= 0) & (y < h)
+        x, y, smag = x[ok], y[ok], smag[ok]
+        # brightness by magnitude; the brightest get a small disc
+        b = np.clip(0.4 + (lim - smag) / 6.0, 0.4, 1.0).astype(np.float32)
+        rad = np.clip((0.35 + (lim - smag) * 0.32 + (0.3 if lim > 8.0 else 0.0)) / step, 0.0, 3.5)
+        xi, yi = x.astype(int), y.astype(int)
+        star = np.array(STAR_RGB, np.float32)
+        flat = img.reshape(-1, 3)
+        idx = yi * w + xi
+        base = flat[idx]
+        flat[idx] = np.maximum(base, star * b[:, None])
+        for k in np.nonzero(rad >= 0.8)[0]:
+            r = rad[k]
+            ri = int(math.ceil(r))
+            x0, y0 = xi[k], yi[k]
+            for dy in range(-ri, ri + 1):
+                yy = y0 + dy
+                if yy < 0 or yy >= h:
+                    continue
+                for dx in range(-ri, ri + 1):
+                    xx = x0 + dx
+                    if xx < 0 or xx >= w:
+                        continue
+                    f = max(0.0, min(1.0, r + 0.5 - math.hypot(dx, dy)))
+                    if f > 0:
+                        img[yy, xx] = np.maximum(img[yy, xx], star * b[k] * f)
+    return np.clip(img, 0, 255).astype(np.uint8)
+
+
+def ppm(img: np.ndarray) -> bytes:
+    """The picture as PPM bytes (Tk's PhotoImage reads them; no Pillow needed)."""
+    h, w = img.shape[:2]
+    return f"P6 {w} {h} 255 ".encode("ascii") + np.ascontiguousarray(img).tobytes()
+
+
+def stars_near(view: View, bright, deep: "DeepStars | None"):
+    """The stars to draw for this view: the bright set cut to the view, and the faint file's cells when zoomed in."""
+    ra, dec, mag = bright
+    r = view.radius()
+    if r < 180.0:
+        near = separation(ra, dec, view.ra0, view.dec0) <= r + 1.0
+        ra, dec, mag = ra[near], dec[near], mag[near]
+    if deep is not None and star_limit(view) > 8.0 and r <= 20.0:
+        dra, ddec, dmag = deep.near(view.ra0, view.dec0, r + 1.0)
+        ra, dec, mag = np.concatenate([ra, dra]), np.concatenate([dec, ddec]), np.concatenate([mag, dmag])
+    return ra, dec, mag
+
+
+def graticule(view: View) -> list:
+    """RA/Dec grid lines as lists of (ra, dec) points: every 2h and 30 deg for the whole sky, finer when zoomed in."""
+    pd = view.px_per_deg
+    steps_ra = [30.0, 15.0, 7.5, 3.75, 1.25, 0.25, 0.125, 1 / 24]
+    steps_dec = [30.0, 15.0, 10.0, 5.0, 2.0, 1.0, 0.5, 1 / 6, 1 / 12]
+    sd = next((s for s in reversed(steps_dec) if s * pd >= 90), 30.0)
+    cos = max(math.cos(math.radians(view.dec0)), 0.1)
+    sr = next((s for s in reversed(steps_ra) if s * pd * cos >= 90), 30.0)
+    r = view.radius()
+    lines = []
+    lo, hi = (-90.0, 90.0) if r >= 180 else (max(-90.0, view.dec0 - r), min(90.0, view.dec0 + r))
+    n = 180 if r >= 90 else 90
+    d = math.ceil(lo / sd) * sd
+    while d <= hi + 1e-9:
+        if abs(d) < 89.99:
+            if r >= 180 or abs(d) + r >= 90:
+                ras = np.linspace(0, 360, 2 * n + 1)
+            else:
+                half = min(180.0, r / max(math.cos(math.radians(d)), 0.05))
+                ras = np.linspace(view.ra0 - half, view.ra0 + half, n + 1)
+            lines.append(("dec", d, list(zip(ras % 360.0, [d] * len(ras)))))
+        d += sd
+    a = 0.0
+    while a < 360.0 - 1e-9:
+        if r >= 180 or abs((a - view.ra0 + 180) % 360 - 180) <= min(180.0, r / max(cos, 0.05) + sr):
+            decs = np.linspace(max(lo, -89.0), min(hi, 89.0), n + 1)
+            lines.append(("ra", a, list(zip([a] * len(decs), decs))))
+        a += sr
+    return lines
+
+
+def ra_words(ra: float) -> str:
+    h = ra / 15.0
+    hh = int(h)
+    mm = int(round((h - hh) * 60))
+    if mm == 60:
+        hh, mm = hh + 1, 0
+    return f"{hh % 24}h" if mm == 0 else f"{hh % 24}h{mm:02d}m"
+
+
+def dec_words(dec: float) -> str:
+    d = abs(dec)
+    dd = int(d)
+    mm = int(round((d - dd) * 60))
+    if mm == 60:
+        dd, mm = dd + 1, 0
+    s = "-" if dec < -1e-9 else "+"
+    return f"{s}{dd}°" if mm == 0 else f"{s}{dd}°{mm:02d}′"
+
+
 # ---- grouping nights into what the map draws ----------------------------------------------------------------------
 def groups(items: list, near_deg: float = 1.0) -> list:
-    """items: (key, ra, dec, payload). One group per target per place: nights of one target whose centres are within
-    near_deg of the group's first night share it. Returns [{key, ra, dec, items}] (ra, dec: the mean centre)."""
+    """items: (keys, ra, dec, payload), keys a set of target keys (one field can be filed under two names). One group
+    per target per place: a field joins the first group within near_deg of it that shares one of its keys (the group
+    then answers to all of them). Returns [{keys, ra, dec, items}] (ra, dec: the mean centre)."""
     out = []
-    by_key: dict = {}
     for it in items:
-        key, ra, dec = it[0], it[1], it[2]
-        for g in by_key.get(key, []):
-            if float(separation(ra, dec, g["ra0"], g["dec0"])) <= near_deg:
+        keys, ra, dec = set(it[0]), it[1], it[2]
+        for g in out:
+            if g["keys"] & keys and float(separation(ra, dec, g["ra0"], g["dec0"])) <= near_deg:
                 g["items"].append(it)
+                g["keys"] |= keys
                 break
         else:
-            g = {"key": key, "ra0": ra, "dec0": dec, "items": [it]}
-            by_key.setdefault(key, []).append(g)
-            out.append(g)
+            out.append({"keys": set(keys), "ra0": ra, "dec0": dec, "items": [it]})
     for g in out:
         v = unit([i[1] for i in g["items"]], [i[2] for i in g["items"]]).sum(axis=0)
         g["ra"], g["dec"] = (float(x) for x in radec(v))
