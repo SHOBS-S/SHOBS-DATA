@@ -136,7 +136,7 @@ when the first one was ticked, and ticks them all when it was not.
 - **Copy and verify (N files)** counts the ticked files only. With every row unticked it is grayed (*Every row is
   unticked: tick the rows to copy.*). A note under the table says how many files the unticked rows leave on the source.
 
-Your ticks are kept when **Name fixes…** reads the source again.
+Your ticks are kept when **Fixes…** reads the source again.
 
 ### How a target finds its folder
 
@@ -173,6 +173,11 @@ Flats go with the targets of that night whose lights were taken at the **same ca
 within 2°; a meridian flip keeps the angle, so 30° and 211° match) **and the same focus** (FOCUSPOS within the window
 on the Settings page, 250 steps unless you change it; chapter 7 says when it matters and how to choose it), so a flat
 set shot at a very different focus does not go with lights it may no longer suit.
+
+A target's flats are shown as **sets**, each with its own row and tick: flats of one night within 20 focus steps of
+each other, split (from 1.4.0) where their exposures jump more than **3×**, so 58.3 ms and 750 ms flats at one focus
+are two sets (1.3.0 showed them as one set, *58.3 ms to 750.0 ms*). Sky flats whose exposure creeps up as the sky
+brightens stay one set.
 
 When **more than one** flat set suits a target, it gets the set **nearest its lights' focus**. On 30Nov26, for
 example, GSC 03308-00462 was shot in focus (6,186) and HD 219134 defocused (6,311), and two dawn sets were shot, one
@@ -216,10 +221,9 @@ order they were taken, by name and by place (the plate solution, else RA/DEC):
    the HAT-P-23 b lights just before (the ASIAIR kept the last target's name), so they are filed with HD 219134 b
    (OBJECT fixed in the library copy, the old name kept as ORIGOBJ).* If you untick such a fix later and the library
    already has those lights with the target they were shot at (an earlier ingest with the fix on), the fix stays on
-   for them, so the same exposures are never filed a second time under the name they were shot with: in **Name
-   fixes…** they are a grayed, ticked row (*(already in the library with this target)*), and the note says *3 lights
+   for them, so the same exposures are never filed a second time under the name they were shot with: in **Fixes…** they are a grayed, ticked row (*(already in the library with this target)*), and the note says *3 lights
    filed by their pointing are already in the library with the target they were shot at (an earlier ingest with the
-   fix on), so the fix stays on for them and the copy finds them there (Name fixes… shows them).*
+   fix on), so the fix stays on for them and the copy finds them there (Fixes… shows them).*
 
    With **no known target** at that place, nothing is moved: a mosaic, or a second field of the same target, looks
    the same. The lights stay under their name with one ⚠ for that name: *⚠ 12 lights named HAT-P-23 b were shot more
@@ -244,9 +248,9 @@ order they were taken, by name and by place (the plate solution, else RA/DEC):
    by hand, with no light in it yet, is enough on its own. The row says, for example, *50 lights named 2MASS
    J02481220+5052 (the camera cut the name short) are filed with 2MASS J02481220+5052548; OBJECT set to the whole
    name in the library copies, the cut name kept as ORIGOBJ.*, and the notes *50 lights with a name the camera cut
-   short are filed under the whole name (Name fixes… to see or undo).* A shorter name is never taken for a cut one
+   short are filed under the whole name (Fixes… to see or undo).* A shorter name is never taken for a cut one
    (*HD 219134* is not *HD 219134 comp* cut short, nor *TIC 123456789* *TIC 123456789.01*), nor is a name that could
-   be the start of two names, or lights pointing elsewhere. These fixes are in **Name fixes…** too (*the name cut
+   be the start of two names, or lights pointing elsewhere. These fixes are in **Fixes…** too (*the name cut
    short*), where you can untick them. This works whatever OBJECT the whole-name folder's own lights carry (frames
    from the same ASIAIR carry the cut name too).
 
@@ -275,18 +279,18 @@ order they were taken, by name and by place (the plate solution, else RA/DEC):
    unticked, a night brought in by **Merge cut-name folders…**, or lights with a CHECKSUM card. Scanning the same
    source again then leaves the fix off for those lights alone and files them in that folder (*… already in the whole
    name's folder with the name as shot (an earlier ingest with the fix unticked, a merged night, or a CHECKSUM card),
-   so the fix is left off for them and the copy finds them there (Name fixes… shows them)*), so the copy finds them
+   so the fix is left off for them and the copy finds them there (Fixes… shows them)*), so the copy finds them
    already there instead of failing on them. New lights of the same run, shot after that ingest, still get their fix,
    in the same row. Lights carried onto that run (named for the last target, shot at the star's place) go to that
-   row too, with the OBJECT their copies already have (in **Name fixes…** their **Filed as** cell adds *(OBJECT …, as
+   row too, with the OBJECT their copies already have (in **Fixes…** their **Filed as** cell adds *(OBJECT …, as
    in the library)*). The night's `ingest_log.txt` marks each kept light *(OBJECT '…' kept as shot)*, and **Ingest
-   history…** says *already in the whole name's folder with the name as shot*. In **Name fixes…** those lights are a
+   history…** says *already in the whole name's folder with the name as shot*. In **Fixes…** those lights are a
    grayed row (**Filed as**: the whole name, *(already in the library, OBJECT as shot)*) whose tick cannot be
    changed, whatever you tick for the rest. Lights ingested the ordinary way (fix on) are found as they are: the fix
    stays on. If you untick the fix for such lights later, the library already has them under the whole name, so the
    fix stays on for them: a grayed, ticked row (*(already in the library under the whole name)*) and the note *N
    lights with a name the camera cut short are already in the whole name's folder under the whole name (an earlier
-   ingest with the fix on), so the fix stays on for them and the copy finds them there (Name fixes… shows them).*
+   ingest with the fix on), so the fix stays on for them and the copy finds them there (Fixes… shows them).*
 
 Nothing else moves: lights of the right name, going back to a target after a carried run or after a long pause, two
 names shot at one place, a target revisited later in the night, a meridian flip, dithering, a comet whose library
@@ -296,13 +300,14 @@ get a ⚠ to check them (*⚠ 6 lights named A were shot at HD 219134 b's place,
 they stay under A: check them.*). A folder's lights' OBJECT counts as another name for that folder (a folder *Vega
 field* whose lights say *Alpha Lyr*) only when no other folder has that name.
 
-**Name fixes…** (beside Cancel) lists each group: its frames and times (your computer's clock, as on the ASIAIR's
-file names), the name on them, where they point, how far that
+**Fixes…** (beside Cancel; **Name fixes…** before 1.4.0) lists each group: its frames and times (your computer's
+clock, as on the ASIAIR's file names), the name on them, where they point, how far that
 is from each target, and where they are filed (with *OBJECT left as shot* where it is). Untick a group to file it by its name instead; **OK** reads the source
-again so its flats and darks follow. The button is grayed (*No name fixes in this scan*) when every light points where
-its name says.
+again so its flats and darks follow. Lights the camera saved as flats are in the same window, below (see the next
+check). The button is grayed (*No fixes in this scan*) when every light points where its name says and no flat looks
+like a light.
 
-![The Name fixes window](images/04-name-fixes.png)
+![The Fixes window](images/04-fixes.png)
 
 A fixed light's **library copy** gets the new OBJECT, and its old name, exactly as shot, is kept in the header as
 **ORIGOBJ**; every other header card and all the pixel data are proven unchanged (see *What "verified" means*). A
@@ -320,7 +325,50 @@ since): that copy is left as it is, for you to remove by hand. When they are und
 …*).
 
 If the source is gone when you press **OK** (the drive unplugged), nothing changes and the status line says so
-(*✖ The source could not be read again, so the name fixes are as they were: …*).
+(*✖ The source could not be read again, so the fixes are as they were: …*).
+
+**Lights saved as flats** (from 1.4.0). Left in Flat mode, the ASIAIR saves every frame as a flat: on 15–16 December
+2026, 175 HD 219134 lights came in as `Autorun\Flat\Flat_750.0ms_…`, labeled *Flat*, with no OBJECT, no site and
+no plate solve (the ASIAIR writes none of them in Flat mode), and 1.3.0 put them in with the next morning's flats. So
+each run of flats (one night, one exposure, one focus, no gap over 30 minutes) is weighed on four signs, never on one
+alone:
+
+| Sign | Says *lights* when… | 15–16 Dec 2026 |
+|---|---|---|
+| How long it ran | first to last frame takes more than **20 minutes** (real flats take a few) | 96 min ✔ |
+| The picture | in 3 of its frames (first, middle, last), the median is under **a quarter of full scale** and the brightest pixels stand far above it: dark sky with stars. Flats are bright and even. | median 503 of 65,535, with stars ✔ |
+| Where it pointed | the telescope was away from the pole (**Dec under 85°**), where the ASIAIR parks to shoot flats | Dec +57° ✔ |
+| The exposure | more than **3×** off the night's other flats (when there are any) | 0.75 s against 66.7 ms ✔ |
+
+Only the runs that ran long or pointed away from the pole have their picture read, so a scan stays quick. When
+**every** sign that can be told says lights, the run is filed as lights, **ticked**: the note says *175 frames labeled
+Flat look like lights of HD219134 (1.6 h of dark sky with stars, 0.75 s): filed as lights (Fixes… to see or undo).*
+and the row's Checks column *175 lights shot as flats*. When the picture says lights but another sign does not (a
+5-minute run, say), or the picture can't be told (dark, but no stars: clouds) while every other sign says lights, the
+run is offered **unticked** with a ⚠: *⚠ 8 frames labeled Flat may be lights of … , but not every sign agrees, so they
+stay flats: Fixes… to file them as lights.* A run whose picture is bright and even is a flat, and is never offered.
+
+The **target** is the one the run points at when it starts (the mount's position of date brought back to J2000, as the
+Sky map does; on 15 December the mount's position crept 0.5° during the unguided run, so the start is what counts):
+a target in your library within 0.3°, else lights of a named target shot there in the same source. With none, the
+lights are filed by their pointing (*RA 08h 00m Dec +20°*, a new target), and the note says *(no known target
+there)*. The **night** comes from the frame's time and the site of the source's own lights (or the site clock in
+Settings), so 01:27 UTC on 16 December is the night of 15Dec26. The night's real flats then go with these lights by
+focus, as any flats do (on 15 December, the 58.3 ms set at focus 6,332).
+
+![The Ingest page after scanning the camera stick of 15–16 December 2026: the HD219134 row of lights saved as flats, its 58.3 ms flats, and the note](images/04-as-flats.png)
+
+In **Fixes…**, under *Lights saved as flats*, each run has its tick, its frames and times, every sign (✔ says lights,
+✖ says flat, – can't tell), where it points and where it is filed. Untick a run to keep it as flats, or tick a ⚠ run
+to file it as lights; **OK** reads the source again.
+
+A run filed as lights gets, in its **library copy** only: **IMAGETYP** *Light*, the type as shot kept as
+**ORIGTYPE** (*Flat*), **OBJECT** set to the target when the header had none, and the file name **Light_…** for
+**Flat_…** (`Flat_750.0ms_Bin1_CV_20261215-202724_30.2deg_0001.fit` → `Light_750.0ms_…`). Every other header card and
+all the pixel data are proven unchanged, as for a name fix. A frame with a **CHECKSUM** card keeps its header as shot
+(only its file name changes; its row says so). The **original** on the source keeps its name and is never changed.
+Each frame's line in the night's `ingest_log.txt` says *(labeled Flat as shot, Flat_…: IMAGETYP set to Light, ORIGTYPE
+kept, OBJECT set to '…'; lights saved as flats)*, and **Ingest history…** has the run.
 
 **Flats by focus.** When one night's flats were shot at two focus settings and went to lights at each, a note says
 so (*Flats of 29Nov26: 20 flats at focus 3,000 and 30 flats at focus 3,600; each set went with the lights within 250

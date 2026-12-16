@@ -26,7 +26,7 @@
 ## Part 2: Ingesting
 
 4. **[Ingesting a night](04-ingest.md)**: the source, the table, where each frame goes and why, changing a target's
-   **Work**, the **Checks** (lights filed by where they point and **Name fixes…**, flats by focus, the dark check),
+   **Work**, the **Checks** (lights filed by where they point and **Fixes…**, flats by focus, the dark check),
    **Copy and verify**, what "verified" means.
 5. **[Darks and bias: replacing a set](05-darks-and-bias.md)**: the Darks and Bias folders, the question before a new
    set replaces an old one, the Recycle Bin.

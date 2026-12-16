@@ -28,7 +28,7 @@ New in 0.2.0 (M2, fixing what the capture got wrong; chapter 4, *The checks*):
 
 - **Lights under the wrong name** (the ASIAIR Autorun keeping the last target's name for the next one) are caught
   because the telescope moved but the name did not, and are filed with the target they really show. Their library copies get the right OBJECT,
-  with the name as shot kept in the header (ORIGOBJ); the originals are never changed. **Name fixes…** shows each one
+  with the name as shot kept in the header (ORIGOBJ); the originals are never changed. **Fixes…** shows each one
   and lets you undo it.
 - **Flats by focus** as well as camera angle: defocused flats go with defocused lights, and one night's mixed flats are
   split.
@@ -121,6 +121,17 @@ New in 1.3.0 (chapter 12):
   click a target to see its nights and open one in the Catalog.
 - **Fainter stars** (to magnitude 11.5) are fetched once for the PC the first time you zoom in close, and kept in the
   SHOBS data folder for every SHOBS program.
+
+New in 1.4.0 (chapter 4, *The checks*):
+
+- **Lights the camera saved as flats.** Left in Flat mode, the ASIAIR saves a night of lights as flats, with no target
+  name, no site and no plate solve. The scan now finds such a run by four signs (how long it ran, a picture of dark sky
+  with stars, where the telescope pointed, and an exposure far from the night's other flats) and files it as lights of
+  the target it points at: ticked when every sign agrees, offered unticked with a ⚠ when not. The library copy says
+  IMAGETYP Light (the type as shot kept as ORIGTYPE), gets OBJECT when it had none, and is named Light_… for Flat_….
+- **Flat sets split by exposure** as well as focus: 58.3 ms and 750 ms flats at one focus are two sets, each with its
+  own tick; sky flats whose exposure creeps up as the sky brightens stay one set.
+- **Name fixes… is now Fixes…**, holding both kinds of fix.
 
 ## How it was built
 

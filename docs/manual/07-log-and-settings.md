@@ -20,7 +20,7 @@ record. **Open this folder** opens the
 first folder that ingest filled. The history file is rewritten whole or not at all when **Originals deleted** is
 filled in, so a crash or a full disk at that moment can never empty it (1.1.0).
 
-The check results (name fixes, flats, darks) are in each night folder's `ingest_log.txt` as *check:* lines. If you
+The check results (fixes, flats, darks) are in each night folder's `ingest_log.txt` as *check:* lines. If you
 kept a new dark set out, or it did not verify, the dark check is done again before the log is written, so it says
 what your library really has.
 

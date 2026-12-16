@@ -209,3 +209,20 @@ night_quality.json in W:\Variables\HD219134\2Dec26 (same verdict, Marginal; now 
 Library2 likewise. Shots home library back to W:\ (backup data_settings_before_130shots.json). Clicks on Fit to
 target missed (the Claude app's panel over the screen's top-right, as with Scan before); a double-click on the
 target does the same and was used.
+
+
+1.4.0 reshoot (the list): the sidebar says "Version 1.4.0" on every page and the Ingest page's button is now
+**Fixes…** (was Name fixes…), so EVERY shot above that shows the sidebar or the Ingest buttons is taken again; nothing
+from 1.3.0 is reused where either shows. Changed besides the version:
+- 04-name-fixes.png is renamed **04-fixes.png** (window title "Fixes"). Shoot it on the REAL case: scan the camera
+  stick E:\ (read only) against W:\, so the window shows both parts: the cut-name fix for S033 (2MASS
+  J02481220+5052 → 2MASS J02481220+5052548) and, under "Lights saved as flats", the HD219134 run (175 flats, 0.75 s,
+  20:27–22:03, its four ✔ signs, RA 23h 12m, Dec +57° 06′, Filed as HD219134). If the S033 lights are reported as
+  already in the library, the cut-name row may be a grayed row: that is right, shoot it as it comes.
+- 04-ticks: flat sets now split by exposure (a set label reads one exposure, e.g. "Flats (focus 6,332, 58.3 ms)").
+New in 1.4.0:
+27. 04-as-flats.png: the Ingest page after the same E:\ scan on W:\: the 15Dec26 HD219134 row (175 lights, Checks
+    "175 lights shot as flats"), its "↳ Flats (focus 6,332, 58.3 ms)" row, and the notes under the table with
+    "175 frames labeled Flat look like lights of HD219134 (1.6 h of dark sky with stars, 0.75 s): filed as lights
+    (Fixes… to see or undo)." Link it from chapter 4, *Lights saved as flats*. Shoot it BEFORE the real ingest of the
+    stick (the scan only); the real ingest follows right after the shots.
