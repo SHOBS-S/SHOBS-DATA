@@ -1931,10 +1931,13 @@ def _type_copies_there(plan: Plan) -> None:
         if g.kind != "target":
             continue
         for f in g.frames:
-            if not f.as_light or f.checksum:
+            if not f.as_light:
                 continue
             there = _dest_for(g, f, False)
             if not os.path.isfile(there):
+                continue
+            if f.checksum:                            # Fable 140R4-1: its copy is byte for byte, header as shot
+                f.type_there = _same_frame(there, f.path)
                 continue
             try:
                 h = fitsinfo.read_header(there)

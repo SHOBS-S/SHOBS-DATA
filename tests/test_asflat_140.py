@@ -183,6 +183,11 @@ def test_checksum_frame_keeps_its_header_but_gets_the_light_name(tmp_path):
     lights = os.path.join(lib, "Variables", "HD219134", "15Dec26", "Lights")
     first = sorted(os.listdir(lights))[0]
     assert first.startswith("Light_") and fitsinfo.read_header(os.path.join(lights, first))["IMAGETYP"] == "Flat"
+    plan2 = _scan(src, lib)                                    # scanned again: every copy is already there
+    chk = next(c[1] for c in _row(plan2, "HD219134").checks if "labeled Flat" in c[1])
+    assert chk.endswith("; already in the library, as filed before (OBJECT as it is there).") and "Light_" not in chk
+    res = ingest.run(plan2)
+    assert res.copied == 0 and not res.failed
 
 
 def test_source_lights_name_a_target_the_library_does_not_have(tmp_path):
