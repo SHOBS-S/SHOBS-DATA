@@ -16,7 +16,8 @@ It refuses to build when:
     tracked by git, or is tracked but changed and not committed (the zip would not be the commit);
   * a shared file differs from shared_manifest.json (the self-test's own check would fail: run the build kit's
     sync_shared.py, never edit the file here), or the manifest names a file the zip does not hold;
-  * tests/synth.py or tests/__init__.py is missing, or a Sky map data file (skydata/, 1.3.0);
+  * tests/synth.py, tests/asflat_synth.py (1.4.0) or tests/__init__.py is missing, or a Sky map data file (skydata/,
+    1.3.0);
   * README.md's versions paragraph (**Version X**) or CITATION.cff does not carry settings.APP_VERSION, or
     CITATION.cff's date-released is not today (the release day).
 The list of files is printed, so check it against the previous release before attaching the zip.
@@ -39,6 +40,7 @@ PATTERNS_OUT = ("*.pyc", "*.log", "*.zip", "*~", ".DS_Store")
 EXECUTABLE = ("*.sh", "*.command")
 APP_PATTERNS = ("*.py", "*.sh", "*.command", "*.ps1", "*.bat", "requirements.txt", "shared_manifest.json")
 SELFTEST_NEEDS = ("tests/__init__.py", "tests/synth.py",
+                  "tests/asflat_synth.py",       # 1.4.0: section 3g's night of lights saved as flats
                   # 1.3.0: the Sky map's offline chart and its licenses
                   "skydata/sky_stars.bin.gz", "skydata/sky_lines.json", "skydata/sky_milkyway.bin.gz",
                   "skydata/README.md")

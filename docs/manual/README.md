@@ -3,8 +3,9 @@
 **Shiloh Hill Observatory Data Ingest and Library (SHOBS-DATA)**
 *Brings each night's frames into your library, every copy proven against its original.*
 
-> 1.3.0 edition, December 2026: the new **Sky map** page (chapter 12) shows where every night pointed, on a chart of
-> the whole sky. 1.2.0 gave the originals deleted in the background, names the camera cut short filed under the
+> 1.4.0 edition, December 2026: lights the camera saved as flats (the ASIAIR left in Flat mode) are found and filed
+> as lights, flat sets split by exposure, and **Name fixes…** is now **Fixes…** (chapter 4, *The checks*). 1.3.0 gave
+> the **Sky map** page (chapter 12), where every night pointed on a chart of the whole sky. 1.2.0 gave the originals deleted in the background, names the camera cut short filed under the
 > whole name, and clearer Quality check labels (chapter 1 lists them). 1.1.0 gave the four-app review's fixes (safer
 > darks, bias and originals; the Quality check grouped by night or target; plain verdict words; night names everywhere
 > and a site clock; the shared setup and start files), SHOBS-SCHED finding a night's lights in your library, and a
