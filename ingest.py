@@ -239,6 +239,7 @@ class Frame:
     as_light: bool = False       # 1.4.0 (#7): labeled a flat but filed as a light (lights saved as flats)
     type_obj: str = ""           # 1.4.0: the OBJECT its library copy gets (the header had none; "" = none known)
     row_label: str = ""          # 1.4.0: the row of a run with no name (where the run starts: one row for all of it)
+    as_target: object = None     # 1.4.0 (Fable 140R2-2): the library Target the fix chose (None: none), for its row
 
 
 def frame_from_header(path: str, h: dict, size: int) -> Frame | None:
@@ -908,6 +909,7 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
                 clear_unzipped()
             return plan
         _name_files(plan)
+        _type_copies_there(plan)
         try:
             here = _old_copies_note(plan, step, cancel)
         except Cancelled:
@@ -1262,19 +1264,21 @@ def _lights_as_flats(plan: Plan, frames: list, choice: dict, step=None, cancel=N
         ra, dec = _j2000(start) if start is not None else (None, None)
         own_obj = next((f.obj for f in order if f.obj), "")
         name, obj, known, row = "", "", False, ""
+        target = None
         if own_obj:                                   # Fable 140-15: an OBJECT on the frames is their name
             name = own_obj
-            known = match_target(own_obj, start.ra if start else None, start.dec if start else None,
-                                 plan.targets) is not None or any(norm_name(f.obj) == norm_name(own_obj)
-                                                                  for f in lights_named)
+            target = match_target(own_obj, start.ra if start else None, start.dec if start else None, plan.targets)
+            known = target is not None or any(norm_name(f.obj) == norm_name(own_obj) for f in lights_named)
         elif ra is not None:
             near = [(sep_deg(ra, dec, t.ra2000, t.dec2000), t) for t in plan.targets
                     if t.ra2000 is not None and t.dec2000 is not None]
             near = [x for x in near if x[0] <= MATCH_DEG]
             if near:
-                t = min(near, key=lambda x: x[0])[1]
+                t = target = min(near, key=lambda x: x[0])[1]
                 name, known = t.name, True
                 obj = _lib_label(t, plan.targets)     # Fable 140-6: the OBJECT its lights carry
+                if not t.obj and t.name.startswith("RA "):
+                    obj = ""                          # Fable 140R2-1: a pointing label is never written as OBJECT
             else:
                 own = [(sep_deg(ra, dec, *_j2000(f)), f.obj) for f in lights_named if f.night == night]
                 own = [x for x in own if x[0] <= MATCH_DEG]
@@ -1288,7 +1292,8 @@ def _lights_as_flats(plan: Plan, frames: list, choice: dict, step=None, cancel=N
                       focus=_median([f.focus for f in run if f.focus is not None]) if any(
                           f.focus is not None for f in run) else None,
                       first=min(whens) if whens else None, last=max(whens) if whens else None, ra=ra, dec=dec,
-                      filed_as=name or row, known=known, signs=signs, agree=agree, night_lon=plan.site,
+                      filed_as=(target.name if target is not None else name) or row, known=known, signs=signs,
+                      agree=agree, night_lon=plan.site,
                       pic_read=pic[2])
         key = run[0].path
         fix.on = bool(choice[key]) if key in choice else agree
@@ -1297,6 +1302,7 @@ def _lights_as_flats(plan: Plan, frames: list, choice: dict, step=None, cancel=N
             for f in run:
                 f.kind = "light"
                 f.as_light = True
+                f.as_target = target
                 if not f.obj:
                     if name:
                         f.obj = name
@@ -1916,6 +1922,28 @@ def _same_frame(a: str, b: str, sample: int = 1 << 20) -> bool:
         return False
 
 
+def _type_copies_there(plan: Plan) -> None:
+    """1.4.0 (Fable 140R2-1): a light saved as a flat whose type-fixed copy is already where it goes (an earlier
+    ingest of the same source) keeps the OBJECT that copy has, so the copy is found there again, not refused as a
+    different file (the target's folder renamed since, or its lights' OBJECT spelled otherwise now)."""
+    for g in plan.groups:
+        if g.kind != "target":
+            continue
+        for f in g.frames:
+            if not f.as_light or f.checksum:
+                continue
+            there = _dest_for(g, f, False)
+            if not os.path.isfile(there):
+                continue
+            try:
+                h = fitsinfo.read_header(there)
+            except (OSError, fitsinfo.BadFits):
+                continue
+            if "ORIGTYPE" in h and _same_frame(there, f.path):
+                have = str(h.get("OBJECT") or "").strip()
+                f.type_obj = have if have and fitsinfo.card_holds(have) else ""
+
+
 def _as_shot_copy(path: str, shot_as: str) -> bool:
     """Fable D120R4-1: a library copy that carries the name as shot (OBJECT unchanged, no ORIGOBJ), not one an
     ordinary fixed ingest made (OBJECT the whole name, the cut name kept as ORIGOBJ)."""
@@ -2197,6 +2225,8 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
         ra = sorted(ras)[len(ras) // 2] if ras else None
         dec = sorted(decs)[len(decs) // 2] if decs else None
         g.existing = g.matched = match_target(g.label, ra, dec, plan.targets)
+        if g.frames and all(f.as_light for f in g.frames):   # 1.4.0 (Fable 140R2-2): the fix's own choice of target
+            g.existing = g.matched = g.frames[0].as_target
         if g.existing:
             g.work, g.work_why, g.target_name = g.existing.work, "already in the library", g.existing.name
         else:

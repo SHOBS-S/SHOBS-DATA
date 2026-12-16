@@ -3482,9 +3482,9 @@ class LogPage:
                            f"point at {x.get('filed_as')}: {how}{obj}")
             for x in e.get("type_fixes", []):           # 1.4.0 (#7, Fable 140-5)
                 n = x.get("frames", 0)
-                how = ("filed as lights" if x.get("on") else
-                       "kept as flats (unticked)" if x.get("all_signs") else
-                       f"kept as flats ({x.get('doubt') or 'not every sign agrees'})")
+                how = (("filed as a light" if n == 1 else "filed as lights") if x.get("on") else
+                       ("kept as a flat" if n == 1 else "kept as flats") + (
+                           " (unticked)" if x.get("all_signs") else f" ({x.get('doubt') or 'not every sign agrees'})"))
                 out.append(f"Lights saved as flats {x.get('night', '')}: {ingest.nof(n, 'frame')} labeled Flat, "
                            f"{x.get('filed_as', '')}: {how}")
             for line in e.get("left_on_source", []):

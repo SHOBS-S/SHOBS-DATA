@@ -515,3 +515,68 @@ def test_r1_5_ingest_history_shows_the_run(app, night):
     app.update()
     text = app.log_page.detail.get("1.0", tk.END)
     assert "Lights saved as flats 15Dec26: 30 frames labeled Flat, HD219134: filed as lights" in text
+
+
+# ---- Fable review 140 (R2) -----------------------------------------------------------------------------------------
+def test_r2_1_an_unknown_target_run_rescanned_after_its_ingest_is_found_there(tmp_path):
+    src, lib = str(tmp_path / "E"), str(tmp_path / "W")
+    A.library(lib)
+    paths = _run(src, 30, datetime(2026, 12, 16, 1, 30), 120.0, 20.0, dra=0.71, ddec=-0.34)
+    res = ingest.run(_scan(src, lib))
+    assert res.copied == 30 and not res.failed
+    plan2 = _scan(src, lib)
+    tx = plan2.type_fixes[0]
+    assert tx.known and tx.filed_as.startswith("RA ")         # its own new folder now
+    assert not any("OBJECT set to RA" in c[1] for g in plan2.groups for c in g.checks)
+    res2 = ingest.run(plan2)
+    assert res2.copied == 0 and res2.already == 30 and not res2.failed
+    assert set(paths) <= set(res2.verified_sources)
+
+
+def test_r2_1b_a_renamed_target_folder_still_finds_its_copies(tmp_path):
+    src, lib = str(tmp_path / "E"), str(tmp_path / "W")
+    A.library(lib)
+    _run(src, 30, datetime(2026, 12, 16, 1, 30), 348.5166, 57.2494)
+    ingest.run(_scan(src, lib))
+    # the target's own lights now spell it another way: the copies already say HD219134
+    old = os.path.join(lib, "Variables", "HD219134", "14Dec26", "Lights", "Light_HD219134_0.75s_0001.fit")
+    with fits.open(old, mode="update") as hd:
+        hd[0].header["OBJECT"] = "HD 219134"
+    res = ingest.run(_scan(src, lib))
+    assert res.copied == 0 and res.already == 30 and not res.failed
+
+
+def test_r2_2_the_row_goes_where_the_fix_said(tmp_path):
+    src, lib = str(tmp_path / "E"), str(tmp_path / "W")
+    os.makedirs(os.path.join(lib, "Variables"))
+    # A: a solved library light at J2000 120/+20; the run's mount position 120/+20 OF DATE is 0.37° from it
+    A.asiair(os.path.join(lib, "Variables", "Other", "1Dec26", "Lights", "Light_0001.fit"), "Light",
+             datetime(2026, 12, 2, 1, 0), A.picture("sky", 1), 1.0, obj="Other", site=True,
+             extra={"CTYPE1": "RA---TAN", "CTYPE2": "DEC--TAN", "CRVAL1": 120.0, "CRVAL2": 20.0})
+    _run(src, 30, datetime(2026, 12, 16, 1, 30), 120.0, 20.0)
+    plan = _scan(src, lib)
+    tx = plan.type_fixes[0]
+    g = next(g for g in plan.groups if g.kind == "target")
+    assert not tx.known and not g.folder.startswith(os.path.join(lib, "Variables", "Other"))
+    # B: frames with their own OBJECT, drifting away from HD219134: filed where the fix says
+    src2, lib2 = str(tmp_path / "E2"), str(tmp_path / "W2")
+    A.library(lib2)
+    _run(src2, 30, datetime(2026, 12, 16, 1, 30), 348.5166, 57.2494, dra=0.71, ddec=-0.34,
+         extra={"OBJECT": "FlatField"})
+    plan2 = _scan(src2, lib2)
+    tx2 = plan2.type_fixes[0]
+    g2 = next(g for g in plan2.groups if g.kind == "target")
+    assert tx2.known and tx2.filed_as == "HD219134"
+    assert g2.folder.startswith(os.path.join(lib2, "Variables", "HD219134"))
+
+
+@needs_display
+def test_r2_4_ingest_history_says_a_light_for_one_frame(app, tmp_path):
+    import tkinter as tk
+    src, lib = str(tmp_path / "E"), str(tmp_path / "W")
+    A.library(lib)
+    p = _run(src, 1, datetime(2026, 12, 16, 1, 30), 348.5166, 57.2494)
+    ingest.run(_scan(src, lib, type_choice={p[0]: True}))
+    app.show_history()
+    app.update()
+    assert "1 frame labeled Flat, HD219134: filed as a light" in app.log_page.detail.get("1.0", tk.END)
