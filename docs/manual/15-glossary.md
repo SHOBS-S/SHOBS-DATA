@@ -1,6 +1,6 @@
 # 15. Words used in this manual
 
-The words SHOBS-DATA uses, in one place (1.1.0; 1.3.0 added the Sky map's). Where the other SHOBS programs use the same word, it means the same
+The words SHOBS-DATA uses, in one place (1.1.0; 1.3.0 added the Sky map's; 1.4.0 the fixes'). Where the other SHOBS programs use the same word, it means the same
 thing there.
 
 **Bias** — Frames of zero (or the shortest) exposure that record the camera's electronic offset. Kept in the library's
@@ -23,6 +23,14 @@ the PC the first time you zoom in close and kept in the SHOBS data folder (`.sho
 
 **Field** — The patch of sky one frame shows; on the Sky map, each night's field is drawn at its true size and
 angle (chapter 12).
+
+**Fixes…** — The Ingest page's window of the scan's fixes, each with its tick: lights filed under another name than
+the one they were shot with, and lights the camera saved as flats (chapter 4, *The checks*). **Name fixes…** before
+1.4.0.
+
+**Flat mode** — The ASIAIR's capture mode for flats. Left on for a night of lights, it saves every frame as a flat
+(IMAGETYP *Flat*, `Flat_…` file names) with no OBJECT, no site and no plate solve; SHOBS-DATA finds such a run and
+files it as lights (chapter 4, *Lights saved as flats*).
 
 **FWHM** — Full width at half maximum: the star size SHOBS-FLUX and SHOBS-P give. About 2 × **HFR** for the same
 stars.
@@ -60,6 +68,9 @@ the darks delivered with it (chapter 4).
 
 **Night folder** — The folder holding one target's night: `29Nov26`, `29-30Nov26` or `2026-11-29` by the style you
 choose, with **Lights**, **Flats** and **Output** in it.
+
+**ORIGOBJ, ORIGTYPE** — Header cards SHOBS-DATA adds to a fixed frame's library copy, holding the OBJECT name and the
+IMAGETYP (frame type) exactly as shot. The original on the source never gets them (chapter 4).
 
 **Original** — A frame on the source (the SSD, the camera's storage, a capture folder). Never changed; deleted only
 when you say so, after its copy is proven twice (chapter 6).

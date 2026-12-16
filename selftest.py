@@ -9,6 +9,9 @@ Sections:
   3 a whole ingest on a synthetic SSD and library: sorting, the Work guess, copy + verify, a damaged frame caught,
     the dark/bias replacement, a second run finding everything already there, deleting the originals
   3e the quality check (M5) on synthetic star fields: clear, clouded, a meridian flip; the frames never changed
+  3f the Sky map's sums and bundled chart
+  3g 1.4.0: lights the camera saved as flats (the night of 15-16 Dec 2026, small frames): found, filed as lights,
+     IMAGETYP / ORIGTYPE / OBJECT and the Light_ name in the copy, the originals unchanged; flat sets by exposure
   4 the window (every page) — needs a display
   5 your settings and library (read only; reported, never a failure)
   6 the shared files (re-hashed against shared_manifest.json)
@@ -316,6 +319,43 @@ def s3m6_sky():
     check("the map's projection goes there and back", bool(ok) and float(skymap.separation(r, d, 10.0, 20.0)) < 1e-6)
 
 
+def s3m7_as_flats():
+    """1.4.0 (#7): lights the camera saved as flats."""
+    import numpy as np
+    from astropy.io import fits
+    import fitsinfo
+    import ingest
+    from tests import asflat_synth as A
+    src, lib = os.path.join(TMP, "asflatE"), os.path.join(TMP, "asflatW")
+    made = A.night_15dec(src)
+    A.library(lib)
+    before = {p: open(p, "rb").read() for p in made["hd"][:3]}
+    plan = ingest.scan(src, lib, ask_vsx=lambda _n: None)
+    tx = plan.type_fixes[0] if plan.type_fixes else None
+    check("30 frames labeled Flat found as lights of HD219134, every sign agreeing, ticked",
+          tx is not None and tx.on and tx.agree and tx.n == 30 and tx.filed_as == "HD219134")
+    hd = next((g for g in plan.groups if g.kind == "target" and g.label == "HD219134"), None)
+    check("filed on the 15 Dec night with its own dawn flats (58.3 ms, by focus)",
+          hd is not None and ingest.night_name(hd.night, "start") == "15Dec26" and hd.count("light") == 30
+          and {round(f.exptime, 4) for f in hd.flats} == {0.0583})
+    res = ingest.run(plan)
+    lights = os.path.join(lib, "Variables", "HD219134", "15Dec26", "Lights")
+    names = sorted(os.listdir(lights)) if os.path.isdir(lights) else []
+    check("copied and proven, named Light_…", not res.failed and len(names) == 30
+          and all(n.startswith("Light_750.0ms_") for n in names))
+    h = fitsinfo.read_header(os.path.join(lights, names[0])) if names else {}
+    check("the copy says IMAGETYP Light, ORIGTYPE Flat, OBJECT HD219134",
+          h.get("IMAGETYP") == "Light" and h.get("ORIGTYPE") == "Flat" and h.get("OBJECT") == "HD219134")
+    orig = os.path.join(src, "Autorun", "Flat", "Flat_" + names[0][len("Light_"):]) if names else ""
+    check("the pixels are the original's, and the originals are unchanged",
+          bool(names) and np.array_equal(fits.getdata(os.path.join(lights, names[0])), fits.getdata(orig))
+          and all(open(p, "rb").read() == b for p, b in before.items()))
+    plan2 = ingest.scan(src, lib, ask_vsx=lambda _n: None, type_choice={made["hd"][0]: False})
+    sets = [st.label() for g in plan2.groups if g.kind == "target" for st in ingest.flat_sets(g.flats)]
+    check("unticked: they stay flats, apart from the 58.3 ms set (split by exposure)",
+          not plan2.type_fixes[0].on and any("58.3 ms" in s for s in sets) and any("0.75 s" in s for s in sets))
+
+
 def s4_window():
     if os.name != "nt" and not os.environ.get("DISPLAY"):
         say("  (no display here: skipped)")
@@ -446,6 +486,7 @@ def main() -> None:
     section("3d M4: the ledger", s3m4_ledger)
     section("3e M5: the quality check", s3m5_quality)
     section("3f 1.3.0: the Sky map", s3m6_sky)
+    section("3g 1.4.0: lights saved as flats", s3m7_as_flats)
     section("4  The window", s4_window)
     section("5  Your settings and library (read only)", s5_yours)
     section("6  The shared files", s6_shared)

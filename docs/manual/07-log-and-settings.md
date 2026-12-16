@@ -12,7 +12,8 @@ Every ingest is listed, newest first: **When**, **Source**, **Files**, **Verifie
 **Originals deleted** and how long it **Took**. Click one to see its rows underneath: each target night, dark set and
 bias set, how many verified, its state and its folder, then each **Name fix** (how many lights, the name on them,
 where they point, whether they were filed by pointing; for a name the camera cut short, *(the camera cut the name
-short)* and whether it was filed under the whole name), any frame **Left on the source** because it was cut short
+short)* and whether it was filed under the whole name), from 1.4.0 each run of **Lights saved as flats** (how many
+frames, the target, and whether they were filed as lights or kept as flats), any frame **Left on the source** because it was cut short
 there, and from 1.2.0 each **Original kept** when the originals were deleted, with the reason (✖ when its copy may be
 bad, no mark when its library copy had been moved), and whether that delete was stopped before the end (with how
 many originals it did not reach: they are still on the source). A scan that found only cut-short frames is listed too (once, however often you scan it), so they are on
@@ -20,7 +21,7 @@ record. **Open this folder** opens the
 first folder that ingest filled. The history file is rewritten whole or not at all when **Originals deleted** is
 filled in, so a crash or a full disk at that moment can never empty it (1.1.0).
 
-The check results (name fixes, flats, darks) are in each night folder's `ingest_log.txt` as *check:* lines. If you
+The check results (fixes, flats, darks) are in each night folder's `ingest_log.txt` as *check:* lines. If you
 kept a new dark set out, or it did not verify, the dark check is done again before the log is written, so it says
 what your library really has.
 

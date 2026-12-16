@@ -94,7 +94,7 @@ def test_autorun_lights_filed_with_the_target_they_point_at(world):
     assert {f.path for f in toi.frames} >= set(late)
     assert not {f.path for f in hd.frames} & set(late)
     assert any("3 names fixed" == c[0] for c in toi.all_checks())
-    assert any("Name fixes" in n for n in plan.notes)
+    assert any("Fixes…" in n for n in plan.notes)
     res = ingest.run(plan, replace={g.label for g in plan.replacements()})
     assert not res.failed
     copy = os.path.join(toi.folder, "Lights", os.path.basename(late[0]))

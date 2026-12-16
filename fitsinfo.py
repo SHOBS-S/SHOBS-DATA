@@ -99,6 +99,48 @@ def open_frame(path: str):
     return gzip.open(path, "rb") if is_gz(path) else open(path, "rb")
 
 
+_DTYPES = {8: ">u1", 16: ">i2", 32: ">i4", 64: ">i8", -32: ">f4", -64: ">f8"}
+
+
+def picture_stats(path: str, step: int = 4) -> dict | None:
+    """1.4.0 (#7): what a frame's picture looks like, from every step-th pixel of every step-th row (fast: the file is
+    memory-mapped, not read whole): {"median", "noise" (1.4826 × MAD), "top" (the 99.99th percentile), "full" (the
+    data's full scale, None for floating-point data)}. None when it can't be told (a .gz, no 2-D image, unreadable)."""
+    if is_gz(path):
+        return None
+    try:
+        import numpy as np
+        h, hlen = read_header_info(path)
+        bitpix = int(h.get("BITPIX") or 0)
+        nx, ny = int(h.get("NAXIS1") or 0), int(h.get("NAXIS2") or 0)
+        if int(h.get("NAXIS") or 0) < 2 or nx < 2 or ny < 2 or bitpix not in _DTYPES:
+            return None
+        if hlen + nx * ny * abs(bitpix) // 8 > os.path.getsize(path):
+            return None
+        m = np.memmap(path, dtype=_DTYPES[bitpix], mode="r", offset=hlen, shape=(ny, nx))
+        try:
+            s = np.asarray(m[::step, ::step], dtype=np.float64)
+        finally:
+            del m
+        bscale, bzero = num(h, "BSCALE"), num(h, "BZERO")
+        s = s * (bscale if bscale is not None else 1.0) + (bzero or 0.0)
+        s = s[np.isfinite(s)]
+        if s.size < 100:
+            return None
+        med = float(np.median(s))
+        noise = float(np.median(np.abs(s - med)) * 1.4826)
+        top = float(np.percentile(s, 99.99))
+        if bitpix > 0:
+            lo = -(2 ** (bitpix - 1)) if bitpix > 8 else 0
+            hi = (2 ** bitpix - 1) if bitpix == 8 else 2 ** (bitpix - 1) - 1
+            full = (hi - lo) * (bscale if bscale is not None else 1.0) if (bzero or 0.0) else hi * (bscale or 1.0)
+        else:
+            full = None
+        return {"median": med, "noise": noise, "top": top, "full": full}
+    except (OSError, ValueError, BadFits):
+        return None
+
+
 def gz_size(path: str) -> int:
     """The unpacked size of a .gz file from its trailer (ISIZE: the size modulo 4 GiB, far past any MOBS frame)."""
     with open(path, "rb") as fh:
@@ -398,6 +440,48 @@ def card_holds(value: str) -> bool:
     except UnicodeEncodeError:
         return False
     return len(value.replace("'", "''")) <= 60
+
+
+def set_type(data: bytes, new_type: str, old_type: str, obj: str = "") -> bytes:
+    """1.4.0 (#7): data (a whole FITS file) with IMAGETYP set to new_type, the type as shot kept as ORIGTYPE (an
+    ORIGTYPE already there is left as it is: it holds the first type), and OBJECT added as obj when the header has no
+    OBJECT (the ASIAIR writes none in Flat mode). The pixel data is not touched: it follows the header unchanged (one
+    more 2880-byte header block when the last one is full)."""
+    head, hlen = parse_header_bytes(data)
+    hdr = bytearray(data[:hlen])
+    end_at = None
+    typ_at = obj_at = None
+    for i in range(0, hlen, 80):
+        key = hdr[i:i + 8].decode("ascii", "replace").strip().upper()
+        if key == "END":
+            end_at = i
+            break
+        if key == "IMAGETYP" and typ_at is None and hdr[i + 8:i + 10] == b"= ":
+            typ_at = i
+        if key == "OBJECT" and obj_at is None and hdr[i + 8:i + 10] == b"= ":
+            obj_at = i
+    if end_at is None:
+        raise BadFits("no END card in the header")
+    new_card = _card("IMAGETYP", new_type, "set by SHOBS-DATA: lights saved as flats")
+    add = []
+    if typ_at is not None:
+        hdr[typ_at:typ_at + 80] = new_card
+    else:
+        add.append(new_card)
+    if "ORIGTYPE" not in head:
+        add.append(_card("ORIGTYPE", old_type, "IMAGETYP as shot"))
+    if obj and not str(head.get("OBJECT") or "").strip():       # none, or a blank card (Fable 140-4): filled in
+        obj_card = _card("OBJECT", obj, "set by SHOBS-DATA from the pointing")
+        if obj_at is not None:
+            hdr[obj_at:obj_at + 80] = obj_card
+        else:
+            add.append(obj_card)
+    if add:
+        tail = b"".join(add) + b"END".ljust(80)
+        body = bytes(hdr[:end_at]) + tail
+        size = -(-len(body) // BLOCK) * BLOCK
+        hdr = bytearray(body.ljust(size, b" "))
+    return bytes(hdr) + data[hlen:]
 
 
 def set_object(data: bytes, new: str, old: str) -> bytes:

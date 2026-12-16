@@ -9,7 +9,13 @@ Part of the SHOBS family with [SHOBS-P](https://github.com/SHOBS-S/SHOBS-P) (pho
 [SHOBS-SCHED](https://github.com/SHOBS-S/SHOBS-SCHED) (planning) and [SHOBS-FLUX](https://github.com/SHOBS-S/SHOBS-FLUX)
 (optical system characterization). Each works on its own.
 
-**Version 1.3.0** (December 2026): a new Sky map page (page 4; Settings is now page 5) draws where every night in
+**Version 1.4.0** (December 2026): lights the camera saved as flats (the ASIAIR left in Flat mode: IMAGETYP Flat, no
+OBJECT, no site, no plate solve) are found at the scan by four signs (a run longer than a burst of flats, a picture of
+dark sky with stars, a pointing away from the park position, an exposure far from the night's other flats) and filed as
+lights of the target they point at, ticked when every sign agrees and offered unticked with a ⚠ when not; the library
+copy gets IMAGETYP Light (the type as shot kept as ORIGTYPE), OBJECT when it had none, and the file name Light_… for
+Flat_… (issue #7). A night's flats at one focus also split into sets where their exposure jumps (58.3 ms and 750 ms are
+two sets), and **Name fixes…** is now **Fixes…**, holding both kinds of fix. **Version 1.3.0** (December 2026): a new Sky map page (page 4; Settings is now page 5) draws where every night in
 the library pointed, from the frames' own headers: each night is its true-size field at its true angle (placed by the
 plate solve, or by the mount's position brought to J2000 and drawn dashed), on an offline whole-sky chart with stars,
 constellation figures and the Milky Way; on the whole sky a dot marks each target, zoom in for the fields, with Find a
