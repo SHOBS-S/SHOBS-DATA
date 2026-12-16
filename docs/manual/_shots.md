@@ -226,3 +226,34 @@ New in 1.4.0:
     "175 frames labeled Flat look like lights of HD219134 (1.6 h of dark sky with stars, 0.75 s): filed as lights
     (Fixes… to see or undo)." Link it from chapter 4, *Lights saved as flats*. Shoot it BEFORE the real ingest of the
     stick (the scan only); the real ingest follows right after the shots.
+
+1.4.0 reshoot done (16 Dec 2026, 12:05-12:55 EST, on aa72bd5, John's PC, 2884 x 1731). The data_shots rig was gone
+from Downloads (only data_shots/_old was on the 14 Dec cleanup list, but the folder was not there), so it was REBUILT
+(John 12:00): Downloads\data_shots\shotloop.py (the FLUX/SCHED helper plus a SIZE command that moves and sizes a window;
+it runs on SHOBS-P's Python, which has Pillow), Start DATA shots.bat (a copy of ~\.shobs in data_shots\home\shobs),
+Start DATA first-start shots.bat (an empty data_shots\home_first\shobs, made fresh each time), Start shot helper
+only.bat, ask.sh; Downloads\_DATA 140 shots.bat and _DATA 140 first-start shots.bat start them. EVERY shot was taken
+again in one session; nothing from 1.3.0 is reused. 26 images, all with 'Version 1.4.0' on the sidebar (dialogs have
+none): 03-welcome, 03-welcome-filled (first-start home), 04-ingest-ready, 04-work-dropdown (crop 1897 x 700 of the
+window from a whole-screen grab), 04-checks (the table's rows and the four notes of the 04-ingest-ready screen, the
+empty middle left out), 04-fixes (NEW NAME: the Fixes window from a scan of the camera stick E:\ on W:\, both parts:
+the S033 cut-name fix and the HD219134 run of 175 flats with its four signs), 04-as-flats (NEW: the same E:\ scan, the
+15Dec26 HD219134 row with 175 lights, '175 lights shot as flats', its 58.3 ms flats and the notes; scan only, nothing
+copied by the shots copy), 04-ticks (Bias unticked), 05-replace-question ('Replace a set shot at other settings?'),
+04-copying (file 6 of 49), 06-delete-question (answered Keep them), 07-log (the 3 Dec D:\ ingest selected), 04-mobs
+(the WASP-43 zip, scanned only), 07-settings (W:\), 10-catalogue-night, 10-catalogue-target (HD219134 heading
+selected), 10-night (2Dec26 HD219134), 10-ledger (TOI-4427 b 1Dec26), 11-quality (2Dec26 HD219134 selected),
+11-running (Check again on 2Dec26 HD219134, frame 6 of 210), 11-quality-target (grouped by Target, the 2MASS
+J02481220+5052548 heading selected), 11-quality-mobs (WASP-43 on Library2, checked again by 1.4.0), 12-sky-whole,
+12-sky-mid (about 43 deg on Cassiopeia: HD219134, NGC7789, 2MASS J02481220+5052548, BL Cam, HAT-P-32 b), 12-sky-zoom
+(HD219134 fitted, faint stars showing), 13-credits.
+Ingest shots used a new scratch library, W:\DATA shots\Library7: Bias = 5 bias of 22 Aug from Library\Bias (0006-0010:
+other files than the SSD's, same settings, so 'Replaces the old set'), Darks\.75 Sec = the SSD's 5 darks with GAIN
+rewritten 100 -> 0 in the copies (so the darks row 'Asks before replacing'). A first try put the SSD's own bias in
+Library7\Bias (identical files: nothing to replace); they were moved to W:\DATA shots\_to_delete\lib7_bias_same_as_SSD.
+The SSD ingest was copied into Library7 (Replace; the old darks and bias went to the Recycle Bin); the originals kept.
+10-ledger's marked rows: the 1.3.0 shot's ledger file was put back into W:\Exoplanet\TOI-4427 b\1Dec26 for the shot,
+then moved out again to W:\DATA shots\_to_delete\ledger_TOI-4427b_1Dec26_140\. 11-running rewrote night_quality.json
+in W:\Variables\HD219134\2Dec26 (same verdict, Marginal; now 'by SHOBS-DATA 1.4.0'); WASP-43's on Library2 likewise.
+Not a bug: the first clicks on Scan and on Fit to target did nothing because the Claude app's panel lay over that
+corner of the screen; the window was moved left (as in 1.1.0).
