@@ -238,6 +238,7 @@ class Frame:
     solved: bool = False         # 1.4.0: the pointing is a plate solution's (CRVAL, J2000)
     as_light: bool = False       # 1.4.0 (#7): labeled a flat but filed as a light (lights saved as flats)
     type_obj: str = ""           # 1.4.0: the OBJECT its library copy gets (the header had none; "" = none known)
+    type_there: bool = False     # 1.4.0 (Fable 140R3-1): its type-fixed copy is already where it goes
     row_label: str = ""          # 1.4.0: the row of a run with no name (where the run starts: one row for all of it)
     as_target: object = None     # 1.4.0 (Fable 140R2-2): the library Target the fix chose (None: none), for its row
 
@@ -1942,6 +1943,45 @@ def _type_copies_there(plan: Plan) -> None:
             if "ORIGTYPE" in h and _same_frame(there, f.path):
                 have = str(h.get("OBJECT") or "").strip()
                 f.type_obj = have if have and fitsinfo.card_holds(have) else ""
+                f.type_there = True
+    _as_flat_checks(plan)
+
+
+def _as_flat_checks(plan: Plan) -> None:
+    """1.4.0 (#7): each row's check for its lights saved as flats, said once every copy's OBJECT is settled (Fable
+    140R3-1: after _type_copies_there, so a copy already in the library is never said to get an OBJECT it lacks)."""
+    for g in plan.groups:
+        if g.kind != "target":
+            continue
+        tf = [f for f in g.frames if f.as_light]
+        if not tf:
+            continue
+        n = len(tf)
+        one = n == 1
+        new = [f for f in tf if not f.type_there]
+        there = n - len(new)
+        kept = [f for f in new if f.checksum]
+        renamed = sum(1 for f in new if _frame_name(f) != _library_name(f.path))
+        objs = sorted({f.type_obj for f in new if f.type_obj and not f.checksum})
+        bits = []
+        if len(kept) < len(new):
+            bits.append("IMAGETYP set to Light in the library " + ("copy" if len(new) == 1 else "copies")
+                        + ", the type as shot kept as ORIGTYPE")
+        if renamed:
+            bits.append("the file name Flat_… made Light_…")
+        if objs:
+            bits.append("OBJECT set to " + ", ".join(objs))
+        if kept:
+            k = len(kept)
+            bits.append("the header left as shot (a CHECKSUM card)" if k == n else
+                        f"{k} with a CHECKSUM card keep{'s' if k == 1 else ''} the header as shot")
+        if there:
+            bits.append(("already in the library" if there == n else f"{there} already in the library")
+                        + ", as filed before (OBJECT as it is there)")
+        g.checks.append((f"{n} light{'' if one else 's'} shot as flat{'' if one else 's'}",
+                         f"{nof(n, 'frame')} labeled Flat {'is' if one else 'are'} filed as "
+                         f"{'a light' if one else 'lights'} of {g.label} (the camera was left in Flat mode); "
+                         f"{'; '.join(bits)}."))
 
 
 def _as_shot_copy(path: str, shot_as: str) -> bool:
@@ -2184,30 +2224,6 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
             rows[key] = g
         g.frames.append(f)
     _name_fixes(plan, rows, keep or set())
-    for g in rows.values():                           # 1.4.0 (#7): lights the camera saved as flats
-        tf = [f for f in g.frames if f.as_light]
-        if tf:
-            n = len(tf)
-            one = n == 1
-            kept = [f for f in tf if f.checksum]
-            renamed = sum(1 for f in tf if _frame_name(f) != _library_name(f.path))
-            objs = sorted({f.type_obj for f in tf if f.type_obj and not f.checksum})
-            bits = []
-            if len(kept) < n:
-                bits.append("IMAGETYP set to Light in the library " + ("copy" if one else "copies")
-                            + ", the type as shot kept as ORIGTYPE")
-            if renamed:
-                bits.append("the file name Flat_… made Light_…")
-            if objs:
-                bits.append("OBJECT set to " + ", ".join(objs))
-            if kept:
-                k = len(kept)
-                bits.append("the header left as shot (a CHECKSUM card)" if k == n else
-                            f"{k} with a CHECKSUM card keep{'s' if k == 1 else ''} the header as shot")
-            g.checks.append((f"{n} light{'' if one else 's'} shot as flat{'' if one else 's'}",
-                             f"{nof(n, 'frame')} labeled Flat {'is' if one else 'are'} filed as "
-                             f"{'a light' if one else 'lights'} of {g.label} (the camera was left in Flat mode); "
-                             f"{'; '.join(bits)}."))
     for key in list(rows):                            # MicroObservatory frames never share a row (a night folder)
         g = rows[key]                                 # with your own frames of the same target and night
         theirs = [f for f in g.frames if f.mobs]

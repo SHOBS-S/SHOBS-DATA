@@ -528,6 +528,8 @@ def test_r2_1_an_unknown_target_run_rescanned_after_its_ingest_is_found_there(tm
     tx = plan2.type_fixes[0]
     assert tx.known and tx.filed_as.startswith("RA ")         # its own new folder now
     assert not any("OBJECT set to RA" in c[1] for g in plan2.groups for c in g.checks)
+    assert any(c[1].endswith("; already in the library, as filed before (OBJECT as it is there).")
+               for g in plan2.groups for c in g.checks)
     res2 = ingest.run(plan2)
     assert res2.copied == 0 and res2.already == 30 and not res2.failed
     assert set(paths) <= set(res2.verified_sources)
@@ -542,7 +544,10 @@ def test_r2_1b_a_renamed_target_folder_still_finds_its_copies(tmp_path):
     old = os.path.join(lib, "Variables", "HD219134", "14Dec26", "Lights", "Light_HD219134_0.75s_0001.fit")
     with fits.open(old, mode="update") as hd:
         hd[0].header["OBJECT"] = "HD 219134"
-    res = ingest.run(_scan(src, lib))
+    plan = _scan(src, lib)
+    chk = next(c[1] for c in _row(plan, "HD219134").checks if "labeled Flat" in c[1])
+    assert "OBJECT set to" not in chk and "already in the library" in chk
+    res = ingest.run(plan)
     assert res.copied == 0 and res.already == 30 and not res.failed
 
 
