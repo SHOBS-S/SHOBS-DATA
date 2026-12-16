@@ -450,7 +450,7 @@ def set_type(data: bytes, new_type: str, old_type: str, obj: str = "") -> bytes:
     head, hlen = parse_header_bytes(data)
     hdr = bytearray(data[:hlen])
     end_at = None
-    typ_at = None
+    typ_at = obj_at = None
     for i in range(0, hlen, 80):
         key = hdr[i:i + 8].decode("ascii", "replace").strip().upper()
         if key == "END":
@@ -458,6 +458,8 @@ def set_type(data: bytes, new_type: str, old_type: str, obj: str = "") -> bytes:
             break
         if key == "IMAGETYP" and typ_at is None and hdr[i + 8:i + 10] == b"= ":
             typ_at = i
+        if key == "OBJECT" and obj_at is None and hdr[i + 8:i + 10] == b"= ":
+            obj_at = i
     if end_at is None:
         raise BadFits("no END card in the header")
     new_card = _card("IMAGETYP", new_type, "set by SHOBS-DATA: lights saved as flats")
@@ -468,8 +470,12 @@ def set_type(data: bytes, new_type: str, old_type: str, obj: str = "") -> bytes:
         add.append(new_card)
     if "ORIGTYPE" not in head:
         add.append(_card("ORIGTYPE", old_type, "IMAGETYP as shot"))
-    if obj and "OBJECT" not in head:
-        add.append(_card("OBJECT", obj, "set by SHOBS-DATA from the pointing"))
+    if obj and not str(head.get("OBJECT") or "").strip():       # none, or a blank card (Fable 140-4): filled in
+        obj_card = _card("OBJECT", obj, "set by SHOBS-DATA from the pointing")
+        if obj_at is not None:
+            hdr[obj_at:obj_at + 80] = obj_card
+        else:
+            add.append(obj_card)
     if add:
         tail = b"".join(add) + b"END".ljust(80)
         body = bytes(hdr[:end_at]) + tail

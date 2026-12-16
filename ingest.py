@@ -238,6 +238,7 @@ class Frame:
     solved: bool = False         # 1.4.0: the pointing is a plate solution's (CRVAL, J2000)
     as_light: bool = False       # 1.4.0 (#7): labeled a flat but filed as a light (lights saved as flats)
     type_obj: str = ""           # 1.4.0: the OBJECT its library copy gets (the header had none; "" = none known)
+    row_label: str = ""          # 1.4.0: the row of a run with no name (where the run starts: one row for all of it)
 
 
 def frame_from_header(path: str, h: dict, size: int) -> Frame | None:
@@ -269,6 +270,8 @@ class Target:
     ra: float | None = None
     dec: float | None = None
     obj: str = ""        # the OBJECT on its lights (how its frames spell it), when known
+    ra2000: float | None = None   # 1.4.0: that light's pointing in J2000 (a mount position of date brought back)
+    dec2000: float | None = None
 
 
 def _first_light(folder: str, depth: int = 4) -> str | None:
@@ -327,10 +330,11 @@ def library_targets(library: str, step=None, cancel=None) -> list[Target]:
         except OSError:
             stamp = 0
         got = cache.get(p)
-        if isinstance(got, dict) and got.get("mtime") == stamp and "obj" in got:
+        if isinstance(got, dict) and got.get("mtime") == stamp and "obj" in got and "j2000" in got:
             ra, dec, obj = got.get("ra"), got.get("dec"), got.get("obj") or ""
+            r2, d2 = (got.get("j2000") or (None, None))[:2]
         else:
-            ra = dec = None
+            ra = dec = r2 = d2 = None
             obj = ""
             lp = _first_light(p)
             if lp:
@@ -338,10 +342,11 @@ def library_targets(library: str, step=None, cancel=None) -> list[Target]:
                     h = fitsinfo.read_header(lp)
                     ra, dec = fitsinfo.ra_dec(h)
                     obj = str(h.get("OBJECT") or "").strip()
+                    r2, d2 = _header_j2000(h)         # 1.4.0 (Fable 140-1): for lights saved as flats
                 except (OSError, fitsinfo.BadFits):
                     pass
-        fresh[p] = {"mtime": stamp, "ra": ra, "dec": dec, "obj": obj}
-        out.append(Target(work, n, p, ra, dec, obj))
+        fresh[p] = {"mtime": stamp, "ra": ra, "dec": dec, "obj": obj, "j2000": [r2, d2]}
+        out.append(Target(work, n, p, ra, dec, obj, r2, d2))
     try:
         settings.write_json(cache_path, fresh)
     except OSError:
@@ -439,6 +444,7 @@ class Plan:
     total_bytes: int = 0
     fixes: list = field(default_factory=list)            # M2: NameFix, the lights filed by pointing
     type_fixes: list = field(default_factory=list)       # 1.4.0 (#7): TypeFix, lights the camera saved as flats
+    type_notes: list = field(default_factory=list)       # … and the notes said for them (dropped if the scan is called off)
     flat_focus: float = FLAT_FOCUS_STEPS                 # M2: flats go with lights within this many focuser steps
     site: float | None = None                            # the source's site longitude (its lights' SITELONG)
     cut_short: list = field(default_factory=list)        # M2: (path, why) cut short on the source: stay there
@@ -875,6 +881,7 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
     try:
         _lights_as_flats(plan, frames, type_choice or {}, step, cancel)
     except Cancelled:
+        _drop_type_fixes(plan)
         plan.notes.append("Scan called off.")
         if plan.unzipped:
             clear_unzipped()
@@ -894,6 +901,8 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
         _group(plan, frames, ask_once, step, cancel, keep_names or set())
         if cancel is not None and cancel.is_set():
             plan.groups.clear()
+            plan.fixes.clear()                        # Fable 140-7: Fixes… is not left live after a called-off scan
+            _drop_type_fixes(plan)
             plan.notes.append("Scan called off.")
             if plan.unzipped:
                 clear_unzipped()
@@ -904,6 +913,7 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
         except Cancelled:
             plan.groups.clear()
             plan.fixes.clear()
+            _drop_type_fixes(plan)
             plan.notes.append("Scan called off.")
             if plan.unzipped:
                 clear_unzipped()
@@ -930,6 +940,7 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
     except Cancelled:
         plan.groups.clear()
         plan.fixes.clear()
+        _drop_type_fixes(plan)
         plan.notes.append("Scan called off.")
         if plan.unzipped:
             clear_unzipped()
@@ -1022,8 +1033,9 @@ class NameFix:
 
 # ---- 1.4.0 (#7): lights the camera saved as flats --------------------------------------------------------------------
 # The ASIAIR left in Flat mode saves a whole night of lights as flats: IMAGETYP Flat, no OBJECT, no site, no plate
-# solve (John, 16 Dec 2026: it happens often enough). Each run of flats (one night, one exposure, one focus, no gap
-# over ASFLAT_GAP_MIN) is weighed on four signs; never on one alone.
+# solve (John, 16 Dec 2026: it happens often enough). Each run of flats (one night, one focus, exposures within
+# FLAT_SET_EXP_JUMP× of each other, no gap over ASFLAT_GAP_MIN, no jump in pointing) is weighed on four signs; never on
+# one alone.
 ASFLAT_SPAN_MIN = 20.0            # a run longer than this (minutes): real flats take a few minutes
 ASFLAT_GAP_MIN = 30.0             # a gap longer than this (minutes) starts a new run
 ASFLAT_POLE_DEC = 85.0            # pointing within this of a pole: parked (where the ASIAIR shoots its flats)
@@ -1043,24 +1055,36 @@ class TypeFix:
     focus: float | None
     first: datetime | None
     last: datetime | None
-    ra: float | None                 # the run's pointing (J2000)
+    ra: float | None                 # where the run starts (J2000)
     dec: float | None
-    filed_as: str                    # the target it is filed with as lights (a library target's name, or the pointing)
+    filed_as: str                    # the target it is filed with as lights (a library target, a name, or the pointing)
     known: bool                      # filed_as is a known target (the library, or this source's own lights there)
     signs: list                      # [(sign, True / False / None, words)] in the order span, picture, pointing, exposure
     agree: bool                      # every sign that could be told says lights (then it is ticked by default)
     on: bool = True
     night_lon: float | None = None
     kept_type: int = 0               # frames whose header stays as shot (a CHECKSUM card)
+    pic_read: bool = True            # the picture could be read (False: a .gz, float with no scale, unreadable)
 
     def why(self) -> str:
         """The short reason, as in '1.6 h of dark sky with stars, 0.75 s'."""
         pic = next((v for k, v, _w in self.signs if k == "picture"), None)
-        sky = "dark sky with stars" if pic else "dark sky (no stars seen)" if pic is None else "bright, even light"
+        sky = ("dark sky with stars" if pic else "bright, even light" if pic is False else
+               "dark sky (no stars seen)" if self.pic_read else "")
+        span = ""
         if self.first and self.last and self.last > self.first:
             h = (self.last - self.first).total_seconds() / 3600.0
-            sky = (f"{h:.1f} h" if h >= 1 else f"{max(1, round(h * 60))} min") + " of " + sky
-        return sky + (f", {_exp_words(self.exptime)}" if self.exptime is not None else "")
+            span = f"{h:.1f} h" if h >= 1 else f"{max(1, round(h * 60))} min"
+        bits = [(span + " of " + sky) if span and sky else span or sky]
+        if self.exptime is not None:
+            bits.append(_exp_words(self.exptime))
+        return ", ".join(b for b in bits if b)
+
+    def doubt(self) -> str:
+        """Why it is not ticked at first: a sign that says flat, or only a picture that can't confirm it."""
+        if any(v is False for _k, v, _w in self.signs):
+            return "not every sign agrees"
+        return "its picture can't confirm it"
 
 
 def _exp_words(x: float) -> str:
@@ -1068,45 +1092,67 @@ def _exp_words(x: float) -> str:
 
 
 def _runs_of_flats(flats: list) -> list[list]:
-    """Flats cut into runs: one night, one exposure, one focus (FLAT_SET_STEPS), no gap over ASFLAT_GAP_MIN."""
+    """Flats cut into runs: one night, one focus (FLAT_SET_STEPS), exposures that creep rather than jump (the flat sets'
+    FLAT_SET_EXP_JUMP rule, so sky flats are one run), and in time order no gap over ASFLAT_GAP_MIN and no jump in
+    pointing over SPLIT_DEG / 2 (two targets shot back to back at one exposure are two runs; a slow drift is one)."""
     by: dict = {}
     for f in flats:
-        by.setdefault((f.night, round(f.exptime, 4) if f.exptime is not None else None), []).append(f)
+        by.setdefault(f.night, []).append(f)
     out = []
     for fl in by.values():
-        for part in _focus_sets(fl, FLAT_SET_STEPS):
-            timed = sorted((f for f in part if f.when is not None), key=lambda f: f.when)
-            run: list = []
-            for f in timed:
-                if run and (f.when - run[-1].when).total_seconds() > ASFLAT_GAP_MIN * 60:
+        for fpart in _focus_sets(fl, FLAT_SET_STEPS):
+            for part in _exposure_parts(fpart):
+                timed = sorted((f for f in part if f.when is not None), key=lambda f: f.when)
+                run: list = []
+                for f in timed:
+                    if run:
+                        p = run[-1]
+                        gap = (f.when - p.when).total_seconds() > ASFLAT_GAP_MIN * 60
+                        moved = (f.ra is not None and p.ra is not None and f.dec is not None and p.dec is not None
+                                 and sep_deg(f.ra, f.dec, p.ra, p.dec) > SPLIT_DEG / 2)
+                        if gap or moved:
+                            out.append(run)
+                            run = []
+                    run.append(f)
+                if run:
                     out.append(run)
-                    run = []
-                run.append(f)
-            if run:
-                out.append(run)
-            rest = [f for f in part if f.when is None]
-            if rest:
-                out.append(rest)
+                rest = [f for f in part if f.when is None]
+                if rest:
+                    out.append(rest)
     return out
 
 
 def _j2000(f: Frame) -> tuple:
     """A frame's pointing in J2000: a plate solution's and an EQUINOX 2000 position as they are; the ASIAIR's mount
     position (no EQUINOX: the equator and equinox of the date) brought back to J2000, as the Sky map does."""
-    if f.ra is None or f.dec is None:
+    return _to_j2000(f.ra, f.dec, f.solved, f.equinox, f.when)
+
+
+def _to_j2000(ra, dec, solved: bool, equinox, when) -> tuple:
+    if ra is None or dec is None:
         return None, None
-    if f.solved or f.when is None:
-        return f.ra, f.dec
+    if solved:
+        return ra, dec
     import skymap
-    if f.equinox is not None:
-        return (f.ra, f.dec) if abs(f.equinox - 2000.0) < 0.01 else skymap.to_j2000(f.ra, f.dec, year=f.equinox)
-    when = f.when if f.when.tzinfo else f.when.replace(tzinfo=timezone.utc)
-    return skymap.to_j2000(f.ra, f.dec, when=when)
+    if equinox is not None:
+        return (ra, dec) if abs(equinox - 2000.0) < 0.01 else skymap.to_j2000(ra, dec, year=equinox)
+    if when is None:
+        return ra, dec
+    when = when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+    return skymap.to_j2000(ra, dec, when=when)
+
+
+def _header_j2000(h: dict) -> tuple:
+    """A library light's pointing in J2000 (Fable 140-1: compared with a run's J2000 start, like with like)."""
+    ra, dec = fitsinfo.ra_dec(h)
+    solved = fitsinfo.num(h, "CRVAL1") is not None and str(h.get("CTYPE1", "")).upper().startswith("RA")
+    when, _dated = fitsinfo.date_obs_info(h)
+    return _to_j2000(ra, dec, solved, fitsinfo.num(h, "EQUINOX", "EPOCH"), when)
 
 
 def _picture_sign(run: list) -> tuple:
-    """(True: dark sky with stars / False: bright, even light / None: can't tell, words) from up to ASFLAT_SAMPLES
-    frames of the run (the majority)."""
+    """(True: dark sky with stars / False: bright, even light / None: can't tell, words, read) from up to
+    ASFLAT_SAMPLES frames of the run (the majority). read: whether any picture could be read at all."""
     idx = sorted({0, len(run) // 2, len(run) - 1})[:ASFLAT_SAMPLES]
     votes, seen = [], []
     for i in idx:
@@ -1122,12 +1168,43 @@ def _picture_sign(run: list) -> tuple:
     t, fa = votes.count(True), votes.count(False)
     v = True if t * 2 > len(votes) else False if fa * 2 > len(votes) else None
     if not seen:
-        return None, "the picture could not be read"
+        return None, "the picture could not be read", False
     st = seen[len(seen) // 2]
     lvl = f"median {st['median']:,.0f}" + (f" of {st['full']:,.0f}" if st["full"] else "")
     words = {True: f"dark sky with stars ({lvl})", False: f"bright, even light, as flats are ({lvl})",
              None: f"dark, but no stars seen ({lvl})"}[v]
-    return v, words
+    return v, words, True
+
+
+def _span_sign(run: list) -> tuple:
+    whens = [f.when for f in run if f.when is not None]
+    if not whens:
+        return None, "no time in the header"
+    mins = (max(whens) - min(whens)).total_seconds() / 60.0 if len(whens) > 1 else 0.0
+    if len(run) == 1:
+        return False, "1 frame"
+    return mins > ASFLAT_SPAN_MIN, (f"{mins:.0f} min from first to last" if mins >= 1 else
+                                    f"{len(run)} frames in under a minute")
+
+
+def _point_sign(run: list) -> tuple:
+    decs = [f.dec for f in run if f.dec is not None]
+    if not decs:
+        return None, "no pointing in the header"
+    d = _median(decs)
+    if abs(d) >= ASFLAT_POLE_DEC:
+        return False, f"Dec {d:+.1f}° (parked at the pole)"
+    pts = [f for f in run if f.ra is not None and f.dec is not None]
+    moved = max(sep_deg(pts[0].ra, pts[0].dec, f.ra, f.dec) for f in pts) if pts else 0.0
+    return True, f"Dec {d:+.1f}°" + (f", moved {moved:.1f}° during the run" if moved >= 0.1 else "")
+
+
+def _drop_type_fixes(plan: Plan) -> None:
+    """Fable 140-7: a called-off scan keeps no lights-saved-as-flats rows or notes (Fixes… must not stay live)."""
+    said = set(plan.type_notes)
+    plan.notes = [n for n in plan.notes if n not in said]
+    plan.type_fixes.clear()
+    plan.type_notes.clear()
 
 
 def _lights_as_flats(plan: Plan, frames: list, choice: dict, step=None, cancel=None) -> None:
@@ -1139,39 +1216,29 @@ def _lights_as_flats(plan: Plan, frames: list, choice: dict, step=None, cancel=N
     flats = [f for f in frames if f.kind == "flat" and not f.mobs and not f.precal]
     if not flats:
         return
-    runs = _runs_of_flats(flats)
-    head = []                                        # (run, span sign, pointing sign) from the headers alone
-    for run in runs:
-        whens = [f.when for f in run if f.when is not None]
-        mins = (max(whens) - min(whens)).total_seconds() / 60.0 if len(whens) > 1 else 0.0
-        span = (mins > ASFLAT_SPAN_MIN, f"{mins:.0f} min from first to last" if mins >= 1 else
-                f"{len(run)} frame{'s' if len(run) != 1 else ''} in under a minute")
-        decs = [f.dec for f in run if f.dec is not None]
-        if decs:
-            d = _median(decs)
-            pts = [f for f in run if f.ra is not None and f.dec is not None]
-            moved = max(sep_deg(pts[0].ra, pts[0].dec, f.ra, f.dec) for f in pts) if pts else 0.0
-            point = (abs(d) < ASFLAT_POLE_DEC, f"Dec {d:+.1f}°" + (
-                " (parked at the pole)" if abs(d) >= ASFLAT_POLE_DEC else
-                f", moved {moved:.1f}° during the run" if moved >= 0.1 else ""))
-        else:
-            point = (None, "no pointing in the header")
-        head.append((run, span, point))
-    plain = [r for r, sp, pt in head if not (sp[0] or pt[0])]   # the night's ordinary flats: what exposure is set by
-    lights_named = [f for f in frames if f.kind == "light" and f.obj and f.ra is not None]
-    for k, (run, span, point) in enumerate(head):
-        if not (span[0] or point[0]):
-            continue
+    head = [(run, _span_sign(run), _point_sign(run)) for run in _runs_of_flats(flats)]
+    cands = [k for k, (_r, sp, pt) in enumerate(head) if sp[0] or pt[0]]
+    pics: dict = {}
+    for i, k in enumerate(cands):                     # the pictures first: a bright run is one of the night's flats
         if cancel is not None and cancel.is_set():
             raise Cancelled()
         if step:
-            step(f"Looking at flats that may be lights: {k + 1} of {len(head)}")
-        pic = _picture_sign(run)
+            step(f"Looking at flats that may be lights: {i + 1} of {len(cands)}")
+        pics[k] = _picture_sign(head[k][0])
+    plain = [head[k][0] for k in range(len(head)) if k not in pics or pics[k][0] is False]
+
+    def exp_of(run):
+        ex = [f.exptime for f in run if f.exptime]
+        return _median(ex) if ex else None
+    lights_named = [f for f in frames if f.kind == "light" and f.obj and f.ra is not None]
+    for k in cands:
+        run, span, point = head[k]
+        pic = pics[k]
         if pic[0] is False:
             continue
         night = run[0].night
-        exp = run[0].exptime
-        refs = [r[0].exptime for r in plain if r[0].night == night and r[0].exptime]
+        exp = exp_of(run)
+        refs = [e for e in (exp_of(r) for r in plain if r[0].night == night) if e]
         if exp and refs:
             ref = min(refs, key=lambda r: max(exp / r, r / exp))   # the nearest: the jump is never overstated
             ratio = max(exp / ref, ref / exp)
@@ -1187,33 +1254,42 @@ def _lights_as_flats(plan: Plan, frames: list, choice: dict, step=None, cancel=N
         if pic[0] is None and (len(others) < 2 or not all(others)):
             continue                                  # can't see the picture: only when everything else says lights
         agree = pic[0] is True and all(told)
-        # where it points: a library target there, else this source's own named lights there. Where the run STARTS
-        # (its first frame with a pointing: where the telescope was sent; the mount's position can creep during an
-        # unguided run, 0.5° in 1.6 h on 15 Dec 2026)
-        pos = [_j2000(f) for f in sorted((f for f in run if f.when is not None), key=lambda f: f.when)
-               + [f for f in run if f.when is None]]
-        pos = [p for p in pos if p[0] is not None]
-        ra = dec = None
-        if pos:
-            ra, dec = pos[0]
-        name, known = "", False
-        if ra is not None:
-            near = [(sep_deg(ra, dec, t.ra, t.dec), t) for t in plan.targets if t.ra is not None and t.dec is not None]
+        # where it points when it STARTS (where the telescope was sent; the mount's position can creep during an
+        # unguided run, 0.5° in 1.6 h on 15 Dec 2026), in J2000, against the library's lights in J2000 too
+        order = sorted((f for f in run if f.when is not None), key=lambda f: f.when) + \
+            [f for f in run if f.when is None]
+        start = next((f for f in order if f.ra is not None and f.dec is not None), None)
+        ra, dec = _j2000(start) if start is not None else (None, None)
+        own_obj = next((f.obj for f in order if f.obj), "")
+        name, obj, known, row = "", "", False, ""
+        if own_obj:                                   # Fable 140-15: an OBJECT on the frames is their name
+            name = own_obj
+            known = match_target(own_obj, start.ra if start else None, start.dec if start else None,
+                                 plan.targets) is not None or any(norm_name(f.obj) == norm_name(own_obj)
+                                                                  for f in lights_named)
+        elif ra is not None:
+            near = [(sep_deg(ra, dec, t.ra2000, t.dec2000), t) for t in plan.targets
+                    if t.ra2000 is not None and t.dec2000 is not None]
             near = [x for x in near if x[0] <= MATCH_DEG]
             if near:
-                name, known = min(near, key=lambda x: x[0])[1].name, True
+                t = min(near, key=lambda x: x[0])[1]
+                name, known = t.name, True
+                obj = _lib_label(t, plan.targets)     # Fable 140-6: the OBJECT its lights carry
             else:
                 own = [(sep_deg(ra, dec, *_j2000(f)), f.obj) for f in lights_named if f.night == night]
                 own = [x for x in own if x[0] <= MATCH_DEG]
                 if own:
-                    name, known = min(own, key=lambda x: x[0])[1], True
+                    name = obj = min(own, key=lambda x: x[0])[1]
+                    known = True
+        if not name:                                  # Fable 140-2: one row for the whole run, by where it starts
+            row = pointing_label(ra, dec) if ra is not None else "Unnamed target"
         whens = [f.when for f in run if f.when is not None]
         fix = TypeFix(paths=[f.path for f in run], night=night, n=len(run), exptime=exp,
                       focus=_median([f.focus for f in run if f.focus is not None]) if any(
                           f.focus is not None for f in run) else None,
                       first=min(whens) if whens else None, last=max(whens) if whens else None, ra=ra, dec=dec,
-                      filed_as=name or (pointing_label(ra, dec) if ra is not None else "Unnamed target"), known=known,
-                      signs=signs, agree=agree, night_lon=plan.site)
+                      filed_as=name or row, known=known, signs=signs, agree=agree, night_lon=plan.site,
+                      pic_read=pic[2])
         key = run[0].path
         fix.on = bool(choice[key]) if key in choice else agree
         plan.type_fixes.append(fix)
@@ -1221,26 +1297,30 @@ def _lights_as_flats(plan: Plan, frames: list, choice: dict, step=None, cancel=N
             for f in run:
                 f.kind = "light"
                 f.as_light = True
-                if not f.obj and name:
-                    f.obj = name
-                    f.type_obj = name if fitsinfo.card_holds(name) else ""
-                if ra is not None:
-                    f.ra, f.dec = _j2000(f)
-                    f.solved = True                   # now J2000, never brought back again
+                if not f.obj:
+                    if name:
+                        f.obj = name
+                    else:
+                        f.row_label = row
+                    f.type_obj = obj if obj and fitsinfo.card_holds(obj) else ""
             fix.kept_type = sum(1 for f in run if f.checksum)
     for fx in plan.type_fixes:
+        one = fx.n == 1
         what = (f"of {fx.filed_as}" if fx.known else f"at {fx.filed_as} (no known target there)")
         n = nof(fx.n, "frame")
+        lit = "a light" if one else "lights"
         if fx.on:
-            plan.notes.append(f"{n} labeled Flat look{'s' if fx.n == 1 else ''} like lights {what} ({fx.why()}): "
-                              f"filed as lights (Fixes… to see or undo).")
+            line = (f"{n} labeled Flat {'looks' if one else 'look'} like {lit} {what} ({fx.why()}): filed as {lit} "
+                    "(Fixes… to see or undo).")
         elif fx.agree:                                # every sign said lights; the user unticked it
-            plan.notes.append(f"{n} labeled Flat look{'s' if fx.n == 1 else ''} like lights {what} ({fx.why()}), "
-                              f"but {'stays a flat' if fx.n == 1 else 'stay flats'} as unticked in Fixes….")
+            line = (f"{n} labeled Flat {'looks' if one else 'look'} like {lit} {what} ({fx.why()}), but "
+                    f"{'stays a flat' if one else 'stay flats'} as unticked in Fixes….")
         else:
-            plan.notes.append(f"⚠ {n} labeled Flat may be lights {what} ({fx.why()}), but not every sign agrees, so "
-                              f"{'it stays a flat' if fx.n == 1 else 'they stay flats'}: Fixes… to file "
-                              f"{'it' if fx.n == 1 else 'them'} as lights.")
+            line = (f"⚠ {n} labeled Flat may be {lit} {what} ({fx.why()}), but {fx.doubt()}, so "
+                    f"{'it stays a flat' if one else 'they stay flats'}: Fixes… to file {'it' if one else 'them'} "
+                    f"as {lit}.")
+        plan.notes.append(line)
+        plan.type_notes.append(line)
 
 
 def _center(frames) -> tuple[float, float] | tuple[None, None]:
@@ -2068,7 +2148,7 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
     # lights: one row per (night, target); a target is its OBJECT name, else its pointing
     rows: dict[tuple, Group] = {}
     for f in lights:
-        key_name = f.obj or (pointing_label(f.ra, f.dec) if f.ra is not None else "Unnamed target")
+        key_name = f.obj or f.row_label or (pointing_label(f.ra, f.dec) if f.ra is not None else "Unnamed target")
         key = (f.night, row_key(key_name))
         g = rows.get(key)
         if g is None:
@@ -2081,17 +2161,25 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
         if tf:
             n = len(tf)
             one = n == 1
-            kept = sum(1 for f in tf if f.checksum)
-            how = ("IMAGETYP set to Light in the library copy, the type as shot kept as ORIGTYPE, the file name "
-                   "Flat_… made Light_…" + (f", OBJECT set to {g.label}" if any(f.type_obj for f in tf) else ""))
-            if kept == n:
-                how = "the header left as shot (a CHECKSUM card), the file name Flat_… made Light_…"
-            elif kept:
-                how += (f" ({kept} with a CHECKSUM card keep{'s' if kept == 1 else ''} the header as shot; only "
-                        f"{'its' if kept == 1 else 'their'} file name changes)")
+            kept = [f for f in tf if f.checksum]
+            renamed = sum(1 for f in tf if _frame_name(f) != _library_name(f.path))
+            objs = sorted({f.type_obj for f in tf if f.type_obj and not f.checksum})
+            bits = []
+            if len(kept) < n:
+                bits.append("IMAGETYP set to Light in the library " + ("copy" if one else "copies")
+                            + ", the type as shot kept as ORIGTYPE")
+            if renamed:
+                bits.append("the file name Flat_… made Light_…")
+            if objs:
+                bits.append("OBJECT set to " + ", ".join(objs))
+            if kept:
+                k = len(kept)
+                bits.append("the header left as shot (a CHECKSUM card)" if k == n else
+                            f"{k} with a CHECKSUM card keep{'s' if k == 1 else ''} the header as shot")
             g.checks.append((f"{n} light{'' if one else 's'} shot as flat{'' if one else 's'}",
                              f"{nof(n, 'frame')} labeled Flat {'is' if one else 'are'} filed as "
-                             f"light{'' if one else 's'} of {g.label} (the camera was left in Flat mode); {how}."))
+                             f"{'a light' if one else 'lights'} of {g.label} (the camera was left in Flat mode); "
+                             f"{'; '.join(bits)}."))
     for key in list(rows):                            # MicroObservatory frames never share a row (a night folder)
         g = rows[key]                                 # with your own frames of the same target and night
         theirs = [f for f in g.frames if f.mobs]
@@ -2297,7 +2385,11 @@ class FlatSet:
     span: tuple | None = None
 
     def label(self) -> str:
-        t = _exp_words                                # 1.4.0: '0.75 s' as everywhere else (ms below 0.1 s)
+        # 1.4.0: '0.75 s' as everywhere else (ms below 0.1 s); a range in one unit, the shorter end's (Fable 140-16)
+        ms = bool(self.span) and self.span[0] < 0.1
+
+        def t(x):
+            return f"{x * 1000.0:.1f} ms" if ms else _exp_words(x)
         bits = []
         if self.focus is not None:
             bits.append(f"focus {round(self.focus):,}")
@@ -3114,7 +3206,7 @@ def _type_fixed_bytes(src: str, typ: tuple, cancel=None) -> tuple[bytes, str]:
     h1, hlen2 = fitsinfo.parse_header_bytes(out)
     if out[hlen2:] != data[hlen:]:
         raise OSError("setting IMAGETYP would change the pixel data (not done)")
-    touched = {"IMAGETYP", "ORIGTYPE"} | ({"OBJECT"} if obj and "OBJECT" not in h0 else set())
+    touched = {"IMAGETYP", "ORIGTYPE"} | ({"OBJECT"} if obj and not str(h0.get("OBJECT") or "").strip() else set())
 
     def rest(cards):
         return [c for c in cards if c[:8].strip().upper() not in touched]
@@ -3889,6 +3981,7 @@ def _write_logs(plan: Plan, res: Result) -> None:
                             for x in plan.fixes],
              "type_fixes": [{"night": night_name(x.night, plan.style) if x.night else "", "frames": x.n,
                              "filed_as": x.filed_as, "on": x.on, "all_signs": x.agree,
+                             "doubt": "" if x.agree else x.doubt(),
                              "signs": {k: v for k, v, _w in x.signs}} for x in plan.type_fixes],
              "left_on_source": [f"{p}: cut short ({w})" for p, w in plan.cut_short]}
     append_ingest_log(entry)

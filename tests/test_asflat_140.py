@@ -310,3 +310,208 @@ def test_fixes_window_round_trip(app, night):
     ip.scan()                                                      # a fresh scan forgets the choice
     assert app.jobs.wait(30)
     assert ip.type_choice == {}
+
+
+# ---- Fable review 140 (R1) -----------------------------------------------------------------------------------------
+def _run(src, n, t0, ra, dec, pic="sky", exp=0.75, step_min=2.0, dra=0.0, ddec=0.0, sub="Flat", extra=None, seed=0):
+    out = []
+    for i in range(n):
+        f = i / max(1, n - 1)
+        out.append(A.asiair(os.path.join(src, sub, f"Flat_{exp * 1000:.1f}ms_{seed + i:04d}.fit"), "Flat",
+                            t0 + timedelta(minutes=step_min * i), A.picture(pic, seed + i), exp,
+                            ra=ra + dra * f, dec=dec + ddec * f, extra=extra))
+    return out
+
+
+def test_r1_1_an_unsolved_library_light_is_compared_in_j2000_too(tmp_path):
+    src, lib = str(tmp_path / "E"), str(tmp_path / "W")
+    os.makedirs(os.path.join(lib, "Variables"))
+    # the library's light: the mount's position of date for HD 219134 (unsolved, no EQUINOX), as the ASIAIR writes it
+    A.asiair(os.path.join(lib, "Variables", "HD219134", "14Dec26", "Lights", "Light_0001.fit"), "Light",
+             datetime(2026, 12, 15, 1, 0), A.picture("sky", 1), 0.75, ra=348.6156, dec=57.3165, obj="HD219134",
+             site=True)
+    _run(src, 30, datetime(2026, 12, 16, 1, 30), 348.6156, 57.3165)
+    plan = _scan(src, lib)
+    tx = plan.type_fixes[0]
+    assert tx.known and tx.filed_as == "HD219134" and tx.on
+    assert _row(plan, "HD219134").folder.startswith(os.path.join(lib, "Variables", "HD219134"))
+
+
+def test_r1_2_a_drifting_run_with_no_known_target_is_one_row(tmp_path):
+    src, lib = str(tmp_path / "E"), str(tmp_path / "W")
+    A.library(lib)
+    _run(src, 30, datetime(2026, 12, 16, 1, 30), 120.0, 20.0, dra=0.71, ddec=-0.34)
+    plan = _scan(src, lib)
+    rows = [g for g in plan.groups if g.kind == "target"]
+    assert len(rows) == 1 and rows[0].count("light") == 30 and rows[0].label == plan.type_fixes[0].filed_as
+
+
+def test_r1_3_two_targets_back_to_back_are_two_runs(tmp_path):
+    src, lib = str(tmp_path / "E"), str(tmp_path / "W")
+    A.library(lib)
+    t0 = datetime(2026, 12, 16, 1, 30)
+    _run(src, 15, t0, 348.5166, 57.2494, step_min=2)                                     # HD 219134 for 28 min
+    _run(src, 15, t0 + timedelta(minutes=30), 42.5, 51.0, step_min=2, seed=100)          # then S033, same exposure
+    plan = _scan(src, lib)
+    assert sorted(tx.filed_as for tx in plan.type_fixes) == ["HD219134", "S033"]
+    assert _row(plan, "HD219134").count("light") == 15 and _row(plan, "S033").count("light") == 15
+
+
+def test_r1_4_a_blank_object_card_is_filled_in(tmp_path):
+    src, lib = str(tmp_path / "E"), str(tmp_path / "W")
+    A.library(lib)
+    _run(src, 30, datetime(2026, 12, 16, 1, 30), 348.5166, 57.2494, extra={"OBJECT": ""})
+    plan = _scan(src, lib)
+    ingest.run(plan)
+    d = os.path.join(lib, "Variables", "HD219134", "15Dec26", "Lights")
+    assert fitsinfo.read_header(os.path.join(d, sorted(os.listdir(d))[0]))["OBJECT"] == "HD219134"
+
+
+def test_r1_6_object_is_the_spelling_the_targets_lights_carry(tmp_path):
+    src, lib = str(tmp_path / "E"), str(tmp_path / "W")
+    os.makedirs(os.path.join(lib, "Variables"))
+    A.asiair(os.path.join(lib, "Variables", "Vega field", "1Dec26", "Lights", "Light_0001.fit"), "Light",
+             datetime(2026, 12, 2, 1, 0), A.picture("sky", 1), 1.0, obj="Alpha Lyr", site=True,
+             extra={"CTYPE1": "RA---TAN", "CTYPE2": "DEC--TAN", "CRVAL1": 279.2347, "CRVAL2": 38.7837})
+    _run(src, 30, datetime(2026, 12, 16, 1, 30), 279.40, 38.82)
+    plan = _scan(src, lib)
+    assert plan.type_fixes[0].filed_as == "Vega field"
+    ingest.run(plan)
+    g = _row(plan, "Vega field")
+    d = os.path.join(g.folder, "Lights")
+    assert fitsinfo.read_header(os.path.join(d, sorted(os.listdir(d))[0]))["OBJECT"] == "Alpha Lyr"
+
+
+def test_r1_7_a_called_off_scan_keeps_no_fixes(night):
+    import threading
+    src, lib, _made = night
+    ev = threading.Event()
+
+    def step(text):
+        if text.startswith("Reading the library") or text.startswith("Guessing"):
+            ev.set()
+    plan = ingest.scan(src, lib, step=step, ask_vsx=lambda _n: None, cancel=ev)
+    assert "Scan called off." in plan.notes
+    assert plan.type_fixes == [] and not any("labeled Flat" in n for n in plan.notes)
+
+
+def test_r1_8_bright_flats_away_from_the_pole_count_as_the_nights_flats(tmp_path):
+    src, lib = str(tmp_path / "E"), str(tmp_path / "W")
+    A.library(lib)
+    t0 = datetime(2026, 12, 16, 1, 30)
+    _run(src, 30, t0, 348.5166, 57.2494)
+    _run(src, 5, datetime(2026, 12, 16, 12, 0), 200.0, 30.0, pic="flat", exp=2.5, step_min=0.1, sub="Panel", seed=50)
+    tx = _scan(src, lib).type_fixes[0]
+    assert dict((k, v) for k, v, _w in tx.signs)["exposure"] is True
+
+
+def test_r1_9_undated_frames_have_no_span_sign(tmp_path):
+    from tests import asflat_synth
+    src, lib = str(tmp_path / "E"), str(tmp_path / "W")
+    A.library(lib)
+    paths = _run(src, 6, datetime(2026, 12, 16, 1, 30), 348.5166, 57.2494)
+    for p in paths:
+        with fits.open(p, mode="update") as hd:
+            del hd[0].header["DATE-OBS"]
+    plan = _scan(src, lib)
+    assert all(dict((k, (v, w)) for k, v, w in tx.signs)["span"] == (None, "no time in the header")
+               for tx in plan.type_fixes)
+
+
+def test_r1_10_and_14_wording_when_the_picture_cannot_confirm_and_for_one_frame(tmp_path, monkeypatch):
+    src, lib = str(tmp_path / "E"), str(tmp_path / "W")
+    A.library(lib)
+    _run(src, 30, datetime(2026, 12, 16, 1, 30), 348.5166, 57.2494)
+    _run(src, 3, datetime(2026, 12, 16, 12, 41), 103.4, 89.0, pic="flat", exp=0.0583, step_min=0.05, sub="Real",
+         seed=60)
+    monkeypatch.setattr(fitsinfo, "picture_stats", lambda _p, step=4: None)
+    plan = _scan(src, lib)
+    tx = plan.type_fixes[0]
+    assert not tx.on and tx.doubt() == "its picture can't confirm it" and "dark sky" not in tx.why()
+    assert any(n.startswith("⚠ 30 frames labeled Flat may be lights of HD219134 (58 min, 0.75 s), but its picture "
+                            "can't confirm it") for n in plan.notes)
+    monkeypatch.undo()
+    src1 = str(tmp_path / "E1")
+    _run(src1, 1, datetime(2026, 12, 16, 1, 30), 348.5166, 57.2494)
+    plan1 = _scan(src1, lib, type_choice={})
+    assert any(n.startswith("⚠ 1 frame labeled Flat may be a light of HD219134") and n.endswith("Fixes… to file it as "
+                                                                                                "a light.")
+               for n in plan1.notes)
+    plan1b = _scan(src1, lib, type_choice={plan1.type_fixes[0].paths[0]: True})
+    assert any(c[1].startswith("1 frame labeled Flat is filed as a light of HD219134")
+               for c in _row(plan1b, "HD219134").checks)
+
+
+def test_r1_12_creeping_sky_flats_are_one_run_and_read_once(tmp_path, monkeypatch):
+    src, lib = str(tmp_path / "E"), str(tmp_path / "W")
+    A.library(lib)
+    t0 = datetime(2026, 12, 16, 12, 0)
+    for i, e in enumerate((1.0, 1.2, 1.4, 1.7, 2.0, 2.4, 2.9, 3.5, 4.2, 5.0)):
+        A.asiair(os.path.join(src, f"Flat_{e}s_{i:04d}.fit"), "Flat", t0 + timedelta(minutes=3 * i),
+                 A.picture("flat", i), e, ra=200.0, dec=30.0)
+    calls = []
+    real = fitsinfo.picture_stats
+    monkeypatch.setattr(fitsinfo, "picture_stats", lambda p, step=4: calls.append(p) or real(p, step))
+    plan = _scan(src, lib)
+    assert plan.type_fixes == [] and len(calls) <= 3
+
+
+def test_r1_13_no_rename_claimed_for_a_name_without_flat_prefix(tmp_path):
+    src, lib = str(tmp_path / "E"), str(tmp_path / "W")
+    A.library(lib)
+    for i in range(30):
+        A.asiair(os.path.join(src, f"HD_{i:04d}_flat.fit"), "Flat", datetime(2026, 12, 16, 1, 30) + timedelta(
+            minutes=2 * i), A.picture("sky", i), 0.75, ra=348.5166, dec=57.2494)
+    plan = _scan(src, lib)
+    chk = next(c[1] for c in _row(plan, "HD219134").checks if "labeled Flat" in c[1])
+    assert "Light_" not in chk
+
+
+def test_r1_15_an_object_on_the_frames_is_their_name(tmp_path):
+    src, lib = str(tmp_path / "E"), str(tmp_path / "W")
+    A.library(lib)
+    _run(src, 30, datetime(2026, 12, 16, 1, 30), 348.5166, 57.2494, extra={"OBJECT": "HD219134"})
+    plan = _scan(src, lib)
+    assert plan.type_fixes[0].filed_as == "HD219134" and plan.type_fixes[0].known
+    assert _row(plan, "HD219134").count("light") == 30
+
+
+def test_r1_16_one_unit_in_a_set_label():
+    fr = [ingest.Frame(path=f"f{i}", size=0, kind="flat", exptime=e, focus=6000.0, night=date(2026, 12, 15))
+          for i, e in enumerate((0.0667, 0.09, 0.15))]
+    assert ingest.flat_sets(fr)[0].label() == "Flats (focus 6,000, 66.7 ms to 150.0 ms)"
+
+
+def test_r1_resort_with_a_type_fix_applies_it_once(tmp_path):
+    """A cut-name light already in the whole name's folder as shot makes the scan sort a second time (Fable
+    D120R4-2): the lights saved as flats are found once, filed once, said once."""
+    import shutil
+    src, lib = str(tmp_path / "E"), str(tmp_path / "W")
+    A.night_15dec(src, with_s033=False)
+    A.library(lib)
+    whole = "2MASS J02481220+5052548"
+    cut = whole[:20]
+    A.asiair(os.path.join(lib, "Variables", whole, "14Dec26", "Lights", "Light_w_0001.fit"), "Light",
+             datetime(2026, 12, 15, 3, 0), A.picture("sky", 9), 180.0, ra=42.05, dec=50.88, obj=whole, site=True)
+    p = A.asiair(os.path.join(src, "Plan", "Light", "S", "Light_cut_0001.fit"), "Light",
+                 datetime(2026, 12, 16, 3, 16), A.picture("sky", 8), 180.0, ra=42.05, dec=50.88, obj=cut, site=True,
+                 focus=6207)
+    dest = os.path.join(lib, "Variables", whole, "15Dec26", "Lights")
+    os.makedirs(dest)
+    shutil.copy2(p, os.path.join(dest, "Light_cut_0001.fit"))
+    plan = _scan(src, lib)
+    assert plan.kept_as_shot == 1                          # the resort happened
+    assert len(plan.type_fixes) == 1 and plan.type_fixes[0].on
+    assert sum("labeled Flat" in n for n in plan.notes) == 1
+    assert _row(plan, "HD219134").count("light") == 30
+
+
+@needs_display
+def test_r1_5_ingest_history_shows_the_run(app, night):
+    import tkinter as tk
+    src, lib, _made = night
+    ingest.run(_scan(src, lib))
+    app.show_history()
+    app.update()
+    text = app.log_page.detail.get("1.0", tk.END)
+    assert "Lights saved as flats 15Dec26: 30 frames labeled Flat, HD219134: filed as lights" in text

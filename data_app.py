@@ -1157,7 +1157,7 @@ class NameFixDialog:
                 signs = "\n".join(f"{mark[val]} {words}" for _k, val, words in tx.signs)
                 exp = f", {ingest._exp_words(tx.exptime)}" if tx.exptime is not None else ""
                 filed = tx.filed_as + ("" if tx.known else "\n(no known target there)") + (
-                    "" if tx.agree else "\n(⚠ not every sign agrees)")
+                    "" if tx.agree else f"\n(⚠ {tx.doubt()})")
                 cells = ((1, f"{ingest.nof(tx.n, 'flat')}{exp}{when}", 1),
                          (2, signs, 2),
                          (4, ra_dec_words(tx.ra, tx.dec) if tx.ra is not None else "not in the header", 1),
@@ -1171,7 +1171,7 @@ class NameFixDialog:
                         "header.")
         if plan.type_fixes:
             hint.append("A flat filed as a light gets IMAGETYP Light in its library copy, with the type as shot kept "
-                        "as ORIGTYPE, OBJECT when it had none, and its file name Flat_… made Light_….")
+                        "as ORIGTYPE, and OBJECT when it had none; a Flat_… file name becomes Light_….")
         hint.append("The frame on the source is never changed. Every fix goes in the ingest log.")
         ttk.Label(body, text=" ".join(hint),
                   style="Hint.TLabel", wraplength=px(app, 820), justify=tk.LEFT).pack(anchor="w", fill=tk.X)
@@ -3480,6 +3480,13 @@ class LogPage:
                 how = "filed by pointing" if x.get("on") else "kept under its name (unticked)"
                 out.append(f"Name fix {x.get('night', '')}: {x.get('frames')} light(s) named '{x.get('shot_as')}' "
                            f"point at {x.get('filed_as')}: {how}{obj}")
+            for x in e.get("type_fixes", []):           # 1.4.0 (#7, Fable 140-5)
+                n = x.get("frames", 0)
+                how = ("filed as lights" if x.get("on") else
+                       "kept as flats (unticked)" if x.get("all_signs") else
+                       f"kept as flats ({x.get('doubt') or 'not every sign agrees'})")
+                out.append(f"Lights saved as flats {x.get('night', '')}: {ingest.nof(n, 'frame')} labeled Flat, "
+                           f"{x.get('filed_as', '')}: {how}")
             for line in e.get("left_on_source", []):
                 out.append(f"⚠ Left on the source: {line}")
             stopped = e.get("delete_stopped")

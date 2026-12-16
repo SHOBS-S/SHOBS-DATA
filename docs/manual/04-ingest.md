@@ -330,12 +330,13 @@ If the source is gone when you press **OK** (the drive unplugged), nothing chang
 **Lights saved as flats** (from 1.4.0). Left in Flat mode, the ASIAIR saves every frame as a flat: on 15–16 December
 2026, 175 HD 219134 lights came in as `Autorun\Flat\Flat_750.0ms_…`, labeled *Flat*, with no OBJECT, no site and
 no plate solve (the ASIAIR writes none of them in Flat mode), and 1.3.0 put them in with the next morning's flats. So
-each run of flats (one night, one exposure, one focus, no gap over 30 minutes) is weighed on four signs, never on one
-alone:
+each run of flats is weighed on four signs, never on one alone. A run is one night's flats at one focus whose
+exposures creep rather than jump (the same 3× rule as the flat sets, so sky flats are one run), taken with no gap over
+30 minutes and no jump in pointing (two targets shot back to back at one exposure are two runs; a slow drift is one):
 
 | Sign | Says *lights* when… | 15–16 Dec 2026 |
 |---|---|---|
-| How long it ran | first to last frame takes more than **20 minutes** (real flats take a few) | 96 min ✔ |
+| How long it ran | first to last frame takes more than **20 minutes** (real flats take a few; frames with no time in the header can't tell) | 96 min ✔ |
 | The picture | in 3 of its frames (first, middle, last), the median is under **a quarter of full scale** and the brightest pixels stand far above it: dark sky with stars. Flats are bright and even. | median 503 of 65,535, with stars ✔ |
 | Where it pointed | the telescope was away from the pole (**Dec under 85°**), where the ASIAIR parks to shoot flats | Dec +57° ✔ |
 | The exposure | more than **3×** off the night's other flats (when there are any) | 0.75 s against 66.7 ms ✔ |
@@ -345,14 +346,17 @@ Only the runs that ran long or pointed away from the pole have their picture rea
 Flat look like lights of HD219134 (1.6 h of dark sky with stars, 0.75 s): filed as lights (Fixes… to see or undo).*
 and the row's Checks column *175 lights shot as flats*. When the picture says lights but another sign does not (a
 5-minute run, say), or the picture can't be told (dark, but no stars: clouds) while every other sign says lights, the
-run is offered **unticked** with a ⚠: *⚠ 8 frames labeled Flat may be lights of … , but not every sign agrees, so they
-stay flats: Fixes… to file them as lights.* A run whose picture is bright and even is a flat, and is never offered.
+run is offered **unticked** with a ⚠: *⚠ 8 frames labeled Flat may be lights of HD219134 (5 min of dark sky with stars,
+0.75 s), but not every sign agrees, so they stay flats: Fixes… to file them as lights.* (or *…, but its picture can't
+confirm it, …* when the picture is the only sign missing). A run whose picture is bright and even is a flat, and is
+never offered; a bright run counts as one of the night's flats for the exposure sign, wherever it pointed.
 
 The **target** is the one the run points at when it starts (the mount's position of date brought back to J2000, as the
 Sky map does; on 15 December the mount's position crept 0.5° during the unguided run, so the start is what counts):
-a target in your library within 0.3°, else lights of a named target shot there in the same source. With none, the
-lights are filed by their pointing (*RA 08h 00m Dec +20°*, a new target), and the note says *(no known target
-there)*. The **night** comes from the frame's time and the site of the source's own lights (or the site clock in
+a target in your library within 0.3° (its first light's position brought to J2000 the same way, so like is compared
+with like), else lights of a named target shot there in the same source. With none, the whole run is filed as one new
+target named by where it starts (*RA 120.00 Dec +20.00*), and the note says *(no known target there)*. Frames that
+carry an OBJECT name of their own keep it: that name is their target. The **night** comes from the frame's time and the site of the source's own lights (or the site clock in
 Settings), so 01:27 UTC on 16 December is the night of 15Dec26. The night's real flats then go with these lights by
 focus, as any flats do (on 15 December, the 58.3 ms set at focus 6,332).
 
@@ -363,12 +367,15 @@ In **Fixes…**, under *Lights saved as flats*, each run has its tick, its frame
 to file it as lights; **OK** reads the source again.
 
 A run filed as lights gets, in its **library copy** only: **IMAGETYP** *Light*, the type as shot kept as
-**ORIGTYPE** (*Flat*), **OBJECT** set to the target when the header had none, and the file name **Light_…** for
-**Flat_…** (`Flat_750.0ms_Bin1_CV_20261215-202724_30.2deg_0001.fit` → `Light_750.0ms_…`). Every other header card and
+**ORIGTYPE** (*Flat*), **OBJECT** set to the target when the header had none or a blank one (the name the target's own
+lights carry, as for a name fix), and a file name **Light_…** for **Flat_…**
+(`Flat_750.0ms_Bin1_CV_20261215-202724_30.2deg_0001.fit` → `Light_750.0ms_…`; a name that does not start with Flat_
+keeps it). Every other header card and
 all the pixel data are proven unchanged, as for a name fix. A frame with a **CHECKSUM** card keeps its header as shot
 (only its file name changes; its row says so). The **original** on the source keeps its name and is never changed.
 Each frame's line in the night's `ingest_log.txt` says *(labeled Flat as shot, Flat_…: IMAGETYP set to Light, ORIGTYPE
-kept, OBJECT set to '…'; lights saved as flats)*, and **Ingest history…** has the run.
+kept, OBJECT set to '…'; lights saved as flats)*, and **Ingest history…** lists the run (*Lights saved as flats 15Dec26:
+175 frames labeled Flat, HD219134: filed as lights*).
 
 **Flats by focus.** When one night's flats were shot at two focus settings and went to lights at each, a note says
 so (*Flats of 29Nov26: 20 flats at focus 3,000 and 30 flats at focus 3,600; each set went with the lights within 250
