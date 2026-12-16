@@ -86,7 +86,7 @@ def test_r9_2_one_light_reads_it_was(tmp_path):
 def test_r9_3_a_kept_on_row_is_not_offered_to_undo(tmp_path):
     plan = _carried(tmp_path, 3)
     assert any("3 lights filed by their pointing are already in the library" in n for n in plan.notes)
-    assert not any("pointing at another are filed by where they point (Name fixes… to see or undo)" in n
+    assert not any("pointing at another are filed by where they point (Fixes… to see or undo)" in n
                    for n in plan.notes)
 
 

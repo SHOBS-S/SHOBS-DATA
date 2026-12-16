@@ -266,7 +266,7 @@ def test_m2_checks_column_and_name_fixes_round_trip(app, tmp_path):
     toi = rows["TOI-2046 b → TOI-2046b"]
     assert "3 names fixed" in ip.tree.set(toi, "checks")
     assert "✔ bias + 120 s darks" in ip.tree.set(toi, "checks")
-    assert "Name fixes: 3 frames" in app.status_var.get()
+    assert "Fixes: 3 frames" in app.status_var.get()
     assert "shot here" in ip.notes.get()
     app.refresh_gates()
     assert not ip.fixes_button.instate(["disabled"])
@@ -295,7 +295,7 @@ def test_m2_name_fixes_greyed_without_fixes(app, tmp_path):
     synth.library(lib)
     ip = _ready(app, src, lib)
     app.refresh_gates()
-    assert ip.fixes_button.instate(["disabled"]) and "No name fixes" in ip.fixes_why()
+    assert ip.fixes_button.instate(["disabled"]) and "No fixes" in ip.fixes_why()
 
 
 def test_m2_untick_when_the_source_is_gone_changes_nothing_and_says_so(app, tmp_path):

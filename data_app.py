@@ -1029,12 +1029,14 @@ HEADS = {"copy": "Copy", "night": "Night", "target": "Target", "work": "Work", "
 
 class NameFixDialog:
     """M2: the lights filed by where they point, one tick per group: ticked = filed by pointing (the default),
-    unticked = filed by their OBJECT name. OK rescans when anything changed; Cancel / Escape changes nothing."""
+    unticked = filed by their OBJECT name. 1.4.0 (#7): the window is Fixes…, and lights the camera saved as flats are
+    its second part, one tick per run: ticked = filed as lights. OK rescans when anything changed (on_ok(keep), or
+    on_ok(keep, types) when the scan found lights saved as flats); Cancel / Escape changes nothing."""
 
     def __init__(self, app: "App", plan, on_ok):
         self.app, self.plan, self.on_ok = app, plan, on_ok
         w = self.win = tk.Toplevel(app)
-        w.title("Name fixes")
+        w.title("Fixes")
         w.transient(app)
         w.configure(background=style.CARD)
         body = ttk.Frame(w, style="Card.TFrame", padding=px(app, 16))
@@ -1048,20 +1050,23 @@ class NameFixDialog:
         if cut_:                                      # 1.2.0 (nit 4)
             intro.append("Some lights carry a name the camera cut short (the ASIAIR keeps 20 characters of a name): "
                          "they go to the target of the whole name, where its pointing is known to agree.")
-        intro.append("Each group is filed as the last column says; untick one to file it by its name as shot "
-                     "instead.")
+        if plan.fixes:
+            intro.append("Each group is filed as the last column says; untick one to file it by its name as shot "
+                         "instead.")
         if any(fx.library for fx in plan.fixes):      # Fable D120R4-2
             intro.append("A grayed row is already in the library as its last column says (an earlier ingest, a "
                          "merged night, or a CHECKSUM card), so it is filed the same way again and its tick cannot "
                          "be changed.")
-        ttk.Label(body, text=" ".join(intro),
-                  style="Card.TLabel", wraplength=px(app, 820), justify=tk.LEFT).pack(anchor="w", fill=tk.X)
+        if intro:
+            ttk.Label(body, text=" ".join(intro),
+                      style="Card.TLabel", wraplength=px(app, 820), justify=tk.LEFT).pack(anchor="w", fill=tk.X)
+        many = len(plan.fixes) + len(plan.type_fixes) > 6
         holder = ttk.Frame(body, style="Card.TFrame")
         holder.pack(fill=tk.BOTH, expand=True, pady=(px(app, 12), px(app, 8)))
         canvas = tk.Canvas(holder, background=style.CARD, highlightthickness=0, borderwidth=0)
         grid = ttk.Frame(canvas, style="Card.TFrame")
         win_id = canvas.create_window(0, 0, window=grid, anchor="nw")
-        if len(plan.fixes) > 6:                           # a long list scrolls instead of running off the screen
+        if many:                                          # a long list scrolls instead of running off the screen
             sb = ttk.Scrollbar(holder, orient=tk.VERTICAL, command=canvas.yview)
             canvas.configure(yscrollcommand=sb.set)
             sb.pack(side=tk.RIGHT, fill=tk.Y)
@@ -1071,20 +1076,22 @@ class NameFixDialog:
             grid.update_idletasks()
             w_, h_ = grid.winfo_reqwidth(), grid.winfo_reqheight()
             canvas.configure(scrollregion=(0, 0, w_, h_), width=w_,
-                             height=min(h_, px(app, 360)) if len(plan.fixes) > 6 else h_)
+                             height=min(h_, px(app, 360)) if many else h_)
             canvas.itemconfigure(win_id, width=w_)
         grid.bind("<Configure>", sized)
-        if len(plan.fixes) > 6:
+        if many:
             def wheel(e):
                 step_ = -1 if (getattr(e, "num", 0) == 4 or getattr(e, "delta", 0) > 0) else 1
                 canvas.yview_scroll(step_ * 3, "units")
             for ev in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
                 self.win.bind(ev, wheel, add="+")
         heads = ("Fix", "Frames", "Named", "Points at", "How far", "Filed as")
-        for c, t in enumerate(heads):
-            ttk.Label(grid, text=t, style="Bold.TLabel").grid(row=0, column=c, sticky="w", padx=px(app, 6),
-                                                              pady=(0, px(app, 4)))
+        if plan.fixes:
+            for c, t in enumerate(heads):
+                ttk.Label(grid, text=t, style="Bold.TLabel").grid(row=0, column=c, sticky="w", padx=px(app, 6),
+                                                                  pady=(0, px(app, 4)))
         self.vars = []
+        self.type_vars = []
         for r, fx in enumerate(plan.fixes, start=1):
             v = tk.BooleanVar(value=fx.on)
             self.vars.append((v, fx))
@@ -1119,8 +1126,54 @@ class NameFixDialog:
                           justify=tk.LEFT).grid(row=r, column=c, sticky="nw",
                                                                                     padx=px(app, 6),
                                                                                     pady=px(app, 3))
-        ttk.Label(body, text="A fixed frame's library copy gets the new OBJECT, with the old name kept as ORIGOBJ in "
-                             "the header. The frame on the source is never changed. Every fix goes in the ingest log.",
+        if plan.type_fixes:                               # 1.4.0 (#7): lights the camera saved as flats
+            r0 = len(plan.fixes) + 1
+            if plan.fixes:
+                ttk.Separator(grid, orient=tk.HORIZONTAL).grid(row=r0, column=0, columnspan=6, sticky="ew",
+                                                               pady=px(app, 8))
+                r0 += 1
+            ttk.Label(grid, text="Lights saved as flats", style="Bold.TLabel").grid(
+                row=r0, column=0, columnspan=6, sticky="w", padx=px(app, 6))
+            ttk.Label(grid, text="These frames are labeled Flat, but they look like lights: the ASIAIR was left in "
+                                 "Flat mode. A ticked group is filed as lights of the target in the last column; "
+                                 "untick one to keep it as flats. A group is ticked at first only when every sign "
+                                 "says lights (✔ says lights, ✖ says flat, – can't tell).",
+                      style="Card.TLabel", wraplength=px(app, 800), justify=tk.LEFT).grid(
+                row=r0 + 1, column=0, columnspan=6, sticky="w", padx=px(app, 6), pady=(px(app, 2), px(app, 6)))
+            for c, t in enumerate(("Fix", "Frames", "Signs", "", "Points at", "Filed as")):
+                if t:
+                    ttk.Label(grid, text=t, style="Bold.TLabel").grid(row=r0 + 2, column=c, sticky="w",
+                                                                      padx=px(app, 6), pady=(0, px(app, 4)))
+            for r, tx in enumerate(plan.type_fixes, start=r0 + 3):
+                v = tk.BooleanVar(value=tx.on)
+                self.type_vars.append((v, tx))
+                ttk.Checkbutton(grid, variable=v, style="Card.TCheckbutton").grid(row=r, column=0, padx=px(app, 6),
+                                                                                  sticky="nw")
+                when = ""
+                if tx.first and tx.last:
+                    lo, hi = local_hm(tx.first, tx.night_lon), local_hm(tx.last, tx.night_lon)
+                    when = f"\n{lo}–{hi}" if lo != hi else f"\n{lo}"
+                mark = {True: "✔", False: "✖", None: "–"}
+                signs = "\n".join(f"{mark[val]} {words}" for _k, val, words in tx.signs)
+                exp = f", {ingest._exp_words(tx.exptime)}" if tx.exptime is not None else ""
+                filed = tx.filed_as + ("" if tx.known else "\n(no known target there)") + (
+                    "" if tx.agree else "\n(⚠ not every sign agrees)")
+                cells = ((1, f"{ingest.nof(tx.n, 'flat')}{exp}{when}", 1),
+                         (2, signs, 2),
+                         (4, ra_dec_words(tx.ra, tx.dec) if tx.ra is not None else "not in the header", 1),
+                         (5, filed, 1))
+                for c, t, span in cells:
+                    ttk.Label(grid, text=t, style="Card.TLabel", justify=tk.LEFT).grid(
+                        row=r, column=c, columnspan=span, sticky="nw", padx=px(app, 6), pady=px(app, 3))
+        hint = []
+        if plan.fixes:
+            hint.append("A fixed frame's library copy gets the new OBJECT, with the old name kept as ORIGOBJ in the "
+                        "header.")
+        if plan.type_fixes:
+            hint.append("A flat filed as a light gets IMAGETYP Light in its library copy, with the type as shot kept "
+                        "as ORIGTYPE, OBJECT when it had none, and its file name Flat_… made Light_….")
+        hint.append("The frame on the source is never changed. Every fix goes in the ingest log.")
+        ttk.Label(body, text=" ".join(hint),
                   style="Hint.TLabel", wraplength=px(app, 820), justify=tk.LEFT).pack(anchor="w", fill=tk.X)
         btns = ttk.Frame(body, style="Card.TFrame")
         btns.pack(fill=tk.X, pady=(px(app, 12), 0))
@@ -1136,7 +1189,10 @@ class NameFixDialog:
     def ok(self):
         keep = {p for v, fx in self.vars if not v.get() and not fx.library for p in fx.paths}
         self.win.destroy()
-        self.on_ok(keep)
+        if self.plan.type_fixes:
+            self.on_ok(keep, {tx.paths[0]: bool(v.get()) for v, tx in self.type_vars})
+        else:
+            self.on_ok(keep)
 
 
 def ra_dec_words(ra: float, dec: float) -> str:
@@ -1313,15 +1369,17 @@ class IngestPage:
         self.cancel_button = ttk.Button(btns, text="Cancel", command=self.cancel)
         self.cancel_button.pack(side=tk.LEFT, padx=(px(f, 8), 0))
         app.gates.add(self.cancel_button, self.cancel_why)
-        self.fixes_button = ttk.Button(btns, text="Name fixes…", command=self.show_fixes)
+        self.fixes_button = ttk.Button(btns, text="Fixes…", command=self.show_fixes)
         self.fixes_button.pack(side=tk.LEFT, padx=(px(f, 24), 0))
         app.gates.add(self.fixes_button, self.fixes_why, "Lights filed under another name than the one they were "
-                      "shot with: named for one target but pointing at another, or a name the camera cut short")
+                      "shot with (named for one target but pointing at another, or a name the camera cut short), "
+                      "and lights the camera saved as flats")
         self.merge_button = ttk.Button(self.extras, text="Merge cut-name folders…", command=self.merge_cut)
         app.gates.add(self.merge_button, self.merge_why, "Move the nights in a folder named with a name the camera cut "
                       "short into the folder of the whole name")
         self.work_choice: dict = {}                      # (target label, night) → Work the user chose (kept over a rescan)
         self.keep_names: set = set()                     # lights the user wants filed by their name
+        self.type_choice: dict = {}                      # 1.4.0 (#7): lights saved as flats, by run: filed as lights?
         self.unticked: set = set()                       # what the user unticked (kept over a rescan): light, dark
                                                          # and bias paths; flat sets by (target, night, set key)
         self.stopped = False                             # a copy ended in an error: scan again before copying
@@ -1436,7 +1494,7 @@ class IngestPage:
 
     def scan(self, keep_choices: bool = False):
         if not keep_choices:
-            self.work_choice, self.keep_names, self.unticked = {}, set(), set()
+            self.work_choice, self.keep_names, self.unticked, self.type_choice = {}, set(), set(), {}
         src0 = self.source.get().strip()
         self.app.probe.now(src0)                             # a press: look now (the gates' answers may be old)
         self.app.probe._answer(("problem", src0, self.app.prefs.get("library") or ""),
@@ -1459,8 +1517,10 @@ class IngestPage:
         focus_tol = settings.flat_focus_steps(self.app.prefs.get("flat_focus_steps"))
         ask_vsx = getattr(self.app, "ask_vsx", None)
         keep = set(self.keep_names)
+        types = dict(self.type_choice)
         self.app.jobs.run(lambda step, cancel: ingest.scan(src, lib, style_, step, ask_vsx=ask_vsx, cancel=cancel,
-                                                           keep_names=keep, flat_focus=focus_tol),
+                                                           keep_names=keep, flat_focus=focus_tol,
+                                                           type_choice=types),
                           self.scanned_done, f"Scanning {src}", clear_status=True)
 
     def scanned_done(self, plan, exc):
@@ -1468,7 +1528,7 @@ class IngestPage:
             self.app.set_status(f"✖ The scan stopped: {exc}. Details are in {settings.log_path()}.")
             return
         self.plan = plan
-        for g in plan.groups:                            # the user's Work choices survive a rescan (Name fixes…)
+        for g in plan.groups:                            # the user's Work choices survive a rescan (Fixes…)
             w = self.work_choice.get((g.label, g.night))
             if w and g.kind == "target" and w != g.work:
                 plan.set_work(g, w)
@@ -1486,9 +1546,9 @@ class IngestPage:
             warns = sum(1 for g in plan.groups for c in g.all_checks() if c[1].startswith("⚠")) + \
                 sum(1 for g in plan.groups if g.note.startswith("⚠")) + \
                 sum(1 for n_ in plan.notes if n_.startswith("⚠"))
-            fixed = sum(len(x.paths) for x in plan.fixes if x.on)
+            fixed = sum(len(x.paths) for x in plan.fixes if x.on) + sum(x.n for x in plan.type_fixes if x.on)
             extra = (f" ⚠ {warns} to look at (notes below)." if warns else "") + \
-                (f" Name fixes: {ingest.nof(fixed, 'frame')}." if fixed else "")
+                (f" Fixes: {ingest.nof(fixed, 'frame')}." if fixed else "")
             self.app.set_status(f"Ready: {ingest.found_words(plan.groups)} found.{extra} Check "
                                 "the table, then press Copy and verify.")
         elif "Scan called off." in plan.notes:
@@ -1774,14 +1834,15 @@ class IngestPage:
                 pass
             self.work_box = None
 
-    # -- M2: name fixes
+    # -- M2: name fixes; 1.4.0 (#7): and lights saved as flats (Fixes…)
     def fixes_why(self) -> str:
         if self.app.jobs.busy:
             return "Wait for the running job to finish."
         if self.result is not None:
-            return "Done. Scan again to see the next source's name fixes."
-        if not self.plan or not self.plan.fixes:
-            return "No name fixes in this scan: every light points where its OBJECT name says."
+            return "Done. Scan again to see the next source's fixes."
+        if not self.plan or not (self.plan.fixes or self.plan.type_fixes):
+            return ("No fixes in this scan: every light points where its OBJECT name says, and no flat looks like a "
+                    "light.")
         return ""
 
     def show_fixes(self):
@@ -1855,14 +1916,17 @@ class IngestPage:
             self.app.set_status(f"✔ Merged: {ingest.nof(moved, 'file')} moved into the whole name's folder. "
                                 "Scan again.")
 
-    def fixes_chosen(self, keep: set):
-        """keep: source paths to file by their name. A change rescans the same source (flats and darks follow the new
-        rows). If the source cannot be read again now, nothing changes, and the status says so."""
+    def fixes_chosen(self, keep: set, types: dict | None = None):
+        """keep: source paths to file by their name; types (1.4.0, #7): each run of lights saved as flats, by its first
+        frame's source path, True to file it as lights. A change rescans the same source (flats and darks follow the
+        new rows). If the source cannot be read again now, nothing changes, and the status says so."""
         plan = self.plan
         if plan is None:
             return
         now = {p for fx in plan.fixes if not fx.on and not fx.library for p in fx.paths}
-        if keep == now:
+        types = dict(types or {})
+        types_now = {tx.paths[0]: tx.on for tx in plan.type_fixes}
+        if keep == now and all(types_now.get(k) == v for k, v in types.items()):
             return
         self.source.set(plan.source)
         self.app.probe.now(plan.source)
@@ -1870,9 +1934,10 @@ class IngestPage:
                                lambda: ingest.source_problem(plan.source, self.app.prefs.get("library") or ""))
         why = self.scan_why()
         if why:
-            self.app.set_status(f"✖ The source could not be read again, so the name fixes are as they were: {why}")
+            self.app.set_status(f"✖ The source could not be read again, so the fixes are as they were: {why}")
             return
         self.keep_names = set(keep)
+        self.type_choice.update(types)
         self.scan(keep_choices=True)
 
     # -- copying

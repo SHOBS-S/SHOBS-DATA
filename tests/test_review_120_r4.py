@@ -56,7 +56,7 @@ def test_r4_2_new_lights_of_a_kept_run_still_get_their_fix(tmp_path):
     assert sorted(p for x in lib_fx for p in x.paths) == sorted(four) and not any(x.on for x in lib_fx)
     assert sorted(p for x in on_fx for p in x.paths) == sorted(two)
     assert plan.kept_as_shot == 4
-    assert any(n.startswith("4 lights with a name the camera cut short are already in") and "Name fixes…" in n
+    assert any(n.startswith("4 lights with a name the camera cut short are already in") and "Fixes…" in n
                for n in plan.notes)
     assert sum(1 for s in steps if s.startswith("Looking for frames")) <= 1
     res = ingest.run(plan, replace=set())
