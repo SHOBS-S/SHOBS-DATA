@@ -24,8 +24,8 @@ The Catalog shows nothing about quality. Verdicts are seen only on this page.
 ## Checking nights
 
 1. Open **Quality check** in the sidebar. The list holds every night in your library that has lights, with its
-   verdict, or *Not checked*. The first time you open it after SHOBS-DATA starts (and after
-   **Refresh**), the library is read: the right side says *Reading the library…* and the green busy bar runs on the
+   verdict, or *Not checked*. The first time you open it, the Catalog or the Sky map after
+   SHOBS-DATA starts (and after **Refresh**), the library is read: the right side says *Reading the library…* and the green busy bar runs on the
    status strip; the list fills when the read ends, and the right side then says *Pick a night on the left.* (1.4.1).
    Only a library with no nights with lights says *No nights with lights in the library yet.*; when **Show** hides
    every night it says so (*No nights to show with Show set to Checked: change Show to see the others.*), and a read

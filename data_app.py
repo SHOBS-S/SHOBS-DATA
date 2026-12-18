@@ -2801,8 +2801,8 @@ class CataloguePage:
         else:
             self.unread_link.pack_forget()
         self._fill_unread()
-        keep = after_read and style.kind_of(self.app.status_var.get()) != "ok"
-        if self.on_page() and self.night is None and not keep:
+        keep_line = after_read and style.kind_of(self.app.status_var.get()) != "ok"
+        if self.on_page() and self.night is None and not keep_line:
             self.app.set_status(catalogue.summary(self.cat, self.shown) +
                                 f" Library read {human_time(max(0.0, time.time() - self.cat.read_at))} ago.")
         self.app.refresh_gates()
@@ -4399,6 +4399,8 @@ class QualityPage:
         if cp.cat is None:
             if not self.app.prefs.get("library"):
                 return "Choose your library first (Settings)."
+            if self.app.jobs.busy:                 # Fable 141R2-N1: Refresh waits for the running job
+                return "The library has not been read yet: press Refresh when the running job ends."
             return "The library has not been read yet: press Refresh."
         return "No nights with lights in the library yet."
 

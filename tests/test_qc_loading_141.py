@@ -159,9 +159,13 @@ def test_the_words_for_each_state():
     class Cat:
         reading, read_problem, cat = False, "", None
 
+    class Jobs:
+        busy = False
+
     class App:
         prefs: dict = {}
         catalogue_page = Cat()
+        jobs = Jobs()
 
     class Show:
         @staticmethod
@@ -175,6 +179,9 @@ def test_the_words_for_each_state():
     assert q.empty_words() == "Choose your library first (Settings)."
     App.prefs = {"library": "W:\\"}
     assert q.empty_words() == "The library has not been read yet: press Refresh."      # Fable 141-m2
+    Jobs.busy = True                                                                     # Fable 141R2-N1
+    assert q.empty_words() == "The library has not been read yet: press Refresh when the running job ends."
+    Jobs.busy = False
     Cat.reading = True
     assert q.empty_words() == "Reading the library…"
     Cat.reading, Cat.read_problem = False, "the share went away."
