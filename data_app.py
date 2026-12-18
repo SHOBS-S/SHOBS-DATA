@@ -606,8 +606,9 @@ class Jobs:
         self.label = ""
         self.page = None
         self.cancel = threading.Event()
-        # 1.2.0 (SHOBS-DATA #5): deleting the originals runs beside everything else (its two re-checks per file take
-        # minutes on a big night): it holds back only what could touch a source (Ingest) or the library choice
+        # 1.2.0 (SHOBS-DATA #5): deleting the originals runs beside everything else (1.2.0–1.4.0 read each file again
+        # first, which took minutes; 1.4.1 #8 reads nothing): it holds back only what could touch a source (Ingest) or
+        # the library choice
         self.bg_active = 0
         self.bg_cancel = threading.Event()
         self._poll()
@@ -2618,7 +2619,7 @@ class CataloguePage:
         except BaseException:
             self.reading = False
             raise
-        if getattr(self.app, "page_index", None) == QUALITY_PAGE:
+        if getattr(self.app, "page_index", None) == QUALITY_PAGE and not self.app.quality_page.tree.selection():
             self.app.quality_page.show_detail()   # #10: 'Reading the library…' from the moment it starts
 
     def on_page(self) -> bool:
@@ -2648,12 +2649,14 @@ class CataloguePage:
     def _read_done(self, cat, exc):
         if exc is not None:
             self.stale = True
-            self.read_problem = str(exc)           # #10: the Quality check page says the read failed, not 'empty'
+            # #10: the Quality check page says the read failed, not 'empty' (Fable 141-N3: never a blank reason)
+            self.read_problem = str(exc) or type(exc).__name__
             if isinstance(exc, catalogue.NotThere):
-                self.app.set_status(f"✖ {exc}.")
+                self.app.set_status(f"✖ {self.read_problem}.")
             else:
-                self.app.set_status(f"✖ Could not read the library: {exc}. Details are in {settings.log_path()}.")
-            self.fill()
+                self.app.set_status(f"✖ Could not read the library: {self.read_problem}. Details are in "
+                                    f"{settings.log_path()}.")
+            self.fill(after_read=True)
             return
         if cat is None:                            # called off (closing): read again next time
             self.stale = True
@@ -2684,7 +2687,7 @@ class CataloguePage:
                 except ledger.Unreadable as exc:
                     again.ledger, again.ledger_problem = [], str(exc)
                 self.show_night(again)
-        self.fill()
+        self.fill(after_read=True)
         if getattr(self.app, "page_index", None) == QUALITY_PAGE:
             self.app.quality_page.fill()
 
@@ -2709,7 +2712,9 @@ class CataloguePage:
         self._fill_job = None
         self.fill()
 
-    def fill(self):
+    def fill(self, after_read: bool = False):
+        """after_read (1.4.1, Fable 141-M1): a ✖ or ⚠ line on the status strip (a delete's outcome that landed while the
+        read ran, say) is kept, not replaced by the Catalog's count, so it stays on the strip as chapter 6 says."""
         t = self.tree
         keep = self.selected()
         sel = t.selection()
@@ -2796,7 +2801,8 @@ class CataloguePage:
         else:
             self.unread_link.pack_forget()
         self._fill_unread()
-        if self.on_page() and self.night is None:
+        keep = after_read and style.kind_of(self.app.status_var.get()) != "ok"
+        if self.on_page() and self.night is None and not keep:
             self.app.set_status(catalogue.summary(self.cat, self.shown) +
                                 f" Library read {human_time(max(0.0, time.time() - self.cat.read_at))} ago.")
         self.app.refresh_gates()
@@ -4376,19 +4382,24 @@ class QualityPage:
                     break
 
     def empty_words(self) -> str:
-        """With no night picked (1.4.1, #10): loading, failed and empty each say what they are (was one hedged line,
-        'No nights … yet (or the library is still being read)')."""
+        """With no night picked (1.4.1, #10): loading, failed, hidden by Show and empty each say what they are (was one
+        hedged line, 'No nights … yet (or the library is still being read)'). Fable 141: an added folder never hides
+        a read still running (m1); nights Show hides are not 'no nights' (M2); not read yet says what to do (m2)."""
+        cp = self.app.catalogue_page
+        if cp.reading and cp.cat is None:
+            return "Reading the library…"          # the green busy bar runs on the status strip meanwhile
         if self.items:
             return "Pick a night on the left."
-        cp = self.app.catalogue_page
         if cp.reading:
-            return "Reading the library…"          # the green busy bar runs on the status strip meanwhile
+            return "Reading the library…"
+        if self.library_nights() or self.outside():
+            return f"No nights to show with Show set to {self.show.get()}: change Show to see the others."
         if cp.read_problem:
             return f"The library could not be read: {cp.read_problem.rstrip('.')}. Its nights are not listed."
         if cp.cat is None:
             if not self.app.prefs.get("library"):
                 return "Choose your library first (Settings)."
-            return "The library has not been read yet."
+            return "The library has not been read yet: press Refresh."
         return "No nights with lights in the library yet."
 
     # -- the selected night

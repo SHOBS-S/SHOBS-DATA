@@ -143,6 +143,23 @@ def test_d120_2_a_kept_original_survives_a_page_change_and_is_written_down(app, 
             raise PermissionError(why)
         real_remove(path)
     monkeypatch.setattr(ingest.os, "remove", locked)
+    # Fable 141-M1: the delete (now quick) lands first and the library read the Catalog starts lands after it; the
+    # read's Catalog count must not wipe the ⚠ (it did, in about half the runs, before fill(after_read=True))
+    landed = threading.Event()
+    say_outcome = ip.deleted
+
+    def outcome_then_go(*a, **k):                        # on the main thread: the ⚠ is on the strip when it is set
+        try:
+            return say_outcome(*a, **k)
+        finally:
+            landed.set()
+    monkeypatch.setattr(ip, "deleted", outcome_then_go)
+    real_read = catalogue.read
+
+    def read_after_the_delete(lib, step=None, cancel=None):
+        assert landed.wait(30), "the delete's outcome never landed"
+        return real_read(lib, step, cancel)
+    monkeypatch.setattr(catalogue, "read", read_after_the_delete)
     app.show_page(data_app.PAGES.index("Catalog"))
     gate.set()
     assert app.jobs.wait(60)
@@ -213,10 +230,16 @@ def test_d120_16_an_old_history_reread_reason_still_shows_its_mark(app, world):
     _ingested(world)
     entry = ingest.read_ingest_log()[-1]
     old = "/ssd/Light_0001.fit"
-    ingest.note_deleted(1, entry["when"], entry["source"], kept=[(old, data_app.OLD_REREAD[1])])
+    # the two reasons exactly as 1.1.0–1.4.0 wrote them (Fable 141-N5: literal, so a typo in OLD_REREAD fails)
+    r1 = "its copy in the library read back differently from the disk just now: kept (check the library drive)"
+    r2 = ("it read differently the second time (a flaky card reader or cable?): kept, as its copy may hold the "
+          "bad read")
+    assert data_app.OLD_REREAD == (r1, r2)
+    old2 = "/ssd/Light_0002.fit"
+    ingest.note_deleted(2, entry["when"], entry["source"], kept=[(old, r1), (old2, r2)])
     app.show_history()
     text = app.log_page.detail.get("1.0", tk.END)
-    assert f"✖ Original kept: {old}" in text
+    assert f"✖ Original kept: {old}" in text and f"✖ Original kept: {old2}" in text
     app.close_history()
 
 
@@ -488,23 +511,6 @@ def test_d120_17_one_target_with_two_long_names_is_one_candidate(tmp_path):
     assert [(x.kind, x.filed_as) for x in plan.fixes] == [("cut", FULL)]
 
 
-# ---- D120-18: the timing tool ---------------------------------------------------------------------------------------
-def test_d120_18_time_rechecks_reads_gz_and_a_one_file_folder(tmp_path, capsys):
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("time_rechecks", os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "time_rechecks.py"))
-    tr = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(tr)
-    d = tmp_path / "one"
-    d.mkdir()
-    (d / "a.fits.gz").write_bytes(b"x" * 1000)
-    assert tr.files_in(str(d)) == [str(d / "a.fits.gz")]
-    assert tr.main(["t", str(d), str(d)]) == 0
-    out = capsys.readouterr().out
-    assert " 0 files" not in out and "read once, alone" in out and "Reading only" in out
-    assert out.count("   1 file ") == 2
-
-
 # ---- Fable round 2 -----------------------------------------------------------------------------------------------
 @needs_display
 @pytest.mark.parametrize("geo", ["1068x700", "1280x800"])
@@ -514,7 +520,7 @@ def test_r2_1_two_jobs_leave_the_status_line_room(app, geo):
     hold = threading.Event()
     app.jobs.run(lambda step, cancel: hold.wait(10), lambda *_a: None, "Deleting the originals", background=True)
     tok = list(app.busy_bar.jobs)[-1]
-    app.busy_bar.words(tok, "Checking each copy again and deleting the originals: 120 of 506…")
+    app.busy_bar.words(tok, "Deleting the originals: 120 of 506…")
     app.jobs.run(lambda step, cancel: hold.wait(10), lambda *_a: None, "Checking")
     tok2 = list(app.busy_bar.jobs)[-1]
     app.busy_bar.words(tok2, "Checking 2Dec26 · HD219134: frame 61 of 210…")
@@ -697,7 +703,7 @@ def test_r3_2_one_job_one_line_and_a_resize_rewraps(app):
     hold = threading.Event()
     app.jobs.run(lambda step, cancel: hold.wait(10), lambda *_a: None, "Deleting the originals", background=True)
     tok = list(app.busy_bar.jobs)[-1]
-    app.busy_bar.words(tok, "Checking each copy again and deleting the originals: 120 of 506…")
+    app.busy_bar.words(tok, "Deleting the originals: 120 of 506…")
     time.sleep(0.4)
     app.update()
     assert int(app.busy_bar.label.cget("wraplength") or 0) == 0 and "•" not in app.busy_bar.text

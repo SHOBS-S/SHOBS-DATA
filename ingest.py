@@ -3121,8 +3121,8 @@ class Cancelled(Exception):
 
 class Timer:
     """1.2.0 (SHOBS-DATA #5, 'measure first'): seconds and bytes per part of the work, for one line in data.log after
-    each copy and each delete, so every real night measures its own drives (the source, the library). Parts may be
-    added to from two threads at once (the delete reads the copy and the original side by side)."""
+    each copy, so every real night measures its own drives (the source, the library). Thread-safe (1.2.0–1.4.0's
+    delete read the copy and the original side by side; 1.4.1 #8 reads nothing at deleting, so only the copy uses it)."""
 
     def __init__(self):
         self.parts: dict[str, list] = {}

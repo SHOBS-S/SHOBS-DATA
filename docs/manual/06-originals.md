@@ -30,7 +30,7 @@ how many of each).
 
   Since you may be on another page when it ends, **the outcome is kept**: the line *Deleting the originals (ended
   21:42): …* stays in the notes under the Ingest page's table until the next scan, any original kept is listed with
-  its reason in **Kept originals…** (under the notes) and in **Ingest history…** (*✖ Original kept: …*), and
+  its reason in **Kept originals…** (under the notes) and in **Ingest history…** (*⚠ Original kept: …* when it needs you, no mark when it does not), and
   `data.log` names each one (*kept: … (…)*). A line with a ✖ or ⚠ leads with it, so it stays on the status strip
   when you change pages. If the card or drive is unplugged part way, the originals no longer there are counted (*⚠
   Deleted 120 originals from the source. 386 originals were no longer on the source (unplugged?), so they were not
@@ -55,14 +55,15 @@ the copy (that option was weighed and declined).
 Each copy and each delete writes one line to `data.log` (*copy and verify: 534 copies of 484 originals in 204.0 s
 (… source read …, library write …, read back …)*; *delete originals: 484 deleted, 0 kept of 484 in 0.5 s*). A flat
 set used by two targets is one original with a copy in each target's night, which is why the copy line can count
-more copies than the delete line counts originals: nothing was left behind. Whatever the guard finds is SHOBS-DATA
+more copies than the delete line counts originals: that alone is not files left behind (the copy line counts every
+file the copy tried, and any that failed or were kept are named on their own). Whatever the guard finds is SHOBS-DATA
 doing its job, not a failure, so it is said in plain words:
 *Deleted 290 originals from the source. 101 originals kept on the source: their library copies were moved or changed
 after the copy was proven, so SHOBS-DATA would not delete them.* Only an
 original the computer itself would not delete (in use, say) gets a ⚠, and it is still on the source.
 
-An entry in **Ingest history…** from 1.1.0 to 1.4.0 may still show *✖ Original kept: … (… read differently the
-second time …)*: that delete found a copy or original that read differently, and the advice then still stands (delete
+An entry in **Ingest history…** from 1.1.0 to 1.4.0 may still show *✖ Original kept: …* with one of the two
+reasons those versions gave, *its copy in the library read back differently from the disk just now: kept (check the library drive)* or *it read differently the second time (a flaky card reader or cable?): kept, as its copy may hold the bad read*: that delete found a copy or original that read differently, and the advice then still stands (delete
 that library copy, check the drive, card reader and cable, and ingest again from the original). 1.4.1 never gives it.
 
 What is never deleted:

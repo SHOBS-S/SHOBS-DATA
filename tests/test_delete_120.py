@@ -132,11 +132,8 @@ def test_a_shared_flat_set_is_logged_as_copies_of_originals(world):
     """16-17 Dec: 534 copies of 484 originals (one flat set filed with two targets). The copy line says both."""
     _plan, res = _ingested(world)
     copies = sum(len(v) for v in res.dests.values())
-    log = _log()
-    if copies != len(res.dests):
-        assert f"copy and verify: {copies} copies of {len(res.dests)} originals" in log
-    else:
-        assert f"copy and verify: {copies} files" in log
+    assert copies > len(res.dests)                       # the test world files one flat set with two targets
+    assert f"copy and verify: {copies} copies of {len(res.dests)} originals" in _log()
 
 
 # ---- the window: the delete in the background ----------------------------------------------------------------------

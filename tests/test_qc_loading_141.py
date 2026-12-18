@@ -73,7 +73,7 @@ def test_a_failed_read_says_so_not_empty(app, tmp_path, monkeypatch):
     lib = str(tmp_path / "W")
     os.makedirs(lib)
     gate = threading.Event()
-    _held_read(monkeypatch, gate, fail=OSError("the network share stopped answering"))
+    _held_read(monkeypatch, gate, fail=OSError("the network share stopped answering."))
     q = _open_quality(app, lib)
     assert q.summary.get() == "Reading the library…"
     gate.set()
@@ -84,7 +84,7 @@ def test_a_failed_read_says_so_not_empty(app, tmp_path, monkeypatch):
     words = q.summary.get()
     assert words.startswith("The library could not be read: ") and "network share stopped answering" in words
     assert "No nights" not in words and "Reading" not in words
-    assert words.count(".") == 2                                  # no doubled full stop from the error's own '.'
+    assert words.count(".") == 2 and ".." not in words           # the error's own '.' is not doubled (Fable 141-N4)
 
 
 @needs_display
@@ -105,8 +105,55 @@ def test_a_good_read_after_a_failed_one_clears_the_failure(app, tmp_path, monkey
     assert len(q.items) == 1 and q.summary.get() == "Pick a night on the left."
 
 
-def test_no_library_set_points_to_settings(tmp_path):
-    """The words with no library chosen (no window needed: the method reads only the pages' state)."""
+@needs_display
+def test_a_read_failing_with_no_words_still_names_it(app, tmp_path, monkeypatch):
+    """Fable 141-N3: an error with no message (KeyError()) still says the read failed, never 'not read yet'."""
+    lib = str(tmp_path / "W")
+    os.makedirs(lib)
+    gate = threading.Event()
+    gate.set()
+    _held_read(monkeypatch, gate, fail=KeyError())
+    q = _open_quality(app, lib)
+    assert app.jobs.wait(60)
+    app.update()
+    assert q.summary.get().startswith("The library could not be read: KeyError.")
+    assert "library: KeyError." in app.status_var.get()
+
+
+@needs_display
+def test_nights_hidden_by_show_are_not_no_nights(app, tmp_path):
+    """Fable 141-M2: a library with a night that Show hides says so, never 'No nights … yet'."""
+    lib, _folder = _library_with_nights(tmp_path)
+    q = _open_quality(app, lib)
+    assert app.jobs.wait(60)
+    app.update()
+    q.show.set("Checked")
+    q.fill(load=False)
+    app.update()
+    assert not q.items and q.library_nights()
+    assert q.summary.get() == "No nights to show with Show set to Checked: change Show to see the others."
+
+
+@needs_display
+def test_an_added_folder_does_not_hide_the_read(app, tmp_path, monkeypatch):
+    """Fable 141-m1: with a folder added by hand listed, a first read still says 'Reading the library…'."""
+    lib, _folder = _library_with_nights(tmp_path)
+    added = tmp_path / "elsewhere"
+    added.mkdir()
+    app.prefs["qc_outside"] = [str(added)]
+    gate = threading.Event()
+    _held_read(monkeypatch, gate)
+    q = _open_quality(app, lib)
+    assert q.items and app.catalogue_page.reading
+    assert q.summary.get() == "Reading the library…"
+    gate.set()
+    assert app.jobs.wait(60)
+    app.update()
+    assert q.summary.get() == "Pick a night on the left."
+
+
+def test_the_words_for_each_state():
+    """Every state's words (no window needed: the method reads only the pages' state)."""
     import data_app
 
     class Cat:
@@ -116,13 +163,28 @@ def test_no_library_set_points_to_settings(tmp_path):
         prefs: dict = {}
         catalogue_page = Cat()
 
+    class Show:
+        @staticmethod
+        def get():
+            return "Not checked"
+
     q = data_app.QualityPage.__new__(data_app.QualityPage)
-    q.app, q.items = App(), {}
+    q.app, q.items, q.show = App(), {}, Show()
+    q.library_nights = lambda: []
+    q.outside = lambda: []
     assert q.empty_words() == "Choose your library first (Settings)."
-    App.prefs = {"library": str(tmp_path)}
-    assert q.empty_words() == "The library has not been read yet."
+    App.prefs = {"library": "W:\\"}
+    assert q.empty_words() == "The library has not been read yet: press Refresh."      # Fable 141-m2
     Cat.reading = True
     assert q.empty_words() == "Reading the library…"
+    Cat.reading, Cat.read_problem = False, "the share went away."
+    assert q.empty_words() == "The library could not be read: the share went away. Its nights are not listed."
+    Cat.read_problem, Cat.cat = "", object()
+    assert q.empty_words() == "No nights with lights in the library yet."
+    q.library_nights = lambda: ["a night"]
+    assert q.empty_words() == "No nights to show with Show set to Not checked: change Show to see the others."
+    q.items = {"i1": {}}
+    assert q.empty_words() == "Pick a night on the left."
 
 
 if __name__ == "__main__":

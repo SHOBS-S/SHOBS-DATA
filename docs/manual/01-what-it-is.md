@@ -85,8 +85,8 @@ New in 1.1.0 (the four-app review; chapters 2 to 14):
 - **Safer with darks, bias and the originals.** Scan waits for the library drive, and a library that changed between
   Scan and Copy stops the copy (scan again), so dark and bias sets never mix and a night never lands in a second
   target folder. A dark or bias set shot at another gain, offset, binning or temperature is never replaced without
-  asking. Before an original is deleted, its library copy and the original are each read again from the disk and must
-  still match.
+  asking. Before an original was deleted, its library copy and the original were each read again from the disk and
+  had to still match (until 1.4.1, which reads nothing again at deleting: chapter 6).
 - **The Quality check page groups nights by Night or by Target**, as the Catalog does; ticking a heading's box ticks
   every night under it. The verdict is a plain word in its own color (**Worth reducing**, **Marginal**, **Not worth
   reducing**), the same words SHOBS-P and SHOBS-FLUX show; a short clear run (3 frames for an AAVSO point, 12 long
@@ -102,8 +102,8 @@ New in 1.1.0 (the four-app review; chapters 2 to 14):
 New in 1.2.0 (chapters 4, 6, 8 and 11):
 
 - **Deleting the originals runs in the background.** You can use the Catalog, the Quality check and Settings while
-  it runs. Each copy and its original are still read again before anything is deleted, now side by side, so each file
-  takes as long as the slower drive. **Cancel** stops it between files, and the outcome stays on the Ingest page
+  it runs. Each copy and its original were still read again before anything was deleted, now side by side, so each
+  file took as long as the slower drive (until 1.4.1, which reads nothing again at deleting). **Cancel** stops it between files, and the outcome stays on the Ingest page
   (**Kept originals…**) and in **Ingest history…** (chapter 6).
 - **A name the camera cut short.** The ASIAIR keeps only 20 characters of a target's name; those lights are filed
   with the whole name, their library copies get the whole name as OBJECT, and a folder left under the cut name can be
