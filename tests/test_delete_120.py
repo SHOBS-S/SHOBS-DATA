@@ -1,5 +1,6 @@
-"""SHOBS-DATA #5 (1.2.0): deleting the originals keeps both re-checks (the library copy read again, the original read
-a second time), but reads them side by side and runs in the background; every copy and delete logs its timings."""
+"""SHOBS-DATA #5 (1.2.0): deleting the originals runs in the background; every copy and delete logs its timings.
+1.4.1 (#8, John 18 Dec 2026): nothing is read again at deleting; the copy step's check is the only one. The cheap
+guards stay: each copy still there at its proven size, not the original itself, the source still there, Stop."""
 from __future__ import annotations
 
 import os
@@ -46,42 +47,23 @@ def test_copy_logs_its_timings(world):
     assert "copy and verify:" in log and "source read" in log and "library write" in log and "MB/s" in log
 
 
-def test_delete_keeps_both_rechecks_and_logs_timings(world):
+def test_delete_reads_nothing_again_and_logs(world, monkeypatch):
     _plan, res = _ingested(world)
     paths = list(res.verified_sources)
-    n, kept = ingest.delete_originals(paths, res.dests, sizes=res.sizes, copy_sums=res.copy_sums,
-                                      orig_sums=res.orig_sums)
+
+    def never(*_a, **_k):
+        raise AssertionError("a file was read again at deleting (#8: the copy's check is the only one)")
+    monkeypatch.setattr(ingest, "sha256_file", never)
+    monkeypatch.setattr(ingest, "original_sum", never)
+    n, kept = ingest.delete_originals(paths, res.dests, sizes=res.sizes)
     assert n == len(paths) and not kept
     log = _log()
-    assert "delete originals:" in log and "copies read again" in log and "originals read again" in log
+    assert "delete originals:" in log and "read again" not in log
 
 
-def test_reads_run_side_by_side(world, monkeypatch):
-    """The copy and the original of one file are being read at the same moment."""
-    _plan, res = _ingested(world)
-    paths = list(res.verified_sources)[:3]
-    now, most = [0], [0]
-    lock = threading.Lock()
-    real = ingest.sha256_file
-
-    def slow(path, cancel=None, timer=None, part=""):
-        with lock:
-            now[0] += 1
-            most[0] = max(most[0], now[0])
-        time.sleep(0.05)
-        try:
-            return real(path, cancel, timer, part)
-        finally:
-            with lock:
-                now[0] -= 1
-    monkeypatch.setattr(ingest, "sha256_file", slow)
-    n, kept = ingest.delete_originals(paths, res.dests, sizes=res.sizes, copy_sums=res.copy_sums,
-                                      orig_sums=res.orig_sums)
-    assert n == 3 and not kept
-    assert most[0] == 2
-
-
-def test_a_bad_copy_still_keeps_its_original(world):
+def test_the_accepted_risk_a_copy_changed_in_place_is_not_caught_here(world):
+    """Recorded on purpose (#8): a copy that changed on the disk at the same size is not caught at deleting. The
+    copy step's read-back is the one check; the disk-true read-back (option A) was declined."""
     _plan, res = _ingested(world)
     p = list(res.verified_sources)[0]
     c = res.dests[p][0]
@@ -90,37 +72,34 @@ def test_a_bad_copy_still_keeps_its_original(world):
         b = fh.read(1)
         fh.seek(-1, os.SEEK_END)
         fh.write(bytes([b[0] ^ 1]))
-    n, kept = ingest.delete_originals([p], res.dests, sizes=res.sizes, copy_sums=res.copy_sums,
-                                      orig_sums=res.orig_sums)
-    assert n == 0 and kept == [(p, ingest.REREAD_COPY)] and os.path.isfile(p)
+    n, kept = ingest.delete_originals([p], res.dests, sizes=res.sizes)
+    assert n == 1 and not kept and not os.path.exists(p)
 
 
-def test_a_changed_original_is_kept(world):
+def test_a_copy_cut_short_keeps_its_original(world):
     _plan, res = _ingested(world)
     p = list(res.verified_sources)[0]
-    with open(p, "r+b") as fh:
-        fh.seek(-1, os.SEEK_END)
-        b = fh.read(1)
-        fh.seek(-1, os.SEEK_END)
-        fh.write(bytes([b[0] ^ 1]))
-    n, kept = ingest.delete_originals([p], res.dests, sizes=res.sizes, copy_sums=res.copy_sums,
-                                      orig_sums=res.orig_sums)
-    assert n == 0 and kept == [(p, ingest.REREAD_ORIG)] and os.path.isfile(p)
+    c = res.dests[p][0]
+    with open(c, "r+b") as fh:
+        fh.truncate(os.path.getsize(c) - 1)
+    n, kept = ingest.delete_originals([p], res.dests, sizes=res.sizes)
+    assert n == 0 and kept == [(p, data_app.GUARD)] and os.path.isfile(p)
 
 
-def test_unreadable_copy_keeps_the_original(world, monkeypatch):
+def test_a_missing_copy_keeps_its_original(world):
     _plan, res = _ingested(world)
     p = list(res.verified_sources)[0]
-    real = ingest.sha256_file
+    os.remove(res.dests[p][0])
+    n, kept = ingest.delete_originals([p], res.dests, sizes=res.sizes)
+    assert n == 0 and kept == [(p, data_app.GUARD)] and os.path.isfile(p)
 
-    def bad(path, cancel=None, timer=None, part=""):
-        if path in res.dests[p]:
-            raise OSError("the drive went away")
-        return real(path, cancel, timer, part)
-    monkeypatch.setattr(ingest, "sha256_file", bad)
-    n, kept = ingest.delete_originals([p], res.dests, sizes=res.sizes, copy_sums=res.copy_sums,
-                                      orig_sums=res.orig_sums)
-    assert n == 0 and "could not be read again" in kept[0][1] and os.path.isfile(p)
+
+def test_the_original_itself_is_never_its_own_copy(world):
+    _plan, res = _ingested(world)
+    p = list(res.verified_sources)[0]
+    dests = {p: [p]}
+    n, kept = ingest.delete_originals([p], dests, sizes={p: os.path.getsize(p)})
+    assert n == 0 and kept == [(p, data_app.GUARD)] and os.path.isfile(p)
 
 
 def test_stop_keeps_the_rest(world):
@@ -132,10 +111,32 @@ def test_stop_keeps_the_rest(world):
     def step(_t):
         seen.append(1)
         cancel.set()                                   # called off as the first file starts
-    n, kept = ingest.delete_originals(paths, res.dests, step=step, cancel=cancel, sizes=res.sizes,
-                                      copy_sums=res.copy_sums, orig_sums=res.orig_sums)
-    assert n == 0 and len(kept) == len(paths) and all(w == "not deleted: stopped" for _p, w in kept)
-    assert all(os.path.isfile(p) for p in paths)
+    n, kept = ingest.delete_originals(paths, res.dests, step=step, cancel=cancel, sizes=res.sizes)
+    # 1.4.1 (#8): with nothing read first, the file under way is finished ('Stopping the delete after the current
+    # file'), and every one after it stays
+    assert n == 1 and not os.path.exists(paths[0])
+    assert len(kept) == len(paths) - 1 and all(w == "not deleted: stopped" for _p, w in kept)
+    assert all(os.path.isfile(p) for p in paths[1:])
+
+
+def test_stop_before_the_start_deletes_nothing(world):
+    _plan, res = _ingested(world)
+    paths = list(res.verified_sources)
+    cancel = threading.Event()
+    cancel.set()
+    n, kept = ingest.delete_originals(paths, res.dests, cancel=cancel, sizes=res.sizes)
+    assert n == 0 and len(kept) == len(paths) and all(os.path.isfile(p) for p in paths)
+
+
+def test_a_shared_flat_set_is_logged_as_copies_of_originals(world):
+    """16-17 Dec: 534 copies of 484 originals (one flat set filed with two targets). The copy line says both."""
+    _plan, res = _ingested(world)
+    copies = sum(len(v) for v in res.dests.values())
+    log = _log()
+    if copies != len(res.dests):
+        assert f"copy and verify: {copies} copies of {len(res.dests)} originals" in log
+    else:
+        assert f"copy and verify: {copies} files" in log
 
 
 # ---- the window: the delete in the background ----------------------------------------------------------------------
@@ -240,3 +241,11 @@ def test_cancel_stops_the_background_delete(app, world, monkeypatch):
     assert app.jobs.wait(30)
     assert os.path.isfile(os.path.join(src, "Autorun", "Dark", "Dark_120.0s_0000.fit"))   # nothing deleted
     assert "stopped" in app.status_var.get().lower() or "kept" in app.status_var.get().lower()
+
+
+def test_the_busy_bar_words_say_deleting(world):
+    _plan, res = _ingested(world)
+    seen = []
+    ingest.delete_originals(list(res.verified_sources), res.dests, step=seen.append, sizes=res.sizes)
+    assert seen and all(t.startswith("Deleting the originals: ") for t in seen)
+    assert seen[-1] == f"Deleting the originals: {len(res.verified_sources)} of {len(res.verified_sources)}"

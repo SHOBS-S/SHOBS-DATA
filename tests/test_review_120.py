@@ -83,14 +83,6 @@ def _start_held_delete(app, world, monkeypatch, gate):
     return ip
 
 
-def _flip_last_byte(path):
-    with open(path, "r+b") as fh:
-        fh.seek(-1, os.SEEK_END)
-        b = fh.read(1)
-        fh.seek(-1, os.SEEK_END)
-        fh.write(bytes([b[0] ^ 1]))
-
-
 # ---- D120-1: Cancel stops the delete whatever else runs ---------------------------------------------------------------
 @needs_display
 def test_d120_1_cancel_during_a_library_read_stops_the_delete(app, world, monkeypatch):
@@ -139,37 +131,43 @@ def test_d120_1_cancel_is_greyed_for_another_pages_job(app, world):
 
 # ---- D120-2: the delete's outcome is kept --------------------------------------------------------------------------
 @needs_display
-def test_d120_2_a_bad_copy_survives_a_page_change_and_is_written_down(app, world, monkeypatch):
+def test_d120_2_a_kept_original_survives_a_page_change_and_is_written_down(app, world, monkeypatch):
     gate = threading.Event()
     ip = _start_held_delete(app, world, monkeypatch, gate)
     victim = list(ip.result.verified_sources)[0]
-    _flip_last_byte(ip.result.dests[victim][0])
+    real_remove = os.remove
+    why = "Access is denied"                             # 1.4.1 (#8): no re-read ✖ now; a failed delete gives the ⚠
+
+    def locked(path):
+        if path == victim:
+            raise PermissionError(why)
+        real_remove(path)
+    monkeypatch.setattr(ingest.os, "remove", locked)
     app.show_page(data_app.PAGES.index("Catalog"))
     gate.set()
     assert app.jobs.wait(60)
     line = app.status_var.get()
-    assert line.startswith("✖ ") and line.count("✖") == 1
+    assert line.startswith("⚠ ") and "✖" not in line
     app.show_page(data_app.PAGES.index("Quality check"))
     app.jobs.wait(30)
-    assert app.status_var.get().startswith("✖ ")          # not wiped as a plain line
+    assert app.status_var.get().startswith("⚠ ")          # not wiped as a plain line
     notes = ip.notes.get()
     assert data_app.DELETE_NOTE in notes and "Kept originals…" in notes and ip.delete_kept[0][0] == victim
     assert ip.kept_button.winfo_manager()                 # the list window's button is shown
     log = open(settings.log_path(), encoding="utf-8").read()
-    assert f"kept: {victim}" in log and ingest.REREAD_COPY in log
+    assert f"kept: {victim}" in log and why in log
     entry = ingest.read_ingest_log()[-1]
-    assert entry["kept_originals"] == [[victim, ingest.REREAD_COPY]]
+    assert entry["kept_originals"] == [[victim, why]]
     app.show_history()
     text = app.log_page.detail.get("1.0", tk.END)
-    assert "✖ Original kept:" in text and victim in text
+    assert "⚠ Original kept:" in text and victim in text
     app.close_history()
     ip.show_notes()                                       # a later redraw of the notes keeps the outcome
     assert data_app.DELETE_NOTE in ip.notes.get()
 
 
 def test_d120_2_the_worst_mark_leads_the_line():
-    k = [("a", ingest.REREAD_COPY)]
-    assert data_app.delete_words(17, k).startswith("✖ Deleted 17 originals")
+    assert data_app.delete_words(17, [("a", data_app.GUARD)]).startswith("Deleted 17 originals")
     assert data_app.delete_words(3, [("p", "Access is denied")]).startswith("⚠ Deleted 3 originals")
     assert data_app.delete_words(2, []) == "✔ Deleted 2 originals from the source."
 
@@ -179,8 +177,7 @@ def test_d120_14_gone_from_the_source_is_counted(world):
     _plan, res = _ingested(world)
     paths = list(res.verified_sources)
     os.remove(paths[0])                                  # as if the card was pulled before this file
-    n, kept = ingest.delete_originals(paths, res.dests, sizes=res.sizes, copy_sums=res.copy_sums,
-                                      orig_sums=res.orig_sums)
+    n, kept = ingest.delete_originals(paths, res.dests, sizes=res.sizes)
     assert n == len(paths) - 1 and kept == [(paths[0], ingest.GONE)]
     s = data_app.delete_words(n, kept)
     assert s.startswith("⚠ ") and "✔" not in s and "no longer on the source" in s
@@ -208,20 +205,19 @@ def test_d120_15_both_jobs_show_and_ingest_is_reachable(app, world, monkeypatch)
 
 
 # ---- D120-16: the delete's edge cases ------------------------------------------------------------------------------
-def test_d120_16_bad_copy_is_said_even_when_the_original_cannot_be_read(world, monkeypatch):
-    _plan, res = _ingested(world)
-    p = list(res.verified_sources)[0]
-    _flip_last_byte(res.dests[p][0])
-    real = ingest.original_sum
-
-    def bad(path, *a, **k):
-        if path == p:
-            raise OSError("card reader hiccup")
-        return real(path, *a, **k)
-    monkeypatch.setattr(ingest, "original_sum", bad)
-    n, kept = ingest.delete_originals([p], res.dests, sizes=res.sizes, copy_sums=res.copy_sums,
-                                      orig_sums=res.orig_sums)
-    assert n == 0 and kept == [(p, ingest.REREAD_COPY)]
+@needs_display
+def test_d120_16_an_old_history_reread_reason_still_shows_its_mark(app, world):
+    """1.4.1 (#8): no delete gives the old re-read reasons now, but Ingest history entries from 1.1.0–1.4.0 that hold
+    one still show it with its ✖."""
+    assert not hasattr(ingest, "REREAD_COPY") and not hasattr(ingest, "REREAD_ORIG")
+    _ingested(world)
+    entry = ingest.read_ingest_log()[-1]
+    old = "/ssd/Light_0001.fit"
+    ingest.note_deleted(1, entry["when"], entry["source"], kept=[(old, data_app.OLD_REREAD[1])])
+    app.show_history()
+    text = app.log_page.detail.get("1.0", tk.END)
+    assert f"✖ Original kept: {old}" in text
+    app.close_history()
 
 
 def test_d120_16_an_unexpected_error_still_reports_what_was_deleted(world, monkeypatch):
@@ -237,7 +233,7 @@ def test_d120_16_an_unexpected_error_still_reports_what_was_deleted(world, monke
         real(path)
     monkeypatch.setattr(ingest.os, "remove", boom)
     with pytest.raises(RuntimeError) as got:
-        ingest.delete_originals(paths, res.dests, sizes=res.sizes, copy_sums=res.copy_sums, orig_sums=res.orig_sums)
+        ingest.delete_originals(paths, res.dests, sizes=res.sizes)
     assert got.value.deleted == 2
     log = open(settings.log_path(), encoding="utf-8").read()
     assert "delete originals: 2 deleted" in log and "stopped by an error after 2 deleted" in log
@@ -657,8 +653,7 @@ def test_r2_9_a_stopped_delete_is_counted_in_history(world):
     paths = list(res.verified_sources)
     cancel = threading.Event()
     cancel.set()
-    n, kept = ingest.delete_originals(paths, res.dests, cancel=cancel, sizes=res.sizes, copy_sums=res.copy_sums,
-                                      orig_sums=res.orig_sums)
+    n, kept = ingest.delete_originals(paths, res.dests, cancel=cancel, sizes=res.sizes)
     entry = ingest.read_ingest_log()[-1]
     ingest.note_deleted(n, entry["when"], entry["source"], kept=kept, stopped=True)
     e = ingest.read_ingest_log()[-1]

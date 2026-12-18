@@ -19,8 +19,8 @@ chapter 4).
 The ✖ line under the table gives the reason. *pixel data cut short* or *no END card* usually means the original
 itself is damaged (a full SSD, a pulled cable): try opening the original in another program. *the copy read back
 differs from the original* means the copy went wrong: run the ingest again; a frame that keeps failing may point at
-the library drive. An original kept at deleting because *it or its copy read differently the second time* (chapter 6)
-points the same way: at the drive, the card reader or the cable.
+the library drive. An original kept at deleting (in an Ingest history entry from 1.1.0 to 1.4.0) because *it or its
+copy read differently the second time* (chapter 6) points the same way: at the drive, the card reader or the cable.
 
 ## A target went to the wrong folder
 

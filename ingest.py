@@ -3283,8 +3283,8 @@ def copy_verified(src: str, dst: str, cancel=None, fix: tuple | None = None,
     the fixed bytes (its pixel data proven identical to the original's). 1.4.0 (#7): ("", "", (IMAGETYP, IMAGETYP as
     shot, OBJECT to add)) sets the frame type instead (a light the camera saved as a flat).
     proof (1.1.0, Fable review DATA-5): filled with "copy", the SHA-256 the library copy must have, and "orig", the
-    SHA-256 of the original as original_sum() reads it, so the copy and the original can each be read again from
-    the disk just before the original is deleted (delete_originals)."""
+    SHA-256 of the original as original_sum() reads it. 1.4.1 (#8): delete_originals no longer reads either again,
+    so nothing outside the tests uses proof now."""
     proof = proof if proof is not None else {}
     if fix:
         return _copy_fixed(src, dst, fix, cancel, proof)
@@ -3704,8 +3704,6 @@ class Result:
     files_failed: int = 0
     stale: str = ""                                       # 1.1.0 (DATA-1): the library changed since the scan
     logged: tuple = ("", "")                              # 1.1.0 (DATA-14): (when, source) of its Ingest history entry
-    copy_sums: dict = field(default_factory=dict)         # 1.1.0 (DATA-5): library file → the SHA-256 it was proven at
-    orig_sums: dict = field(default_factory=dict)         # 1.1.0 (DATA-5): original → its SHA-256 (original_sum)
 
     @property
     def verified(self) -> int:
@@ -3829,9 +3827,6 @@ def run(plan: Plan, step=None, cancel=None, replace: set | None = None, group_do
             t_file = time.perf_counter()
             state, why = copy_verified(f.path, dst, cancel, fix, proof, timer)
             timer.add("in all", time.perf_counter() - t_file, f.size or 0)
-            if state != "failed" and proof.get("copy"):
-                res.copy_sums[dst] = proof["copy"]
-                res.orig_sums[f.path] = proof["orig"]
             if state == "failed":
                 res.failed.append((f.path, why))
                 g.failed += 1
@@ -3877,7 +3872,11 @@ def run(plan: Plan, step=None, cancel=None, replace: set | None = None, group_do
         res.files_failed = len(bad)
         res.seconds = time.time() - t0
         if timer.parts:
-            settings.log(f"copy and verify: {n} files in {res.seconds:.1f} s ({timer.words()})")
+            # 1.4.1 (#8): a flat set two targets share is one original with two copies; say both counts, so the
+            # delete line's smaller number (originals) is not taken for files left behind (16-17 Dec: 534 / 484)
+            uniq = len({f.path for _g, f in todo})
+            what = f"{n} files" if uniq == n else f"{n} copies of {uniq} originals"
+            settings.log(f"copy and verify: {what} in {res.seconds:.1f} s ({timer.words()})")
         # a dark or bias set kept out or not moved in: the dark check says what the library really has now
         out = {id(g) for g in plan.groups if g.kind in ("darks", "bias")
                and (g.state.startswith("Skipped") or g.state.startswith("✖") or not g.on)}
@@ -3952,8 +3951,6 @@ def _finish_group(plan: Plan, g: Group, res: Result, step, placed: list) -> None
             if os.path.exists(final) and not _identical(dst, final):
                 raise OSError(f"{os.path.basename(final)} is there and differs")
             os.replace(dst, final)
-            if dst in res.copy_sums:
-                res.copy_sums[final] = res.copy_sums.pop(dst)
             moved.append((src, final, state, size))
         except OSError as exc:
             trouble = str(exc)
@@ -4152,34 +4149,25 @@ def original_sum(p: str, cancel=None, timer: "Timer | None" = None, part: str = 
     return sha256_file(p, cancel, timer, part)
 
 
-REREAD_COPY = "its copy in the library read back differently from the disk just now: kept (check the library drive)"
-REREAD_ORIG = ("it read differently the second time (a flaky card reader or cable?): kept, as its copy may hold the "
-               "bad read")
 GONE = "no longer on the source (the card or drive unplugged?): not deleted by SHOBS-DATA"
 STOPPED = "not deleted: stopped"
 
 
 def delete_originals(paths: list[str], dests: dict | None = None, step=None, cancel=None,
-                     sizes: dict | None = None, copy_sums: dict | None = None,
-                     orig_sums: dict | None = None) -> tuple[int, list]:
+                     sizes: dict | None = None) -> tuple[int, list]:
     """Delete the source files whose copies are proven (Result.verified_sources). Just before each delete, every copy
     of it (dests) must still be in the library at its proven size (sizes; else the original's size), and must not be
     the original itself; a file that fails that check is kept. Stops between files on cancel.
-    1.1.0 (Fable review DATA-5): with copy_sums and orig_sums (Result.copy_sums / orig_sums) each copy is read again
-    from the library and the original read a second, separate time, and both must still give the SHA-256 the copy was
-    proven at: the copy's first read-back may have come from the computer's memory, and one bad read of the original
-    would have been copied faithfully. Returns (deleted, [(path, why) kept])."""
+    1.4.1 (SHOBS-DATA #8, John 18 Dec 2026): nothing is read again here. The copy step's check (the read-back's
+    SHA-256 against the original's, the size, the FITS check, fsync) is the only one. Accepted on purpose: that
+    read-back may come from the computer's memory, so it proves the bytes written, not the bytes on the disk (the
+    disk-true read-back at ingest, option A, was offered and declined). 1.1.0–1.4.0 read each copy and the original
+    again here (DATA-5, #5), which cost ~2.5 min a night. Returns (deleted, [(path, why) kept])."""
     kept, state = [], {"deleted": 0}
     uniq = list(dict.fromkeys(paths))
-    timer = Timer()
     t_all = time.perf_counter()
-    # 1.2.0 (SHOBS-DATA #5): the copy (on the library drive) and the original (on the source) are read again side by
-    # side, each on its own thread, so a file's two re-checks take as long as the slower drive, not both one after the
-    # other. Both checks are kept exactly as they were (John: no process workarounds).
-    from concurrent.futures import ThreadPoolExecutor
-    pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="recheck")
     try:
-        _delete_each(uniq, dests, step, cancel, sizes, copy_sums, orig_sums, kept, timer, pool, state)
+        _delete_each(uniq, dests, step, cancel, sizes, kept, state)
     except BaseException as exc:
         # 1.2.0 (Fable D120-16): an unexpected error still reports what was done before it (the app marks the
         # Ingest history with it); the files not reached stay on the source
@@ -4192,23 +4180,22 @@ def delete_originals(paths: list[str], dests: dict | None = None, step=None, can
                      f"{len(uniq) - state['deleted'] - len(done_with)} not reached stay on the source")
         raise
     finally:
-        pool.shutdown(wait=True)
         if uniq:
             settings.log(f"delete originals: {state['deleted']} deleted, {len(kept)} kept of {len(uniq)} in "
-                         f"{time.perf_counter() - t_all:.1f} s ({timer.words() or 'nothing read again'})")
+                         f"{time.perf_counter() - t_all:.1f} s")
             # 1.2.0 (Fable D120-2): every original kept, with its reason, so the log says which and why
             for p, why in kept:
                 settings.log(f"  kept: {p}  ({why})")
     return state["deleted"], kept
 
 
-def _delete_each(uniq, dests, step, cancel, sizes, copy_sums, orig_sums, kept, timer, pool, state) -> None:
+def _delete_each(uniq, dests, step, cancel, sizes, kept, state) -> None:
     for i, p in enumerate(uniq):
         if cancel is not None and cancel.is_set():
             kept.extend((q, STOPPED) for q in uniq[i:])
             break
         if step and (i % 10 == 0 or i == len(uniq) - 1):
-            step(f"Checking each copy again and deleting the originals: {i + 1} of {len(uniq)}")
+            step(f"Deleting the originals: {i + 1} of {len(uniq)}")
         try:
             size = os.path.getsize(p)
         except FileNotFoundError:                      # 1.2.0 (Fable D120-14): counted, never a silent ✔
@@ -4229,35 +4216,6 @@ def _delete_each(uniq, dests, step, cancel, sizes, copy_sums, orig_sums, kept, t
             if not ok:
                 kept.append((p, "its copy in the library is not where it was proven"))
                 continue
-        if copy_sums is not None or orig_sums is not None:
-            f_copy = pool.submit(lambda: [sha256_file(c, cancel, timer, "copies read again") for c in copies])
-            f_orig = pool.submit(original_sum, p, cancel, timer, "originals read again")
-            outcome = []
-            for fut in (f_copy, f_orig):              # wait for both, whatever the first one did
-                try:
-                    outcome.append(("ok", fut.result()))
-                except Cancelled:
-                    outcome.append(("stop", None))
-                except (OSError, EOFError, zlib.error) as exc:
-                    outcome.append(("err", exc))
-            if any(k == "stop" for k, _v in outcome):
-                kept.extend((q, STOPPED) for q in uniq[i:])
-                break
-            # 1.2.0 (Fable D120-16): a copy that read back wrong is said first, whatever the original did (the
-            # library copy is the one that may be bad)
-            if outcome[0][0] == "ok" and any(got != (copy_sums or {}).get(c)
-                                             for c, got in zip(copies, outcome[0][1])):
-                kept.append((p, REREAD_COPY))
-                continue
-            err = next((v for k, v in outcome if k == "err"), None)
-            if err is not None:
-                kept.append((p, f"could not be read again ({err})"))
-                continue
-            sum_o = outcome[1][1]
-            if sum_o != (orig_sums or {}).get(p):
-                kept.append((p, REREAD_ORIG))
-                continue
-        t0 = time.perf_counter()
         try:
             os.remove(p)
             state["deleted"] += 1
@@ -4265,4 +4223,3 @@ def _delete_each(uniq, dests, step, cancel, sizes, copy_sums, orig_sums, kept, t
             kept.append((p, GONE))
         except OSError as exc:
             kept.append((p, str(exc)))
-        timer.add("deleting", time.perf_counter() - t0)

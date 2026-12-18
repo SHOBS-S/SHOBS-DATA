@@ -431,7 +431,8 @@ For every frame:
 2. The copy's **size** must match the original's.
 3. The copy is **read back** whole and its **SHA-256 checksum** must match the original's, read as it was copied.
    (This read-back can come from the computer's memory rather than the drive, so it proves what was sent to the
-   drive. What the drive kept is proven again before any original is deleted: chapter 6.)
+   drive, not what the drive kept. From 1.4.1 this is the **only** check of the copy: nothing is read again before an
+   original is deleted. Chapter 6 says why.)
 4. Its **header** must read to its END card, and its **pixel data** must be all there (the size BITPIX and NAXIS
    promise) and **decode** (Astropy). Astropy's warnings (a stray non-ASCII character in a header value, say) do not
    fail a frame: by then the copy is proven identical to the original byte for byte.

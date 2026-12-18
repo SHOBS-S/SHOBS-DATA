@@ -139,45 +139,30 @@ def test_data4_loose_darks_and_flats_are_not_lights(tmp_path):
     assert len(qc.light_files([str(lights)], by_header=False)) == 1     # a Lights folder: every file, by place
 
 
-# ---- DATA-5: before an original is deleted, its copy and the original are read again --------------------------------
-def test_data5_a_copy_changed_on_disk_keeps_its_original(world):
+# ---- DATA-5 (1.1.0), retired by #8 (1.4.1): nothing is read again at deleting, only the guards stay -----------------
+def test_data5_a_copy_cut_short_on_disk_keeps_its_original(world):
     src, lib = world
     plan = ingest.scan(src, lib, ask_vsx=no_vsx)
     res = ingest.run(plan, replace={g.label for g in plan.replacements()})
-    assert res.copy_sums and set(res.orig_sums) >= set(res.verified_sources)
     victim = res.verified_sources[0]
     copy = res.dests[victim][0]
-    with open(copy, "r+b") as fh:                # same size, one byte different: what a bad drive write looks like
-        fh.seek(-1, 2)
-        b = fh.read(1)
-        fh.seek(-1, 2)
-        fh.write(bytes([b[0] ^ 1]))
-    n, kept = ingest.delete_originals(res.verified_sources, res.dests, sizes=res.sizes,
-                                      copy_sums=res.copy_sums, orig_sums=res.orig_sums)
-    assert (victim, ingest.REREAD_COPY) in kept and os.path.exists(victim)
-    assert n == len(set(res.verified_sources)) - 1
+    with open(copy, "r+b") as fh:
+        fh.truncate(os.path.getsize(copy) - 1)
+    n, kept = ingest.delete_originals(res.verified_sources, res.dests, sizes=res.sizes)
     import data_app
-    assert data_app.delete_words(n, kept).count("✖") == 1
+    assert (victim, data_app.GUARD) in kept and os.path.exists(victim)
+    assert n == len(set(res.verified_sources)) - 1
+    assert "✖" not in data_app.delete_words(n, kept)
 
 
-def test_data5_an_original_reading_differently_is_kept(world):
+def test_data5_fixed_and_staged_copies_end_in_their_folders(world):
     src, lib = world
     plan = ingest.scan(src, lib, ask_vsx=no_vsx)
     res = ingest.run(plan, replace={g.label for g in plan.replacements()})
-    victim = res.verified_sources[-1]
-    res.orig_sums[victim] = "0" * 64              # as if the first read of the original had been wrong
-    n, kept = ingest.delete_originals(res.verified_sources, res.dests, sizes=res.sizes,
-                                      copy_sums=res.copy_sums, orig_sums=res.orig_sums)
-    assert kept == [(victim, ingest.REREAD_ORIG)] and os.path.exists(victim)
-
-
-def test_data5_fixed_and_staged_copies_carry_their_proof(world):
-    src, lib = world
-    plan = ingest.scan(src, lib, ask_vsx=no_vsx)
-    res = ingest.run(plan, replace={g.label for g in plan.replacements()})
+    assert not hasattr(res, "copy_sums") and not hasattr(res, "orig_sums")
     for p in res.verified_sources:
         for c in res.dests[p]:
-            assert os.path.exists(c) and res.copy_sums.get(c) == ingest.sha256_file(c)
+            assert os.path.exists(c) and os.path.getsize(c) == res.sizes.get(c, os.path.getsize(c))
             assert "_staging" not in c
 
 

@@ -127,17 +127,13 @@ def s3_ingest():
     plan2 = ingest.scan(src, lib, ask_vsx=lambda _n: None)
     res2 = ingest.run(plan2)
     check("a second run finds the copies already there", res2.copied == 0 and res2.already == plan2.files)
-    victim = res2.verified_sources[0]                 # 1.1.0 (DATA-5, review R1-12): each copy is read again before
-    copy = res2.dests[victim][0]                      # its original goes: a copy changed on the disk keeps it
+    victim = res2.verified_sources[0]                 # 1.4.1 (#8): nothing is read again at deleting, but each copy
+    copy = res2.dests[victim][0]                      # must still be there at its proven size: one cut short keeps it
     with open(copy, "r+b") as fh:
-        fh.seek(-1, 2)
-        last = fh.read(1)
-        fh.seek(-1, 2)
-        fh.write(bytes([last[0] ^ 1]))
-    n, left = ingest.delete_originals(res2.verified_sources, res2.dests, sizes=res2.sizes,
-                                      copy_sums=res2.copy_sums, orig_sums=res2.orig_sums)
-    check("a copy that reads differently on the disk keeps its original (read again before deleting)",
-          left == [(victim, ingest.REREAD_COPY)] and os.path.exists(victim))
+        fh.truncate(os.path.getsize(copy) - 1)
+    n, left = ingest.delete_originals(res2.verified_sources, res2.dests, sizes=res2.sizes)
+    check("a copy no longer at its proven size keeps its original",
+          left == [(victim, "its copy in the library is not where it was proven")] and os.path.exists(victim))
     check(f"{n} originals deleted on request (the damaged one kept)",
           os.path.exists(bad) and not os.path.exists(os.path.join(src, "Autorun", "Dark", "Dark_120.0s_0000.fit"))
           and n == len(set(res2.verified_sources)) - 1)

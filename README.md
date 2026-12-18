@@ -9,7 +9,11 @@ Part of the SHOBS family with [SHOBS-P](https://github.com/SHOBS-S/SHOBS-P) (pho
 [SHOBS-SCHED](https://github.com/SHOBS-S/SHOBS-SCHED) (planning) and [SHOBS-FLUX](https://github.com/SHOBS-S/SHOBS-FLUX)
 (optical system characterization). Each works on its own.
 
-**Version 1.4.0** (December 2026): lights the camera saved as flats (the ASIAIR left in Flat mode: IMAGETYP Flat, no
+**Version 1.4.1** (December 2026): deleting the originals no longer reads each copy and original again first (the
+copy step's own check, SHA-256 of the read-back, is the only one; the reads cost about two and a half minutes a night),
+so it takes seconds; data.log's copy line counts copies of originals when a flat set went to two targets (issue #8).
+The Quality check page says *Reading the library…* while the library is read, and *No nights with lights in the
+library yet.* only when there are none; a read that failed says so (issue #10). **Version 1.4.0** (December 2026): lights the camera saved as flats (the ASIAIR left in Flat mode: IMAGETYP Flat, no
 OBJECT, no site, no plate solve) are found at the scan by four signs (a run longer than a burst of flats, a picture of
 dark sky with stars, a pointing away from the park position, an exposure far from the night's other flats) and filed as
 lights of the target they point at, ticked when every sign agrees and offered unticked with a ⚠ when not; the library
