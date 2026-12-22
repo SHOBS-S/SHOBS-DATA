@@ -5,7 +5,8 @@
 
 > 1.4.1 edition, December 2026: deleting the originals takes seconds (nothing is read again first; chapter 6 says what
 > is checked, and when), the Quality check page says when the library is still being read (chapter 11), and nights in an *MC* or *MM* camera
-> folder are listed under their star (chapter 10). 1.4.0 gave:
+> folder are listed under their star (chapter 10). Darks that light got into are found by their level (chapter 4,
+> *Light in the darks*). 1.4.0 gave:
 > lights the camera saved as flats (the ASIAIR left in Flat mode) are found and filed
 > as lights, flat sets split by exposure, and **Name fixes…** is now **Fixes…** (chapter 4, *The checks*). 1.3.0 gave
 > the **Sky map** page (chapter 12), where every night pointed on a chart of the whole sky. 1.2.0 gave the originals deleted in the background, names the camera cut short filed under the

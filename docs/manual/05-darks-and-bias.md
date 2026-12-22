@@ -16,7 +16,7 @@ and where the old set went.
 
 ![Replace a set shot at other settings? (the library's darks at gain 0, the new ones at gain 100)](images/05-replace-question.png)
 
-Two kinds of new set are asked about first (their row's **State** says *Asks before replacing*):
+Three kinds of new set are asked about first (their row's **State** says *Asks before replacing*):
 
 - one with **fewer** frames than the old one, so a stray frame or two (a single test dark, say) never replaces a good
   set unasked;
@@ -27,14 +27,18 @@ Two kinds of new set are asked about first (their row's **State** says *Asks bef
   library's): the old set serves lights the new one does not.* The question's title is then **Replace a set shot at
   other settings?** (or **Replace these sets?** when both reasons apply).
 
+- one with **light in it** (1.4.1; chapter 4, *Light in the darks*): *Light got into the new set: they read
+  10,258 to 33,603, the bias 501. Keep the old one.* The question's title is then **Replace with darks that have light in them?**,
+  and **Keep the old sets** is the green button. When the old set has light in it too, the line says so instead.
+
 For a smaller set it reads:
 
 > **Replace with a smaller set?**
 > • Darks (120 s, gain 100, -10 °C): 30 new frames would replace 51 frames shot 6 Oct 2026, with SHOBS-P masters in
 > W:\Darks\120 Sec. The new set is smaller than the old one.
 >
-> A smaller set, or one shot at other settings, is asked about first, so a stray frame or two never replaces a good
-> set and a set you still use is never lost unasked. Replace: the new set is
+> A smaller set, one shot at other settings, or darks with light in them are asked about first, so they never replace a
+> good set, or one you still use, unasked. Replace: the new set is
 > copied and verified first; only then does the old set go to the Recycle Bin, or to a _Replaced folder beside it
 > where there is no Recycle Bin (SHOBS-P's masters made from it go too, so it builds new ones). Keep the old sets: the
 > new ones are not copied, so sets never mix.

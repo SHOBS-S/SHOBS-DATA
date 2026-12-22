@@ -1540,7 +1540,7 @@ class IngestPage:
             if g.kind == "target":
                 g.flats_off = {st.key for st in ingest.flat_sets(g.flats) if self.row_key(g, st) in self.unticked}
         if self.unticked:
-            ingest._dark_checks(plan, plan.off_ids())
+            ingest._dark_checks(plan, plan.off_ids(), look=False)
         src = volume_label(plan.source)
         if plan.groups:
             self.show_count_line()
@@ -1569,7 +1569,9 @@ class IngestPage:
 
     def copy_count(self):
         n = len(self.plan.ticked_unique()) if self.plan and self.result is None else 0
-        self.go_button.configure(text=f"Copy and verify ({ingest.nof(n, 'file')})" if n else "Copy and verify")
+        copies = len(self.plan.ticked()) if n else 0
+        words = ingest.nof(n, "file") + (f", {copies} copies" if copies != n else "")   # 1.4.1: as the busy bar counts
+        self.go_button.configure(text=f"Copy and verify ({words})" if n else "Copy and verify")
 
     # -- the Copy tick-boxes (John, 1 Dec 2026)
     @staticmethod
@@ -1605,7 +1607,7 @@ class IngestPage:
             if iid in self.rows:
                 self.set_tick(iid, on)
         if any(self.rows[i][0].kind in ("darks", "bias") for i in iids if i in self.rows):
-            ingest._dark_checks(self.plan, self.plan.off_ids())   # unticked darks/bias leave the dark check
+            ingest._dark_checks(self.plan, self.plan.off_ids(), look=False)   # unticked darks/bias leave the dark check
         sel = self.tree.selection()
         self.fill()
         try:
@@ -1989,14 +1991,17 @@ class IngestPage:
                 why = []
                 if len(g.frames) < ingest.old_frames(g):
                     why.append("The new set is smaller than the old one.")
+                if g.leak:                               # 1.4.1: never over a good set without asking
+                    why.append(f"Light got into the new set: {g.leak}"
+                               + (". The old one has it too: shoot them again." if g.old_leak else ". Keep the old one."))
                 if g.setup_change:                       # 1.1.0 (DATA-2): another gain, offset, binning or temperature
                     why.append(f"They were shot at different settings ({g.setup_change}): the old set serves "
                                "lights the new one does not.")
                 lines.append(f"• {g.label}: {ingest.nof(len(g.frames), 'new frame')} would replace "
                              f"{ingest.describe_old_set(g.old_set, ingest.group_site(g, self.plan))} in {g.folder}. "
                              + " ".join(why))
-            text = ("\n".join(lines) + "\n\nA smaller set, or one shot at other settings, is asked about first, so a "
-                    "stray frame or two never replaces a good set and a set you still use is never lost unasked. "
+            text = ("\n".join(lines) + "\n\nA smaller set, one shot at other settings, or darks with light in them are "
+                    "asked about first, so they never replace a good set, or one you still use, unasked. "
                     "Replace: the new set is copied and verified first; only then does the old set "
                     "go to the Recycle Bin, or to a _Replaced folder beside it where there is no Recycle Bin (SHOBS-P's "
                     "masters made from it go too, so it builds new ones). "
@@ -2004,12 +2009,14 @@ class IngestPage:
             if quiet:
                 text += ("\n\nAlso replaced, without asking (at least as many frames, same settings): "
                          + "; ".join(g.label for g in quiet) + ".")
-            title = ("Replace with a smaller set?" if all(not g.setup_change for g in asked) else
+            title = ("Replace with darks that have light in them?" if all(g.leak for g in asked) else
+                     "Replace these sets?" if any(g.leak for g in asked) else
+                     "Replace with a smaller set?" if all(not g.setup_change for g in asked) else
                      "Replace a set shot at other settings?" if all(len(g.frames) >= ingest.old_frames(g) for g in asked)
                      else "Replace these sets?")
             key = ask(self.app, title, text,
                       [("replace", "Replace"), ("keep", "Keep the old sets"), ("cancel", "Cancel")], safe="cancel",
-                      green="replace")
+                      green="keep" if any(g.leak and not g.old_leak for g in asked) else "replace")
             if key == "cancel":
                 self.app.set_status("Nothing copied.")
                 return

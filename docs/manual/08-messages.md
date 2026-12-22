@@ -12,8 +12,8 @@ line beside them stays readable.
 
 | Job | The words say, for example |
 |---|---|
-| Reading a source | *Scanning E:\…*, *Reading headers: 120 of 506…*, *Reading the library: target 12 of 41…*, *Guessing the kind of work for BL Cam…*, *Comparing the darks with the library: 12 of 50…* |
-| Copying | *Copying and verifying: file 453 of 506 (TOI-2046 b, 29Nov26)…*, *Replacing the old darks set in W:\Darks\120 Sec…* |
+| Reading a source | *Scanning E:\…*, *Reading headers: 120 of 506…*, *Reading the library: target 12 of 41…*, *Guessing the kind of work for BL Cam…*, *Looking for light in the darks: set 2 of 3…*, *Comparing the darks with the library: 12 of 50…* |
+| Copying | *Copying and verifying: file 453 of 506 (TOI-2046 b, 29Nov26)…*, *Copying and verifying: copy 12 of 877 (…)…* (flats that go to two targets), *Replacing the old darks set in W:\Darks\120 Sec…* |
 | Deleting the originals | *Deleting the originals: 120 of 506…* |
 | Merging cut-name folders | *Merging the folders: file 12 of 40…* |
 | Sky map (1.3.0) | *Fetching the faint-star catalog (13.5 MB, once for this PC)…*, then *Fetching the faint-star catalog: 6.2 of 13.5 MB…* (chapter 12) |
@@ -139,6 +139,8 @@ only to tell you off afterwards.
 | ✖ *The source could not be read again, so the fixes are as they were: …* | You changed **Fixes…** but the source is not there now (the drive unplugged?). Plug it back in and untick again. |
 | ⚠ *N files are cut short on the source itself, so no copy can be whole: …* | The capture did not finish writing them. They stay on the source and are listed in Ingest history (on the Ingest page; *Left on the source*). |
 | ⚠ *Done: N files copied and verified (…); M files cut short on the source could not be copied (see below).* | Everything else is in the library and proven; the cut-short ones never could be. |
+| ⚠ *Light got into these darks: they read …, the bias …* / *The … lights would be calibrated with …, and light got into those darks: …* / *their levels run from … to … within the set* (1.4.1) | The darks are far brighter than a covered camera's can be. Untick their row, cover the telescope (or cap the camera) and shoot them again in the dark; chapter 4, *Light in the darks*. |
+| *Not checked for light in them: …* (*level not checked*, 1.4.1) | No bias at the darks' gain and offset (or their pictures cannot be read: .gz, floating point), so light in them would not be seen. Shoot or ingest a bias at their settings. |
 | ⚠ *Nothing to calibrate the 180 s lights right: …* | No darks at that gain and offset, or none to scale and no bias. Shoot or ingest a matching set before reducing the night. |
 | *The 120 s lights are at -5 °C; the library 120 s darks are at -10 °C.* | Information: the darks are a few degrees off. |
 | ⚠ *Its flats are at another focus than its lights (more than 250 steps).* | The night's only flats at that angle were shot at another focus: check before using them. |

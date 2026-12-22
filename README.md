@@ -14,7 +14,9 @@ copy step's own check, SHA-256 of the read-back, is the only one; the reads cost
 so it takes seconds; data.log's copy line counts copies of originals when a flat set went to two targets (issue #8).
 The Quality check page says *Reading the library…* while the library is read, and *No nights with lights in the
 library yet.* only when there are none; a read that failed says so (issue #10). Nights filed in a camera folder (*MC* or *MM*) between the star and its nights,
-as `HD219134\MC\10Nov26`, are listed under the star. **Version 1.4.0** (December 2026): lights the camera saved as flats (the ASIAIR left in Flat mode: IMAGETYP Flat, no
+as `HD219134\MC\10Nov26`, are listed under the star. The dark check looks at the pictures too: darks that light got into
+(far brighter than the bias) are said with a ⚠, and never replace a good set unasked. When flats go to two targets, the
+Copy button gives files and copies, and the busy bar counts copies. **Version 1.4.0** (December 2026): lights the camera saved as flats (the ASIAIR left in Flat mode: IMAGETYP Flat, no
 OBJECT, no site, no plate solve) are found at the scan by four signs (a run longer than a burst of flats, a picture of
 dark sky with stars, a pointing away from the park position, an exposure far from the night's other flats) and filed as
 lights of the target they point at, ticked when every sign agrees and offered unticked with a ⚠ when not; the library

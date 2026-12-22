@@ -15,6 +15,11 @@ def _collect_first():
     """Earlier window tests leave Tk objects for the garbage collector; collect them before each test so a test's
     own threads (the Probe's) are never the ones that run Tk's cleanup (check 6, S2)."""
     gc.collect()
+    # 1.4.1: a window an earlier test left behind stays Tk's default one, and the next App's text variables would belong
+    # to it (its status line then stayed empty: test_shots_long_status_line... failed now and then)
+    import tkinter
+    if getattr(tkinter, "_default_root", None) is not None:
+        tkinter._default_root = None
     yield
 
 
