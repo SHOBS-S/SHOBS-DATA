@@ -133,7 +133,7 @@ New in 1.4.0 (chapter 4, *The checks*):
   own tick; sky flats whose exposure creeps up as the sky brightens stay one set.
 - **Name fixes… is now Fixes…**, holding both kinds of fix.
 
-New in 1.4.1 (chapters 4, 6, 8 and 11):
+New in 1.4.1 (chapters 4, 6, 8, 10, 11 and 13):
 
 - **Deleting the originals takes seconds.** Nothing is read again before an original goes: the copy step's check
   (the SHA-256 of the read-back against the original's) is the only one. That read-back may come from the computer's
@@ -143,6 +143,8 @@ New in 1.4.1 (chapters 4, 6, 8 and 11):
   line's smaller count is not taken for files left behind.
 - **The Quality check page says when the library is still being read** (*Reading the library…*, with the green busy
   bar), says *No nights with lights in the library yet.* only when there are none, and says when the read failed.
+- **Nights in a camera folder keep their star's name.** A night filed as `HD219134\MC\10Nov26` is listed under
+  HD219134, not under *MC* (chapter 10). The names passed over are *MC* and *MM*.
 
 ## How it was built
 
@@ -157,7 +159,7 @@ New in 1.4.1 (chapters 4, 6, 8 and 11):
 | 1.2.0 | Originals deleted in the background; names the camera cut short filed under the whole name; clearer Quality check labels |
 | 1.3.0 | The Sky map: every night's field on a chart of the whole sky (phase 1 of the sky atlas) |
 | 1.4.0 | Lights the camera saved as flats found and filed as lights; flat sets split by exposure; **Fixes…** |
-| 1.4.1 | Deleting the originals in seconds (the copy's check is the only one); the Quality check says when the library is still being read |
+| 1.4.1 | Deleting the originals in seconds (the copy's check is the only one); the Quality check says when the library is still being read; nights in an *MC* or *MM* camera folder keep their star's name |
 
 ## With the other SHOBS programs
 

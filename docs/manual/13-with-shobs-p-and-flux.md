@@ -24,7 +24,8 @@ from your library: the target's night folder (found by the target's name or any 
 matches names, chapter 4) for the night the block was planned on, and in it the **Lights** folder. Your own night
 folder is preferred to a MicroObservatory one of the same night (`4Dec26` before `4Dec26 MOBS`). Every night-folder
 style is understood, the ones named by hand too (chapter 3). With no library, or no such night, SHOBS-SCHED asks as it
-always did.
+always did. It looks right under the target's folder only: for a night in a camera folder (*MC* or *MM*, chapter 10) it
+asks too.
 
 ## A night's quality check
 

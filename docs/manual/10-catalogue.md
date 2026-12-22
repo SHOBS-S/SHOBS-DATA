@@ -32,6 +32,10 @@ the Catalog reads the library again by itself the next time you open it.
   uses. MicroObservatory times carry their own time zone (*-0700*), and the night follows it.
 - **The target** is the folder above a dated night folder (`Variables\HD219134\10Nov26` → HD219134), the target folder
   when the lights sit right in it (`Variables\BL Cam\Lights`), and otherwise the frames' OBJECT.
+- **A camera folder**, *MC* (color) or *MM* (mono), right under the target folder is passed over (1.4.1):
+  `Variables\HD219134\MC\10Nov26` is a night of HD219134, listed with the nights filed right under HD219134, and
+  `Variables\BL Cam\MC\Lights` is BL Cam's. You make these folders yourself, to keep an older camera's nights apart
+  from a new one's: Ingest files new nights right under the target and does not look in a camera folder (chapter 4).
 - **Lights filed inside a night** (a second *Lights post-flip* folder, a *Defocus Test*, a *bad* folder) belong to that
   night: the Lights column shows them as *210 + 6 × 0.75 s*. A dated night folder is never folded into another, and a
   frame left loose in a target folder stays a row of its own beside the night it was shot on (it never takes that

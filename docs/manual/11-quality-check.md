@@ -19,6 +19,9 @@ It never touches a frame. Frames are only read: nothing is moved, renamed, chang
 Each checked night gets one small file in its night folder, **night_quality.json**. SHOBS-P and SHOBS-FLUX read it
 (it lists the cloud-hit frames, for instance: chapter 13). Without it they work as they always have.
 
+A night in an *MC* or *MM* camera folder (chapter 10) that was checked there before 1.4.1 may have been looked up under
+the name *MC* when its frames carry no OBJECT, or one SIMBAD does not know: use **Check again** for it.
+
 The Catalog shows nothing about quality. Verdicts are seen only on this page.
 
 ## Checking nights

@@ -105,7 +105,9 @@ The columns:
   the full sentence for anything that is not a plain ✔ is in the notes under the table (see *The checks* below).
   When the notes are long, they scroll in their own box, so the table and the buttons keep their room.
 - **Goes to**: the folder, inside your library (its path is in the sidebar). Each target's night folder also gets an
-  empty **Output** folder beside Lights and Flats, ready for SHOBS-P's results.
+  empty **Output** folder beside Lights and Flats, ready for SHOBS-P's results. The night folder is always right under the
+  target's folder, never in a camera folder you made there (*MC* or *MM*, chapter 10). A night you moved into one is not seen
+  as already copied: if you ingest its originals again, untick it, or it goes in a second time.
 - **State**: *Ready*, or for darks and bias *Replaces the old set* (or *Asks before replacing* for a smaller set or one shot
   at other settings; chapter 5); for an unticked row, *Left on the source* (or, for a flat set, *Copied with the other
   row*: see below); while copying, how far it has got.

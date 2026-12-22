@@ -43,6 +43,8 @@ CACHE_VERSION = 6                 # raise when what is read from a header change
 LIGHT_DIR_NAMES = {"lights", "light", "science"}
 _LIGHT_DIR_RX = re.compile(r"^(lights?|science)(?![a-z0-9_])", re.I)    # 'Lights post-flip', 'Science Files - after flip (dew)'
 FLAT_DIR_NAMES = {"flats", "flat"}
+# 1.4.1: a folder right under the star's that says which camera took its nights (HD219134\MC\10Nov26): never the star
+CAMERA_DIRS = {"mc", "mm"}
 # never a lights folder, and never looked inside for one: derived copies, calibration, results, tools' scratch
 SKIP_DIRS = {"debayered", "shobs-p masters", "pipelineout", "_exotic_masters", "working_artifacts", "masters", "master",
              "processed", "__macosx", "_zips", "_to_delete", "gz_originals", "temp", "preview", "thumbnails",
@@ -536,7 +538,7 @@ def _night(library: str, top: str, folder: str, fits: list, entry: dict) -> Nigh
     base = os.path.basename(folder)
     night_dir = os.path.dirname(folder) if _LIGHT_DIR_RX.match(base) else folder
     rel = os.path.relpath(night_dir, library)
-    parts = rel.split(os.sep)
+    parts = _star_parts(rel)
     when, wlast = _when(f.get("when")), _when(last.get("when"))
     lon = f.get("lon")
     try:
@@ -569,6 +571,14 @@ def _night(library: str, top: str, folder: str, fits: list, entry: dict) -> Nigh
               first=when, last=wlast, longitude=lon, mobs=bool(f.get("mobs")), said=f.get("said", ""),
               fp=f.get("fp") if isinstance(f.get("fp"), dict) else None)
     return n
+
+
+def _star_parts(rel: str) -> list:
+    """A night folder's path inside the library, without a camera folder right under the star's (CAMERA_DIRS):
+    Variables\\HD219134\\MC\\10Nov26 is HD219134's night, and Variables\\BL Cam\\MC holds BL Cam's lights as BL Cam did.
+    Nowhere else: a folder right in a Work folder is a target whatever its name (Variables\\MC)."""
+    parts = rel.split(os.sep)
+    return parts[:2] + parts[3:] if len(parts) > 2 and parts[2].lower() in CAMERA_DIRS else parts
 
 
 def _name_from_folders(parts: list) -> str:
@@ -604,7 +614,7 @@ def can_host(n: Night, guest: Night | None = None) -> bool:
     the guest (a stray frame never takes in a night). Never a Work or target folder."""
     if is_real_night(n):
         return True
-    if len(n.rel.split(os.sep)) < 3:
+    if len(_star_parts(n.rel)) < 3:                   # 1.4.1: a star's camera folder is no night folder either
         return False
     if guest is not None and guest.n_lights > n.n_lights:
         return False
@@ -752,7 +762,7 @@ def _size(n: Night, others: set, sizes: dict, fresh: dict) -> int:
 
 def _unread(cat: Catalogue, tops: list) -> None:
     """Folders in the library that hold no night: target folders with none, and a target folder's own sub-folders
-    that are neither a night, results, a series folder nor calibration."""
+    (and those of its camera folder, 1.4.1) that are neither a night, results, a series folder nor calibration."""
     nights = [norm_path(n.folder) for n in cat.nights] + [norm_path(n.lights_dir) for n in cat.nights]
 
     def holds_night(p: str) -> bool:
@@ -768,8 +778,13 @@ def _unread(cat: Catalogue, tops: list) -> None:
             if not holds_night(tp):
                 cat.unread.append((os.path.relpath(tp, cat.library), _why_unread(tp)))
                 continue
+            subs = []
             for s in _listdir(tp):
                 sp = os.path.join(tp, s)
+                subs.append((s, sp))
+                if s.lower() in CAMERA_DIRS and os.path.isdir(sp) and holds_night(sp):
+                    subs += [(x, os.path.join(sp, x)) for x in _listdir(sp)]
+            for s, sp in subs:
                 sl = s.lower()
                 if (not os.path.isdir(sp) or s.startswith((".", "_")) or holds_night(sp) or sl in SKIP_DIRS
                         or "series" in sl or _EXOTIC_RX.search(s)):
