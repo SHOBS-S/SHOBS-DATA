@@ -9,7 +9,15 @@ Part of the SHOBS family with [SHOBS-P](https://github.com/SHOBS-S/SHOBS-P) (pho
 [SHOBS-SCHED](https://github.com/SHOBS-S/SHOBS-SCHED) (planning) and [SHOBS-FLUX](https://github.com/SHOBS-S/SHOBS-FLUX)
 (optical system characterization). Each works on its own.
 
-**Version 1.4.0** (December 2026): lights the camera saved as flats (the ASIAIR left in Flat mode: IMAGETYP Flat, no
+**Version 1.4.1** (December 2026): deleting the originals no longer reads each copy and original again first (the
+copy step's own check, SHA-256 of the read-back, is the only one; the reads cost about two and a half minutes a night),
+so it takes seconds; data.log's copy line counts copies of originals when a flat set went to two targets (issue #8).
+The Quality check page says *Reading the library…* while the library is read, and *No nights with lights in the
+library yet.* only when there are none; a read that failed says so (issue #10). Nights filed in a camera folder (*MC* or *MM*) between the star and its nights,
+as `HD219134\MC\10Nov26`, are listed under the star. The dark check looks at the pictures too: darks that light got into
+(far brighter than the bias) are said with a ⚠, and never replace a good set unasked. When flats go to two targets, the
+Copy button gives files and copies, and the busy bar counts copies. In the Catalog, two stars whose nights are in
+camera folders no longer share a series by mistake, and a night with a test frame of another exposure says *361, mostly 60 s*. Quality check headings say *Reading…* until their nights' results are read. **Version 1.4.0** (December 2026): lights the camera saved as flats (the ASIAIR left in Flat mode: IMAGETYP Flat, no
 OBJECT, no site, no plate solve) are found at the scan by four signs (a run longer than a burst of flats, a picture of
 dark sky with stars, a pointing away from the park position, an exposure far from the night's other flats) and filed as
 lights of the target they point at, ticked when every sign agrees and offered unticked with a ⚠ when not; the library
@@ -21,7 +29,7 @@ plate solve, or by the mount's position brought to J2000 and drawn dashed), on a
 constellation figures and the Milky Way; on the whole sky a dot marks each target, zoom in for the fields, with Find a
 star, Work, Nights and Color by Work or Age, and each target's nights listed with the way to the Catalog. Fainter
 stars (to magnitude 11.5) are fetched once per PC when you zoom in. **Version 1.2.0** (December 2026): deleting the originals runs in the background, with each copy and its original
-read again side by side (both checks kept), and every copy and delete writes its drive timings to data.log
+read again side by side (until 1.4.1), and every copy writes its drive timings to data.log
 (issue #5), with Cancel always reaching it and its outcome kept on the Ingest page and in Ingest history; a name the
 ASIAIR cut short at 20 characters (*2MASS J02481220+5052*) is filed with its whole name, OBJECT fixed in the copy, and
 a folder left under the cut name can be merged into the whole name's; a TOI's .01 and .02 keep their own folders; the
@@ -29,7 +37,7 @@ Quality check finds a target by its library folder's name when SIMBAD does not k
 labels its times as local, says which star size range it gives (and that FWHM is about 2 × HFR), and names the few
 frames on one side of a meridian flip as such; the shared files of build kit 1.0.5. **Version 1.1.0** (December 2026): the four-app review's fixes (Scan waits for the library and a library changed
 since the scan stops the copy; a dark or bias set at other settings is never replaced unasked; each copy and original
-read again before an original is deleted; a taken file name gets "name (2)"), the Quality check grouped by Night or
+read again before an original is deleted, until 1.4.1; a taken file name gets "name (2)"), the Quality check grouped by Night or
 Target with plain verdict words, night names and a site clock (UTC offset) everywhere, and the setup and start files
 shared with SHOBS-P and SHOBS-SCHED (kit 1.0.4). **Version 1.0.1** (December 2026): the citation now gives
 SHOBS-DATA's Zenodo DOI. **Version 1.0.0** (December 2026),

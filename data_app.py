@@ -606,8 +606,9 @@ class Jobs:
         self.label = ""
         self.page = None
         self.cancel = threading.Event()
-        # 1.2.0 (SHOBS-DATA #5): deleting the originals runs beside everything else (its two re-checks per file take
-        # minutes on a big night): it holds back only what could touch a source (Ingest) or the library choice
+        # 1.2.0 (SHOBS-DATA #5): deleting the originals runs beside everything else (1.2.0–1.4.0 read each file again
+        # first, which took minutes; 1.4.1 #8 reads nothing): it holds back only what could touch a source (Ingest) or
+        # the library choice
         self.bg_active = 0
         self.bg_cancel = threading.Event()
         self._poll()
@@ -1539,7 +1540,7 @@ class IngestPage:
             if g.kind == "target":
                 g.flats_off = {st.key for st in ingest.flat_sets(g.flats) if self.row_key(g, st) in self.unticked}
         if self.unticked:
-            ingest._dark_checks(plan, plan.off_ids())
+            ingest._dark_checks(plan, plan.off_ids(), look=False)
         src = volume_label(plan.source)
         if plan.groups:
             self.show_count_line()
@@ -1568,7 +1569,9 @@ class IngestPage:
 
     def copy_count(self):
         n = len(self.plan.ticked_unique()) if self.plan and self.result is None else 0
-        self.go_button.configure(text=f"Copy and verify ({ingest.nof(n, 'file')})" if n else "Copy and verify")
+        copies = len(self.plan.ticked()) if n else 0
+        words = ingest.nof(n, "file") + (f", {copies} copies" if copies != n else "")   # 1.4.1: as the busy bar counts
+        self.go_button.configure(text=f"Copy and verify ({words})" if n else "Copy and verify")
 
     # -- the Copy tick-boxes (John, 1 Dec 2026)
     @staticmethod
@@ -1604,7 +1607,7 @@ class IngestPage:
             if iid in self.rows:
                 self.set_tick(iid, on)
         if any(self.rows[i][0].kind in ("darks", "bias") for i in iids if i in self.rows):
-            ingest._dark_checks(self.plan, self.plan.off_ids())   # unticked darks/bias leave the dark check
+            ingest._dark_checks(self.plan, self.plan.off_ids(), look=False)   # unticked darks/bias leave the dark check
         sel = self.tree.selection()
         self.fill()
         try:
@@ -1712,9 +1715,9 @@ class IngestPage:
                 return "Waiting (replaces the old set)"
             return g.state if g.state != "Ready" else "Waiting"
         if g.kind in ("darks", "bias") and g.old_set:
-            # 1.1.0 (reshoot nit): a set that will be asked about (smaller, or shot at other settings) says so, so
-            # the table never promises a replacement the question may not make (counts read at scan time)
-            if g.setup_change or len(g.frames) < g.old_frames:
+            # 1.1.0 (reshoot nit): a set that will be asked about (smaller, shot at other settings or, 1.4.1, with light
+            # in it) says so, by the question's own rule, so the table never promises a replacement it may not make
+            if not ingest.replaces_quietly(g):
                 return "Asks before replacing"
             return "Replaces the old set"
         warn = g.note.startswith("⚠") or any(c[1].startswith("⚠") for c in g.all_checks())
@@ -1988,14 +1991,17 @@ class IngestPage:
                 why = []
                 if len(g.frames) < ingest.old_frames(g):
                     why.append("The new set is smaller than the old one.")
+                if g.leak:                               # 1.4.1: never over a good set without asking
+                    why.append(f"Light got into the new set: {g.leak}"
+                               + (". The old one has it too: shoot them again." if g.old_leak else ". Keep the old one."))
                 if g.setup_change:                       # 1.1.0 (DATA-2): another gain, offset, binning or temperature
                     why.append(f"They were shot at different settings ({g.setup_change}): the old set serves "
                                "lights the new one does not.")
                 lines.append(f"• {g.label}: {ingest.nof(len(g.frames), 'new frame')} would replace "
                              f"{ingest.describe_old_set(g.old_set, ingest.group_site(g, self.plan))} in {g.folder}. "
                              + " ".join(why))
-            text = ("\n".join(lines) + "\n\nA smaller set, or one shot at other settings, is asked about first, so a "
-                    "stray frame or two never replaces a good set and a set you still use is never lost unasked. "
+            text = ("\n".join(lines) + "\n\nA smaller set, one shot at other settings, or darks with light in them are "
+                    "asked about first, so they never replace a good set, or one you still use, unasked. "
                     "Replace: the new set is copied and verified first; only then does the old set "
                     "go to the Recycle Bin, or to a _Replaced folder beside it where there is no Recycle Bin (SHOBS-P's "
                     "masters made from it go too, so it builds new ones). "
@@ -2003,12 +2009,14 @@ class IngestPage:
             if quiet:
                 text += ("\n\nAlso replaced, without asking (at least as many frames, same settings): "
                          + "; ".join(g.label for g in quiet) + ".")
-            title = ("Replace with a smaller set?" if all(not g.setup_change for g in asked) else
+            title = ("Replace with darks that have light in them?" if all(g.leak for g in asked) else
+                     "Replace these sets?" if any(g.leak for g in asked) else
+                     "Replace with a smaller set?" if all(not g.setup_change for g in asked) else
                      "Replace a set shot at other settings?" if all(len(g.frames) >= ingest.old_frames(g) for g in asked)
                      else "Replace these sets?")
             key = ask(self.app, title, text,
                       [("replace", "Replace"), ("keep", "Keep the old sets"), ("cancel", "Cancel")], safe="cancel",
-                      green="replace")
+                      green="keep" if any(g.leak and not g.old_leak for g in asked) else "replace")
             if key == "cancel":
                 self.app.set_status("Nothing copied.")
                 return
@@ -2179,16 +2187,14 @@ class IngestPage:
             self.app.set_status(self.app.status_var.get() + "  Originals kept.")
             return
         paths, dests, sizes = list(res.verified_sources), dict(res.dests), dict(res.sizes)
-        sums, osums = dict(res.copy_sums), dict(res.orig_sums)
         logged = tuple(res.logged) if res.logged else ("", "")
-        # 1.2.0 (SHOBS-DATA #5): in the background, so the other pages (Catalog, Quality check, …) can be used while
-        # each copy and its original are read again; Ingest waits (it could touch the same source)
-        self.app.jobs.run(lambda step, cancel: ingest.delete_originals(paths, dests, step, cancel, sizes=sizes,
-                                                                       copy_sums=sums, orig_sums=osums),
+        # 1.2.0 (SHOBS-DATA #5): in the background, so the other pages (Catalog, Quality check, …) can be used
+        # meanwhile; Ingest waits (it could touch the same source). 1.4.1 (#8): nothing is read again first, the copy
+        # step's check is the only one
+        self.app.jobs.run(lambda step, cancel: ingest.delete_originals(paths, dests, step, cancel, sizes=sizes),
                           lambda got, exc: self.deleted(got, exc, logged),
                           "Deleting the originals", clear_status=True, background=True)
-        self.app.set_status("Deleting the originals in the background: each copy and its original are read again "
-                            "first. The other pages can be used meanwhile.")
+        self.app.set_status("Deleting the originals in the background. The other pages can be used meanwhile.")
 
     def show_failed(self):
         res = self.result
@@ -2242,12 +2248,16 @@ class IngestPage:
         if not kept:
             return
         show_list(self.app, "Kept originals", f"{ingest.nof(len(kept), 'original')} from the last delete "
-                  f"{'is' if len(kept) == 1 else 'are'} not deleted; each reason says why. A file whose library copy "
-                  "may be bad: delete that copy, check the drive, and ingest again from the original.",
+                  f"{'is' if len(kept) == 1 else 'are'} not deleted; each reason says why.",
                   [f"{p}  —  {why}" for p, why in kept])
 
 
 GUARD = "its copy in the library is not where it was proven"
+# 1.4.1 (#8): the reasons 1.1.0–1.4.0 gave for an original kept because it or its copy read differently at deleting.
+# No delete gives them now; kept only so those old Ingest history entries still show their ✖.
+OLD_REREAD = ("its copy in the library read back differently from the disk just now: kept (check the library drive)",
+              "it read differently the second time (a flaky card reader or cable?): kept, as its copy may hold the "
+              "bad read")
 DELETING_WHY = "Wait: the originals are still being deleted (the busy bar shows how far)."
 DELETE_NOTE = "Deleting the originals"
 
@@ -2255,14 +2265,13 @@ DELETE_NOTE = "Deleting the originals"
 def delete_words(n: int, kept: list) -> str:
     """The status after deleting originals (John, 1 Dec 2026): plain words and right plurals; the guard keeping
     originals whose library copy was moved or changed since the copy is the app doing its job (no ✖); only a real
-    failure to delete gets a ⚠ (the original is still there either way, so never a ✖). A copy that read back
-    differently gets the one ✖ (the library copy may be bad). 1.2.0 (Fable D120-2): the line's worst mark leads it,
-    so it is never taken for a plain line and wiped by the next click."""
+    failure to delete gets a ⚠ (the original is still there either way, so never a ✖). 1.2.0 (Fable D120-2): the
+    line's worst mark leads it, so it is never taken for a plain line and wiped by the next click. 1.4.1 (#8): no
+    re-read at deleting, so no ✖ here any more."""
     stopped = [k for k in kept if k[1] == ingest.STOPPED]
     guard = [k for k in kept if k[1] == GUARD]
     gone = [k for k in kept if k[1] == ingest.GONE]                               # Fable D120-14
-    reread = [k for k in kept if k[1] in (ingest.REREAD_COPY, ingest.REREAD_ORIG)]   # 1.1.0 (DATA-5)
-    other = [k for k in kept if k not in stopped and k not in guard and k not in reread and k not in gone]
+    other = [k for k in kept if k not in stopped and k not in guard and k not in gone]
     done = (f"Deleted {ingest.nof(n, 'original')} from the source." if n else "No originals deleted.")
     if stopped:
         done = f"Stopped: {ingest.nof(n, 'original')} deleted, {len(stopped)} kept."
@@ -2272,12 +2281,6 @@ def delete_words(n: int, kept: list) -> str:
         words.append(f"{ingest.nof(g, 'original')} kept on the source: {'its' if g == 1 else 'their'} library "
                      f"cop{'y was' if g == 1 else 'ies were'} moved or changed after the copy was proven, so "
                      f"SHOBS-DATA would not delete {'it' if g == 1 else 'them'}.")
-    if reread:
-        k = len(reread)
-        names = ", ".join(os.path.basename(p) for p, _w in reread[:5]) + ("…" if k > 5 else "")
-        words.append(f"{ingest.nof(k, 'original')} kept: {'it or its copy' if k == 1 else 'they or their copies'} "
-                     f"read differently the second time ({names}). The library copy may be bad: delete it, check "
-                     "the drive, card reader and cable, and ingest again from the original.")
     if gone:
         k = len(gone)
         words.append(f"{ingest.nof(k, 'original')} {'was' if k == 1 else 'were'} no longer on the source (unplugged?), "
@@ -2286,7 +2289,7 @@ def delete_words(n: int, kept: list) -> str:
         k = len(other)
         words.append(f"{ingest.nof(k, 'original')} could not be deleted ({other[0][1]}); "
                      f"{'it is' if k == 1 else 'they are'} still on the source.")
-    lead = ("✖ " if reread else "⚠ " if (other or gone) else
+    lead = ("⚠ " if (other or gone) else
             "✔ " if n and not (guard or stopped) else "")
     return lead + " ".join([done] + words)
 
@@ -2342,6 +2345,10 @@ class CataloguePage:
         self.app = app
         self.cat: catalogue.Catalogue | None = None
         self.stale = True
+        # 1.4.1 (#10): a library read is running (set as it starts, cleared when it ends, however it ends), and why
+        # the last one failed ("" when it did not), so the Quality check page can tell loading and failed from empty
+        self.reading = False
+        self.read_problem = ""
         self.shown: list = []
         self.rows: dict = {}                       # iid → Night
         self.night: catalogue.Night | None = None  # the night on the one-night page
@@ -2611,17 +2618,25 @@ class CataloguePage:
             return
         self.stale = False
         if not self.app.status_var.get().endswith("Reading the library again…"):
-            self.app.set_status("Reading the library…")   # check 6 N3: a rename's confirmation line stays
-        self.app.jobs.run(lambda step, cancel: catalogue.read(lib, step, cancel), self.read_done, "Reading the library")
+            self.app.set_status("")   # the busy bar says 'Reading the library: folder 16 of 130…', so the line does
+            # not say it a second time beside it (1.4.1); check 6 N3: a rename's confirmation line stays
+        self.reading, self.read_problem = True, ""
+        try:
+            self.app.jobs.run(lambda step, cancel: catalogue.read(lib, step, cancel), self.read_done,
+                              "Reading the library")
+        except BaseException:
+            self.reading = False
+            raise
+        if getattr(self.app, "page_index", None) == QUALITY_PAGE and not self.app.quality_page.tree.selection():
+            self.app.quality_page.show_detail()   # #10: 'Reading the library…' from the moment it starts
 
     def on_page(self) -> bool:
         return getattr(self.app, "page_index", None) == PAGES.index("Catalog")
 
     def read_done(self, cat, exc):
+        self.reading = False                       # #10: first, so every page drawn from here on sees it ended
         line = self.app.status_var.get()
-        if line == "Reading the library…":
-            self.app.set_status("")                # Fable check 5 S2: the busy bar said it; no stale line after
-        elif line.endswith(" Reading the library again…"):
+        if line.endswith(" Reading the library again…"):
             self.app.set_status(line[:-len(" Reading the library again…")])   # check 6 N3: keep the rename line
         try:
             self._read_done(cat, exc)
@@ -2640,11 +2655,14 @@ class CataloguePage:
     def _read_done(self, cat, exc):
         if exc is not None:
             self.stale = True
+            # #10: the Quality check page says the read failed, not 'empty' (Fable 141-N3: never a blank reason)
+            self.read_problem = str(exc) or type(exc).__name__
             if isinstance(exc, catalogue.NotThere):
-                self.app.set_status(f"✖ {exc}.")
+                self.app.set_status(f"✖ {self.read_problem}.")
             else:
-                self.app.set_status(f"✖ Could not read the library: {exc}. Details are in {settings.log_path()}.")
-            self.fill()
+                self.app.set_status(f"✖ Could not read the library: {self.read_problem}. Details are in "
+                                    f"{settings.log_path()}.")
+            self.fill(after_read=True)
             return
         if cat is None:                            # called off (closing): read again next time
             self.stale = True
@@ -2675,7 +2693,7 @@ class CataloguePage:
                 except ledger.Unreadable as exc:
                     again.ledger, again.ledger_problem = [], str(exc)
                 self.show_night(again)
-        self.fill()
+        self.fill(after_read=True)
         if getattr(self.app, "page_index", None) == QUALITY_PAGE:
             self.app.quality_page.fill()
 
@@ -2700,7 +2718,9 @@ class CataloguePage:
         self._fill_job = None
         self.fill()
 
-    def fill(self):
+    def fill(self, after_read: bool = False):
+        """after_read (1.4.1, Fable 141-M1): a ✖ or ⚠ line on the status strip (a delete's outcome that landed while the
+        read ran, say) is kept, not replaced by the Catalog's count, so it stays on the strip as chapter 6 says."""
         t = self.tree
         keep = self.selected()
         sel = t.selection()
@@ -2787,7 +2807,8 @@ class CataloguePage:
         else:
             self.unread_link.pack_forget()
         self._fill_unread()
-        if self.on_page() and self.night is None:
+        keep_line = after_read and style.kind_of(self.app.status_var.get()) != "ok"
+        if self.on_page() and self.night is None and not keep_line:
             self.app.set_status(catalogue.summary(self.cat, self.shown) +
                                 f" Library read {human_time(max(0.0, time.time() - self.cat.read_at))} ago.")
         self.app.refresh_gates()
@@ -3288,6 +3309,9 @@ class CataloguePage:
         self._kv("Lights", ", ".join(bits) + "   ")
         self._link(n.lights_dir, os.path.basename(n.lights_dir))
         tx.insert(tk.END, "\n")
+        if n.exposures:
+            self._kv("", catalogue.exposure_words(n))
+            tx.insert(tk.END, "\n")
         if n.last_night:
             self._kv("", f"⚠ These lights run from the night of {ingest.night_name(n.night)} to the night of "
                          f"{ingest.night_name(n.last_night)}: more than one night in one folder. Give each night its "
@@ -3396,7 +3420,7 @@ class CataloguePage:
         root = os.path.join(self.cat.library, "Darks")
         for name in catalogue._listdir(root):
             exp = ingest._exp_of_folder(name)
-            if exp is not None and abs(exp - n.exptime) < 1e-6:
+            if exp is not None and catalogue._same_exposure(exp, n.exptime):     # 59.995 s lights: the 60 s darks
                 p = os.path.join(root, name)
                 cnt = sum(1 for x in catalogue._listdir(p) if catalogue.is_fits(x))
                 return p, f"{name}, {ingest.nof(cnt, 'frame')}"
@@ -3496,7 +3520,7 @@ class LogPage:
                            + (f": {ingest.nof(n, 'original')} not reached {'is' if n == 1 else 'are'} still on the "
                               "source." if n else "."))
             for p, why in e.get("kept_originals", []):     # 1.2.0 (Fable D120-2); a mark only where it needs you
-                mark = ("✖ " if why in (ingest.REREAD_COPY, ingest.REREAD_ORIG) else
+                mark = ("✖ " if why in OLD_REREAD else
                         "" if why in (GUARD, ingest.STOPPED) else "⚠ ")
                 out.append(f"{mark}Original kept: {p}  ({why})")
             self.detail.insert("1.0", "\n".join(out))
@@ -3854,8 +3878,9 @@ class QualityPage:
             TICK_OFF if runnable else ""
         done = sum(1 for r in rs if r.get("result") and r["result"] is not self.PENDING
                    and not r["result"].get("problem"))
+        reading = any(r.get("result") is self.PENDING for r in rs)     # 1.4.1: never '0 of 16 checked' meanwhile
         try:
-            self.tree.item(gid, values=(box, name, f"{done} of {len(rs)} checked"))
+            self.tree.item(gid, values=(box, name, "Reading…" if reading else f"{done} of {len(rs)} checked"))
         except tk.TclError:
             pass
 
@@ -3872,16 +3897,20 @@ class QualityPage:
         except tk.TclError:
             self.head.set("")
         count = {qc.OK: 0, qc.MARGINAL: 0, qc.BAD: 0}
-        waiting = 0
+        waiting = reading = 0
         for r in rs:
             res = r["result"]
-            if res and res is not self.PENDING and not res.get("problem") and res.get("verdict") in count:
+            if res is self.PENDING:                     # 1.4.1: not read yet is not 'not checked'
+                reading += 1
+            elif res and not res.get("problem") and res.get("verdict") in count:
                 count[res["verdict"]] += 1
             else:
                 waiting += 1
         parts = [f"{n} {qc.VERDICT_WORDS[v].lower()}" for v, n in count.items() if n]
         if waiting:
             parts.append(f"{waiting} not checked")
+        if reading:
+            parts.append(f"{reading} still being read")
         self.summary.set(f"{ingest.nof(len(rs), 'night')}: " + ", ".join(parts) + ". Pick a night for its "
                          "results; tick the heading's box to tick every night under it.")
         self.notes.set("")
@@ -4366,6 +4395,29 @@ class QualityPage:
                     self.tree.see(i)
                     break
 
+    def empty_words(self) -> str:
+        """With no night picked (1.4.1, #10): loading, failed, hidden by Show and empty each say what they are (was one
+        hedged line, 'No nights … yet (or the library is still being read)'). Fable 141: an added folder never hides
+        a read still running (m1); nights Show hides are not 'no nights' (M2); not read yet says what to do (m2)."""
+        cp = self.app.catalogue_page
+        if cp.reading and cp.cat is None:
+            return "Reading the library…"          # the green busy bar runs on the status strip meanwhile
+        if self.items:
+            return "Pick a night on the left."
+        if cp.reading:
+            return "Reading the library…"
+        if self.library_nights() or self.outside():
+            return f"No nights to show with Show set to {self.show.get()}: change Show to see the others."
+        if cp.read_problem:
+            return f"The library could not be read: {cp.read_problem.rstrip('.')}. Its nights are not listed."
+        if cp.cat is None:
+            if not self.app.prefs.get("library"):
+                return "Choose your library first (Settings)."
+            if self.app.jobs.busy:                 # Fable 141R2-N1: Refresh waits for the running job
+                return "The library has not been read yet: press Refresh when the running job ends."
+            return "The library has not been read yet: press Refresh."
+        return "No nights with lights in the library yet."
+
     # -- the selected night
     def show_detail(self):
         sel = [self.items[i] for i in self.tree.selection() if i in self.items]
@@ -4383,8 +4435,7 @@ class QualityPage:
         self.head_label.configure(foreground=style.TEXT)
         if r is None:
             self.head.set("")
-            self.summary.set("Pick a night on the left." if self.items else
-                             "No nights with lights in the library yet (or the library is still being read).")
+            self.summary.set(self.empty_words())
             self.notes.set("")
             self.draw()
             return

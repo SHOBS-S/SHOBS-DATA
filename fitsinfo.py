@@ -141,6 +141,42 @@ def picture_stats(path: str, step: int = 4) -> dict | None:
         return None
 
 
+def picture_level(path: str, rows: int = 256) -> tuple[float, float] | None:
+    """1.4.1: how bright a dark or bias frame is: (level, step) in the header's own units, from a band of rows across the
+    middle (one short read, not the whole file). The level is a mean without the hot pixels, so a 12-bit camera's
+    coarse values (16, 32, 48 ...) still give a fine level; step is the size of one of the camera's own counts. None when
+    it can't be told (a .gz, floating-point data, no 2-D image, unreadable)."""
+    if is_gz(path):
+        return None
+    try:
+        import numpy as np
+        h, hlen = read_header_info(path)
+        bitpix = int(h.get("BITPIX") or 0)
+        nx, ny = int(h.get("NAXIS1") or 0), int(h.get("NAXIS2") or 0)
+        if int(h.get("NAXIS") or 0) < 2 or nx < 2 or ny < 2 or bitpix not in (8, 16, 32):
+            return None
+        n = min(ny, rows)
+        size = abs(bitpix) // 8
+        with open(path, "rb") as fh:
+            fh.seek(hlen + (ny - n) // 2 * nx * size)
+            raw = fh.read(n * nx * size)
+        if len(raw) < n * nx * size:
+            return None
+        v = np.frombuffer(raw, dtype=_DTYPES[bitpix]).astype(np.int64)
+        if v.size < 100:
+            return None
+        few = np.unique(v[::max(1, v.size // 20000)])
+        step = float(np.gcd.reduce(np.diff(few))) if few.size > 1 else 1.0
+        med = float(np.median(v))
+        mad = float(np.median(np.abs(v - med))) * 1.4826
+        good = v[np.abs(v - med) <= max(5.0 * mad, 3.0 * step)]
+        bscale, bzero = num(h, "BSCALE"), num(h, "BZERO")
+        k = bscale if bscale is not None else 1.0
+        return float(good.mean()) * k + (bzero or 0.0), step * abs(k)
+    except (OSError, ValueError, BadFits):
+        return None
+
+
 def gz_size(path: str) -> int:
     """The unpacked size of a .gz file from its trailer (ISIZE: the size modulo 4 GiB, far past any MOBS frame)."""
     with open(path, "rb") as fh:

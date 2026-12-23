@@ -405,6 +405,8 @@ class Group:
     folder: str = ""             # the night folder / Darks\\<exp> / Bias / Unsorted\\<night>
     old_set: list = field(default_factory=list)          # darks/bias: what a replacement takes away
     setup_change: str = ""                                # 1.1.0 (DATA-2): what differs, "gain 100 in the new set; gain 0 in the library's"
+    leak: str = ""                                        # 1.4.1: darks with light in them: what gives it away
+    old_leak: bool = False                                # ... and the library's set they would replace has it too
     old_frames: int = 0                                   # 1.1.0 reshoot nit: the library set's frame count at scan time
     names: dict = field(default_factory=dict)            # source path → file name in the library (unique per folder)
     note: str = ""
@@ -443,6 +445,7 @@ class Plan:
     notes: list = field(default_factory=list)            # plain lines; "⚠ …" for something to look at
     skipped: list = field(default_factory=list)          # (path, why)
     targets: list = field(default_factory=list)
+    levels: dict = field(default_factory=dict)           # 1.4.1: dark/bias frame path → its picture's (level, step) or None
     total_bytes: int = 0
     fixes: list = field(default_factory=list)            # M2: NameFix, the lights filed by pointing
     type_fixes: list = field(default_factory=list)       # 1.4.0 (#7): TypeFix, lights the camera saved as flats
@@ -2417,7 +2420,9 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
                                  checks=[("already calibrated",
                                           f"Already calibrated ({why}), so not filed as raw frames: kept in "
                                           "Unsorted.")]))
-    _dark_checks(plan)
+    _dark_checks(plan, step=step)
+    if any(g.kind in ("darks", "bias") for g in plan.groups):
+        _warm_levels(plan, step, cancel)
 
 
 FLAT_SET_STEPS = 20                                   # flats within this many focuser steps (same exposure) are one set
@@ -2635,13 +2640,142 @@ def _num_words(v) -> str:
     return "?" if v is None else f"{v:g}"
 
 
-def _dark_checks(plan: Plan, exclude: set | None = None) -> None:
+# 1.4.1 (22 Dec 2026): two dark sets shot in daylight passed the dark check (exposure, gain and temperature matched):
+# 60 s darks at 10,000 to 33,600 and 0.15 s darks at 521, over a bias of 501. A capped camera's own dark signal is far
+# under these limits when it is cooled; a warm, uncooled one can really reach several counts a second, so there the
+# limit is loose and the words leave both causes open.
+LEAK_COUNTS = 10.0                                    # the darks this far over the bias (or two of the camera's counts),
+LEAK_RATES = ((-5.0, 1.0), (10.0, 3.0))               # and over this many counts a second: (up to this °C, counts/s)
+LEAK_RATE_WARM = 10.0                                 # ... warmer than that, or no temperature in the header
+LEAK_OVER_OLD = 20.0                                  # over the library's own set of that exposure (or 3 camera counts)
+LEAK_LOOK = 3                                         # frames looked at in each set (first, middle, last)
+
+
+def _setup(f: Frame) -> tuple:
+    return (f.gain, f.offset, f.binning)
+
+
+def _level(plan: Plan, path: str, look: bool = True):
+    """(level, step) of a dark or bias frame's picture (fitsinfo.picture_level), read once per plan; None if it can't be
+    read. look False (the window's own thread): only what the scan has already read."""
+    if path not in plan.levels and look:
+        plan.levels[path] = fitsinfo.picture_level(path)
+    return plan.levels.get(path)
+
+
+def _levels(plan: Plan, frames: list, look: bool = True) -> list:
+    """The (level, step) of up to LEAK_LOOK frames of a set, spread over it."""
+    if not frames:
+        return []
+    idx = sorted({round(k * (len(frames) - 1) / max(1, LEAK_LOOK - 1)) for k in range(LEAK_LOOK)})
+    return [v for v in (_level(plan, frames[i].path, look) for i in idx) if v is not None]
+
+
+def _mid(values: list) -> float:
+    return sorted(values)[len(values) // 2]
+
+
+def light_in_darks(plan: Plan, frames: list, bias: list, old: Frame | None = None, look: bool = True) -> tuple[str, str]:
+    """(what gives the light away, why it could not be told) for darks of one exposure and one camera setup; both '' for
+    a set that looks dark. Compared with the bias of exactly that setup, with the library's own set of that exposure (old) at
+    about the same temperature, and, with neither, frame against frame."""
+    if not frames or frames[0].exptime is None:
+        return "", ""
+    first, exp = frames[0], float(frames[0].exptime)
+    got = _levels(plan, frames, look)
+    if not got:
+        return "", "their level cannot be compared (.gz, floating-point or unreadable files)" if look else ""
+    lo, hi, one = min(v for v, _s in got), max(v for v, _s in got), max(s for _v, s in got)
+    temps = [f.temp for f in frames if f.temp is not None]
+    temp = _mid(temps) if temps else None
+    rate = next((r for t, r in LEAK_RATES if temp is not None and temp <= t), LEAK_RATE_WARM)
+    limit = max(LEAK_COUNTS, 2.0 * one, rate * exp)
+    warm = " (or it is a warm camera's own dark current)" if rate == LEAK_RATE_WARM else ""
+    level = f"{hi:,.0f}" if hi - lo < 0.05 * max(hi, 1.0) else f"{lo:,.0f} to {hi:,.0f}"
+    base = _levels(plan, [b for b in bias if _setup(b) == _setup(first)], look)
+    zero = _mid([v for v, _s in base]) if base else None
+    if zero is not None and hi - zero > limit:
+        return f"they read {level}, the bias {zero:,.0f}{warm}", ""
+    # (the old set only for a well cooled camera: a warm one's dark current moves more than this in 2 °C)
+    was = _level(plan, old.path, look) if temp is not None and temp <= LEAK_RATES[0][0] and old is not None and _setup(old) == _setup(first) and old.exptime is not None \
+        and abs(old.exptime - exp) < 1e-3 and old.temp is not None \
+        and abs(old.temp - temp) <= DARK_TEMP_NOTE else None
+    if was is not None and hi - was[0] > max(LEAK_OVER_OLD, 3.0 * one, 0.3 * exp):
+        return f"they read {level}, the library's own {exp:g} s darks {was[0]:,.0f}", ""
+    if zero is None and was is None:
+        if hi - lo > 2.0 * limit:
+            return f"their levels run from {lo:,.0f} to {hi:,.0f} within the set", ""
+        return "", "there is no bias at their gain and offset to compare them with"
+    return "", ""
+
+
+def _bias_frames(plan: Plan, exclude: set | None = None) -> list:
+    """The bias frames a dark can be compared with: this ingest's and, for a setup it has none of, the library's first."""
+    out = [f for g in plan.groups if g.kind == "bias" and id(g) not in (exclude or set()) for f in g.frames]
+    fr = _first_frame(os.path.join(plan.library, "Bias")) if plan.library else None
+    if fr is not None and not any(_setup(f) == _setup(fr) for f in out):
+        out.append(fr)
+    return out
+
+
+def _by_setup(frames: list) -> dict:
+    out: dict = {}
+    for f in frames:
+        out.setdefault(_setup(f), []).append(f)
+    return out
+
+
+def _new_dark_levels(plan: Plan, exclude: set | None, bias: list, look: bool, step=None) -> dict:
+    """1.4.1: the level check of the darks coming in, on their rows. Returns {(exposure, setup): what gives the light away}
+    for the sets the targets would use."""
+    leaks: dict = {}
+    rows = [g for g in plan.groups if g.kind == "darks" and g.frames]
+    for n, g in enumerate(rows, 1):
+        if step is not None:
+            step(f"Looking for light in the darks: set {n} of {len(rows)}")
+        g.dark_checks, g.leak, g.old_leak = [], "", False
+        old = _first_frame(g.folder)
+        why = []
+        for setup, frames in _by_setup(g.frames).items():
+            leak, untold = light_in_darks(plan, frames, bias, old, look)
+            if leak:
+                g.leak = g.leak or leak
+                if frames[0].exptime is not None and id(g) not in (exclude or set()):
+                    leaks[(round(frames[0].exptime, 3), setup)] = leak
+            elif untold:
+                why.append(untold)
+        if g.leak:
+            g.old_leak = old is not None and bool(light_in_darks(plan, [old], bias, None, look)[0])
+            g.dark_checks.append(("⚠ light in the darks", f"⚠ Light got into these darks: {g.leak}. Do not calibrate with "
+                                  "them: untick the row, cover the telescope, and shoot them again in the dark."))
+        elif why:
+            g.dark_checks.append(("level not checked", f"Not checked for light in them: {why[0]}."))
+    return leaks
+
+
+def _warm_levels(plan: Plan, step=None, cancel=None) -> None:
+    """1.4.1: read the levels of the library's own bias and darks once, during the scan: the ticks in the table check the
+    darks again on the window's own thread, which must not wait for a drive."""
+    if step is not None:
+        step("Looking for light in the darks: the library's sets")
+    todo = [fr for _w, fr in [("library", _first_frame(os.path.join(plan.library, "Bias")))]
+            + [(w, d) for _x, w, d in _dark_sets(plan, {id(g) for g in plan.groups}) if w == "library"] if fr is not None]
+    for fr in todo:
+        if cancel is not None and cancel.is_set():
+            return
+        _level(plan, fr.path)
+
+
+def _dark_checks(plan: Plan, exclude: set | None = None, look: bool = True, step=None) -> None:
     """M2: can each target's lights be calibrated? SHOBS-P takes the bias off and scales a dark from another exposure
     (L − B − (D − B)·tL/tD), so darks at the lights' own exposure are not needed: a dark set at the same gain, offset
     and binning plus a matching bias set is enough. A ⚠ only when nothing can calibrate them right; a temperature
-    some degrees off is a plain note; a match is a quiet ✔ (table only)."""
+    some degrees off is a plain note; a match is a quiet ✔ (table only). 1.4.1: darks with light in them are a ⚠ too.
+    look False: no picture is read (the window's own thread; the scan has read them)."""
     sets = None
     bias = None
+    levels = _bias_frames(plan, exclude) if any(g.kind in ("darks", "target") for g in plan.groups) else []
+    leaks = _new_dark_levels(plan, exclude, levels, look, step)
     for g in plan.groups:
         if g.kind != "target":
             continue
@@ -2674,7 +2808,7 @@ def _dark_checks(plan: Plan, exclude: set | None = None) -> None:
             exact = next(((x, w, d) for x, w, d in fits_ if abs(x - exp) < 1e-6), None)
             bias_ok = any(not _same_setup(lf, bfr) for _w, bfr in bias)
             if exact:
-                _x, where, d = exact
+                x, where, d = exact
                 used, short = f"{'the new' if where == 'new' else 'the library'} {e} darks", f"✔ {e} darks"
             elif fits_ and bias_ok:
                 longer = [t for t in fits_ if t[0] >= exp]
@@ -2694,6 +2828,12 @@ def _dark_checks(plan: Plan, exclude: set | None = None) -> None:
                                "to scale another exposure's")
                 g.dark_checks.append(("⚠ no darks to calibrate", f"⚠ Nothing to calibrate the {e} lights right: "
                                  f"{why[0]}. Shoot or ingest a matching set before reducing this night."))
+                continue
+            leak = leaks.get((x, _setup(d)), "") if where == "new" else light_in_darks(plan, [d], levels, None, look)[0]
+            if leak:
+                g.dark_checks.append(("⚠ light in the darks", f"⚠ The {e} lights would be calibrated with {used}, and light "
+                                      f"got into those darks: {leak}. Shoot them again in the dark before reducing this "
+                                      "night."))
                 continue
             if lf.temp is not None and d.temp is not None and abs(lf.temp - d.temp) > DARK_TEMP_NOTE:
                 g.dark_checks.append((f"darks {abs(lf.temp - d.temp):.0f} °C off",
@@ -2908,7 +3048,7 @@ def replaces_quietly(g: Group) -> bool:
     """John (1 Dec 2026): a new dark/bias set replaces the library's set without asking only when it has at least as
     many frames as the old one (one stray dark never replaces a 50-frame set unasked). 1.1.0 (DATA-2): and only when
     it was shot at the same setup (gain, offset, binning, temperature)."""
-    return len(g.frames) >= old_frames(g) and not g.setup_change
+    return len(g.frames) >= old_frames(g) and not g.setup_change and not g.leak   # 1.4.1: nor a set with light in it
 
 
 def old_frames(g: Group) -> int:
@@ -3121,8 +3261,8 @@ class Cancelled(Exception):
 
 class Timer:
     """1.2.0 (SHOBS-DATA #5, 'measure first'): seconds and bytes per part of the work, for one line in data.log after
-    each copy and each delete, so every real night measures its own drives (the source, the library). Parts may be
-    added to from two threads at once (the delete reads the copy and the original side by side)."""
+    each copy, so every real night measures its own drives (the source, the library). Thread-safe (1.2.0–1.4.0's
+    delete read the copy and the original side by side; 1.4.1 #8 reads nothing at deleting, so only the copy uses it)."""
 
     def __init__(self):
         self.parts: dict[str, list] = {}
@@ -3283,8 +3423,8 @@ def copy_verified(src: str, dst: str, cancel=None, fix: tuple | None = None,
     the fixed bytes (its pixel data proven identical to the original's). 1.4.0 (#7): ("", "", (IMAGETYP, IMAGETYP as
     shot, OBJECT to add)) sets the frame type instead (a light the camera saved as a flat).
     proof (1.1.0, Fable review DATA-5): filled with "copy", the SHA-256 the library copy must have, and "orig", the
-    SHA-256 of the original as original_sum() reads it, so the copy and the original can each be read again from
-    the disk just before the original is deleted (delete_originals)."""
+    SHA-256 of the original as original_sum() reads it. 1.4.1 (#8): delete_originals no longer reads either again,
+    so nothing outside the tests uses proof now."""
     proof = proof if proof is not None else {}
     if fix:
         return _copy_fixed(src, dst, fix, cancel, proof)
@@ -3704,8 +3844,6 @@ class Result:
     files_failed: int = 0
     stale: str = ""                                       # 1.1.0 (DATA-1): the library changed since the scan
     logged: tuple = ("", "")                              # 1.1.0 (DATA-14): (when, source) of its Ingest history entry
-    copy_sums: dict = field(default_factory=dict)         # 1.1.0 (DATA-5): library file → the SHA-256 it was proven at
-    orig_sums: dict = field(default_factory=dict)         # 1.1.0 (DATA-5): original → its SHA-256 (original_sum)
 
     @property
     def verified(self) -> int:
@@ -3811,6 +3949,9 @@ def run(plan: Plan, step=None, cancel=None, replace: set | None = None, group_do
         for f in g.frames + g.flats:
             todo.append((g, f))
     n = len(todo)
+    # 1.4.1 (22 Dec 2026): flats that suit two targets are copied twice, so this counts copies (877) where the button
+    # counted files (777): it says "copy" then, as the button does
+    thing = "file" if len({f.path for _g, f in todo}) == n else "copy"
     placed: dict[int, list] = {}                          # group → [(source, its file in the library or staging)]
     done_count: dict[int, int] = {}
     try:
@@ -3818,7 +3959,7 @@ def run(plan: Plan, step=None, cancel=None, replace: set | None = None, group_do
             if cancel is not None and cancel.is_set():
                 raise Cancelled()
             where = f", {night_name(g.night, plan.style)}" if g.night and g.kind == "target" else ""
-            step(f"Copying and verifying: file {i + 1} of {n} ({g.label}{where})")
+            step(f"Copying and verifying: {thing} {i + 1} of {n} ({g.label}{where})")
             g.state = "Copying and verifying"
             staging = g.kind in ("darks", "bias") and bool(g.old_set)
             dst = _dest_for(g, f, staging)
@@ -3829,9 +3970,6 @@ def run(plan: Plan, step=None, cancel=None, replace: set | None = None, group_do
             t_file = time.perf_counter()
             state, why = copy_verified(f.path, dst, cancel, fix, proof, timer)
             timer.add("in all", time.perf_counter() - t_file, f.size or 0)
-            if state != "failed" and proof.get("copy"):
-                res.copy_sums[dst] = proof["copy"]
-                res.orig_sums[f.path] = proof["orig"]
             if state == "failed":
                 res.failed.append((f.path, why))
                 g.failed += 1
@@ -3877,7 +4015,11 @@ def run(plan: Plan, step=None, cancel=None, replace: set | None = None, group_do
         res.files_failed = len(bad)
         res.seconds = time.time() - t0
         if timer.parts:
-            settings.log(f"copy and verify: {n} files in {res.seconds:.1f} s ({timer.words()})")
+            # 1.4.1 (#8): a flat set two targets share is one original with two copies; say both counts, so the
+            # delete line's smaller number (originals) is not taken for files left behind (16-17 Dec: 534 / 484)
+            uniq = len({f.path for _g, f in todo})
+            what = f"{n} files" if uniq == n else f"{n} copies of {uniq} originals"
+            settings.log(f"copy and verify: {what} in {res.seconds:.1f} s ({timer.words()})")
         # a dark or bias set kept out or not moved in: the dark check says what the library really has now
         out = {id(g) for g in plan.groups if g.kind in ("darks", "bias")
                and (g.state.startswith("Skipped") or g.state.startswith("✖") or not g.on)}
@@ -3952,8 +4094,6 @@ def _finish_group(plan: Plan, g: Group, res: Result, step, placed: list) -> None
             if os.path.exists(final) and not _identical(dst, final):
                 raise OSError(f"{os.path.basename(final)} is there and differs")
             os.replace(dst, final)
-            if dst in res.copy_sums:
-                res.copy_sums[final] = res.copy_sums.pop(dst)
             moved.append((src, final, state, size))
         except OSError as exc:
             trouble = str(exc)
@@ -4152,34 +4292,25 @@ def original_sum(p: str, cancel=None, timer: "Timer | None" = None, part: str = 
     return sha256_file(p, cancel, timer, part)
 
 
-REREAD_COPY = "its copy in the library read back differently from the disk just now: kept (check the library drive)"
-REREAD_ORIG = ("it read differently the second time (a flaky card reader or cable?): kept, as its copy may hold the "
-               "bad read")
 GONE = "no longer on the source (the card or drive unplugged?): not deleted by SHOBS-DATA"
 STOPPED = "not deleted: stopped"
 
 
 def delete_originals(paths: list[str], dests: dict | None = None, step=None, cancel=None,
-                     sizes: dict | None = None, copy_sums: dict | None = None,
-                     orig_sums: dict | None = None) -> tuple[int, list]:
+                     sizes: dict | None = None) -> tuple[int, list]:
     """Delete the source files whose copies are proven (Result.verified_sources). Just before each delete, every copy
     of it (dests) must still be in the library at its proven size (sizes; else the original's size), and must not be
     the original itself; a file that fails that check is kept. Stops between files on cancel.
-    1.1.0 (Fable review DATA-5): with copy_sums and orig_sums (Result.copy_sums / orig_sums) each copy is read again
-    from the library and the original read a second, separate time, and both must still give the SHA-256 the copy was
-    proven at: the copy's first read-back may have come from the computer's memory, and one bad read of the original
-    would have been copied faithfully. Returns (deleted, [(path, why) kept])."""
+    1.4.1 (SHOBS-DATA #8, John 18 Dec 2026): nothing is read again here. The copy step's check (the read-back's
+    SHA-256 against the original's, the size, the FITS check, fsync) is the only one. Accepted on purpose: that
+    read-back may come from the computer's memory, so it proves the bytes written, not the bytes on the disk (the
+    disk-true read-back at ingest, option A, was offered and declined). 1.1.0–1.4.0 read each copy and the original
+    again here (DATA-5, #5), which cost ~2.5 min a night. Returns (deleted, [(path, why) kept])."""
     kept, state = [], {"deleted": 0}
     uniq = list(dict.fromkeys(paths))
-    timer = Timer()
     t_all = time.perf_counter()
-    # 1.2.0 (SHOBS-DATA #5): the copy (on the library drive) and the original (on the source) are read again side by
-    # side, each on its own thread, so a file's two re-checks take as long as the slower drive, not both one after the
-    # other. Both checks are kept exactly as they were (John: no process workarounds).
-    from concurrent.futures import ThreadPoolExecutor
-    pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="recheck")
     try:
-        _delete_each(uniq, dests, step, cancel, sizes, copy_sums, orig_sums, kept, timer, pool, state)
+        _delete_each(uniq, dests, step, cancel, sizes, kept, state)
     except BaseException as exc:
         # 1.2.0 (Fable D120-16): an unexpected error still reports what was done before it (the app marks the
         # Ingest history with it); the files not reached stay on the source
@@ -4192,23 +4323,22 @@ def delete_originals(paths: list[str], dests: dict | None = None, step=None, can
                      f"{len(uniq) - state['deleted'] - len(done_with)} not reached stay on the source")
         raise
     finally:
-        pool.shutdown(wait=True)
         if uniq:
             settings.log(f"delete originals: {state['deleted']} deleted, {len(kept)} kept of {len(uniq)} in "
-                         f"{time.perf_counter() - t_all:.1f} s ({timer.words() or 'nothing read again'})")
+                         f"{time.perf_counter() - t_all:.1f} s")
             # 1.2.0 (Fable D120-2): every original kept, with its reason, so the log says which and why
             for p, why in kept:
                 settings.log(f"  kept: {p}  ({why})")
     return state["deleted"], kept
 
 
-def _delete_each(uniq, dests, step, cancel, sizes, copy_sums, orig_sums, kept, timer, pool, state) -> None:
+def _delete_each(uniq, dests, step, cancel, sizes, kept, state) -> None:
     for i, p in enumerate(uniq):
         if cancel is not None and cancel.is_set():
             kept.extend((q, STOPPED) for q in uniq[i:])
             break
         if step and (i % 10 == 0 or i == len(uniq) - 1):
-            step(f"Checking each copy again and deleting the originals: {i + 1} of {len(uniq)}")
+            step(f"Deleting the originals: {i + 1} of {len(uniq)}")
         try:
             size = os.path.getsize(p)
         except FileNotFoundError:                      # 1.2.0 (Fable D120-14): counted, never a silent ✔
@@ -4229,35 +4359,6 @@ def _delete_each(uniq, dests, step, cancel, sizes, copy_sums, orig_sums, kept, t
             if not ok:
                 kept.append((p, "its copy in the library is not where it was proven"))
                 continue
-        if copy_sums is not None or orig_sums is not None:
-            f_copy = pool.submit(lambda: [sha256_file(c, cancel, timer, "copies read again") for c in copies])
-            f_orig = pool.submit(original_sum, p, cancel, timer, "originals read again")
-            outcome = []
-            for fut in (f_copy, f_orig):              # wait for both, whatever the first one did
-                try:
-                    outcome.append(("ok", fut.result()))
-                except Cancelled:
-                    outcome.append(("stop", None))
-                except (OSError, EOFError, zlib.error) as exc:
-                    outcome.append(("err", exc))
-            if any(k == "stop" for k, _v in outcome):
-                kept.extend((q, STOPPED) for q in uniq[i:])
-                break
-            # 1.2.0 (Fable D120-16): a copy that read back wrong is said first, whatever the original did (the
-            # library copy is the one that may be bad)
-            if outcome[0][0] == "ok" and any(got != (copy_sums or {}).get(c)
-                                             for c, got in zip(copies, outcome[0][1])):
-                kept.append((p, REREAD_COPY))
-                continue
-            err = next((v for k, v in outcome if k == "err"), None)
-            if err is not None:
-                kept.append((p, f"could not be read again ({err})"))
-                continue
-            sum_o = outcome[1][1]
-            if sum_o != (orig_sums or {}).get(p):
-                kept.append((p, REREAD_ORIG))
-                continue
-        t0 = time.perf_counter()
         try:
             os.remove(p)
             state["deleted"] += 1
@@ -4265,4 +4366,3 @@ def _delete_each(uniq, dests, step, cancel, sizes, copy_sums, orig_sums, kept, t
             kept.append((p, GONE))
         except OSError as exc:
             kept.append((p, str(exc)))
-        timer.add("deleting", time.perf_counter() - t0)

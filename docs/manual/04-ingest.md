@@ -105,7 +105,9 @@ The columns:
   the full sentence for anything that is not a plain ✔ is in the notes under the table (see *The checks* below).
   When the notes are long, they scroll in their own box, so the table and the buttons keep their room.
 - **Goes to**: the folder, inside your library (its path is in the sidebar). Each target's night folder also gets an
-  empty **Output** folder beside Lights and Flats, ready for SHOBS-P's results.
+  empty **Output** folder beside Lights and Flats, ready for SHOBS-P's results. The night folder is always right under the
+  target's folder, never in a camera folder you made there (*MC* or *MM*, chapter 10). A night you moved into one is not seen
+  as already copied: if you ingest its originals again, untick it, or it goes in a second time.
 - **State**: *Ready*, or for darks and bias *Replaces the old set* (or *Asks before replacing* for a smaller set or one shot
   at other settings; chapter 5); for an unticked row, *Left on the source* (or, for a flat set, *Copied with the other
   row*: see below); while copying, how far it has got.
@@ -133,7 +135,7 @@ when the first one was ticked, and ticks them all when it was not.
   it under both to leave it on the source.
 - An unticked **darks** or **bias** row is left out of the dark checks, as if it were not in the source: the checks
   then say what your library already has.
-- **Copy and verify (N files)** counts the ticked files only. With every row unticked it is grayed (*Every row is
+- **Copy and verify (N files)**, or **(N files, M copies)**, counts the ticked rows only. With every row unticked it is grayed (*Every row is
   unticked: tick the rows to copy.*). A note under the table says how many files the unticked rows leave on the source.
 
 Your ticks are kept when **Fixes…** reads the source again.
@@ -393,13 +395,33 @@ and no bias). Darks more than 2 °C from the lights' temperature are a plain not
 the new set out (*Keep the old sets*) or it does not verify, the check is done again after copying, and the notes say
 what your library really has (not after **Cancel**: the run simply stopped). Lights with no exposure time in the header say *darks not checked*.
 
+**Light in the darks.** From 1.4.1 the check also looks at the pictures: up to three darks of each new set (the first, the
+middle and the last), and one of each library set the lights would use. A capped camera's darks read almost the same as
+its bias. They are compared with the bias of the same gain, offset and binning, from this source or else the library;
+light got in when they are more than 10 counts over it (two counts of a 12- or 14-bit camera, when that is more), and
+more than this for each second of exposure: 1 count at −5 °C or colder, 3 up to 10 °C, 10 when warmer or with no
+temperature in the header. (An uncooled camera has a dark current of its own, so there the note adds *or it is a warm
+camera's own dark current*.) For a camera at −5 °C or colder, a new set clearly brighter than
+the library's own set of that exposure, at the same settings and within 2 °C, is said too. The darks' row and the targets that would use them then say *⚠ light in the darks*, and
+the note gives the numbers: *Light got into these darks: they read 10,258 to 33,603, the bias 501. Do not calibrate with
+them: untick the row, cover the telescope, and shoot them again in the dark.* With nothing to compare with, darks whose
+levels differ widely are said (*their levels run from 10,258 to 33,603 within the set*); an even set says *level not
+checked*, as do darks whose pictures cannot be read (.gz or floating-point files). Nothing is refused: the choice is
+yours. An open-truss telescope lets daylight in
+past a cap on the front, so shoot darks after dark or with the camera itself capped.
+
+![Light in the darks (an example): the ⚠ on the darks and on the targets that would use them, and the notes](images/04-dark-light.png)
+
 **Pre-calibrated frames** are found by CALSTAT, a *Master* IMAGETYP, or a calibration program's own HISTORY words
 (*ImageCalibration*, *dark subtracted*, *flat fielded*, *master dark*); HISTORY such as *uncalibrated* or an
 astrometric or photometric calibration of a raw frame does not count.
 
 ## 3. Copy and verify
 
-The button says how many files will be copied, for example **Copy and verify (506 files)**. It is grayed, with the
+The button says how many files will be copied, for example **Copy and verify (506 files)**. Flats that suit two targets
+go to both, so there are then more copies than files, and the button says both (1.4.1): **Copy and verify (777 files,
+877 copies)**; the busy bar then counts copies (*copy 12 of 877*). A darks or bias set you then keep out (**Keep the old sets**) is
+not copied, so the busy bar's total is smaller by that set. The button is grayed, with the
 reason on hover, while there is nothing to copy or the library has no room:
 *Not enough room in the library: it needs 21.4 GB and 12.0 GB is free.*
 
@@ -431,7 +453,8 @@ For every frame:
 2. The copy's **size** must match the original's.
 3. The copy is **read back** whole and its **SHA-256 checksum** must match the original's, read as it was copied.
    (This read-back can come from the computer's memory rather than the drive, so it proves what was sent to the
-   drive. What the drive kept is proven again before any original is deleted: chapter 6.)
+   drive, not what the drive kept. From 1.4.1 this is the **only** check of the copy: nothing is read again before an
+   original is deleted. Chapter 6 says why.)
 4. Its **header** must read to its END card, and its **pixel data** must be all there (the size BITPIX and NAXIS
    promise) and **decode** (Astropy). Astropy's warnings (a stray non-ASCII character in a header value, say) do not
    fail a frame: by then the copy is proven identical to the original byte for byte.

@@ -17,7 +17,7 @@ full in `skydata\README.md` in the program folder. **Save credits as text…** w
 The page shows the citation for the version you have, for example:
 
 *Armbrust, J. W., and Shiloh Hill Observatory, SHOBS-DATA: Shiloh Hill Observatory Data Ingest and Library, version
-1.3.0, Zenodo, doi:10.5281/zenodo.24841136 (all versions)*
+1.4.1, Zenodo, doi:10.5281/zenodo.24841136 (all versions)*
 
 That DOI is Zenodo's *concept* DOI: it stands for every version of SHOBS-DATA and always opens the newest, so it is the
 one to cite. Each release also has its own DOI on its Zenodo page (1.0.0's is 10.5281/zenodo.24841137) if you need

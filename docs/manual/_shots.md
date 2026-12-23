@@ -257,3 +257,32 @@ then moved out again to W:\DATA shots\_to_delete\ledger_TOI-4427b_1Dec26_140\. 1
 in W:\Variables\HD219134\2Dec26 (same verdict, Marginal; now 'by SHOBS-DATA 1.4.0'); WASP-43's on Library2 likewise.
 Not a bug: the first clicks on Scan and on Fit to target did nothing because the Claude app's panel lay over that
 corner of the screen; the window was moved left (as in 1.1.0).
+
+1.4.1 reshoot (the list): the sidebar says "Version 1.4.1" on every page, so EVERY shot above that shows the sidebar
+is taken again; nothing from 1.4.0 is reused where it shows. Nothing else on those pages changed in 1.4.1 (#8 changed
+the delete's words, shown only while a delete runs and on no shot; #10 changed the Quality check's right side only
+while the library is read, on no shot). The dialogs 06-delete-question, 05-replace-question and 07-log have no version
+line and did not change: retake them in the same session anyway and keep any that come out byte-identical (as 1.3.0).
+New in 1.4.1 (optional):
+28. 11-quality-reading.png: the Quality check page opened right after SHOBS-DATA starts on W:\, while the library is
+    read: the right side "Reading the library…" and the green busy bar "Reading the library: folder N of M…" on the navy status
+    strip. The read takes a few seconds on W:\; if it can't be caught, skip it (chapter 11 says it in words).
+
+1.4.1 reshoot done (23 Dec 2026, 09:31-10:56 EST, John's PC, 2884 x 1731, the data_shots rig). In two parts: bugs found at
+the shoot were fixed (429eea7 to c692795) and the six images they touch, or that were still to take, were shot on the
+installed build 4715233 (code c692795) at 10:50-10:52. 03-welcome-filled was taken again at 10:56 (the first had a
+black patch over the sidebar, a fault of the window grab: look at every image before the PDF). 29 images, all with 'Version 1.4.1' on the sidebar (dialogs have
+none); nothing from 1.4.0 is reused where the version shows. The 26 of 1.4.0 (04-checks came out pixel for pixel as it
+was: every row of it is in the new 04-ingest-ready), and three NEW: 04-dark-light (Library9, source
+W:\DATA shots\SSD light leak: the ⚠ on both targets and on the darks, 'Asks before replacing', the notes),
+05-light-question (the question for those darks), 11-quality-reading (folder 15 of 134, straight after the start on W:\).
+10-catalogue-night opens on 21-22 Dec 2026 (the mixed nights '206, mostly 0.15 s' and '361, mostly 60 s') and has the
+Moeller nights of 19-20 and 20-21 Dec; 10-catalogue-target, 10-night, 10-ledger, 11-* and 12-* show the same nights as in
+1.4.0. 04-as-flats and 04-fixes: the 15 Dec stick was rebuilt from the library's copies in W:\DATA shots\Stick 15Dec26
+(data_shots\make_stick15.py).
+Scratch: W:\DATA shots\Library8, Library9, Stick 15Dec26 (29 GB) and SSD light leak (the SSD's folder with counts added to
+its 5 darks); John may delete them. 10-ledger's marked rows: the 1.4.0 shot's ledger file, put into
+W:\Exoplanet\TOI-4427 b\MC\1Dec26 for the shot and moved out again to
+W:\DATA shots\_to_delete\ledger_TOI-4427b_1Dec26_141\. 11-running rewrote night_quality.json in
+W:\Variables\HD219134\MC\2Dec26 (same verdict, Marginal; now 'by SHOBS-DATA 1.4.1'); WASP-43's on Library2 likewise.
+Not a bug: Scan is gray for a few seconds after a path is typed, while the folder is looked at.

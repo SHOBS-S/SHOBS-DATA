@@ -83,14 +83,6 @@ def _start_held_delete(app, world, monkeypatch, gate):
     return ip
 
 
-def _flip_last_byte(path):
-    with open(path, "r+b") as fh:
-        fh.seek(-1, os.SEEK_END)
-        b = fh.read(1)
-        fh.seek(-1, os.SEEK_END)
-        fh.write(bytes([b[0] ^ 1]))
-
-
 # ---- D120-1: Cancel stops the delete whatever else runs ---------------------------------------------------------------
 @needs_display
 def test_d120_1_cancel_during_a_library_read_stops_the_delete(app, world, monkeypatch):
@@ -139,37 +131,60 @@ def test_d120_1_cancel_is_greyed_for_another_pages_job(app, world):
 
 # ---- D120-2: the delete's outcome is kept --------------------------------------------------------------------------
 @needs_display
-def test_d120_2_a_bad_copy_survives_a_page_change_and_is_written_down(app, world, monkeypatch):
+def test_d120_2_a_kept_original_survives_a_page_change_and_is_written_down(app, world, monkeypatch):
     gate = threading.Event()
     ip = _start_held_delete(app, world, monkeypatch, gate)
     victim = list(ip.result.verified_sources)[0]
-    _flip_last_byte(ip.result.dests[victim][0])
+    real_remove = os.remove
+    why = "Access is denied"                             # 1.4.1 (#8): no re-read ✖ now; a failed delete gives the ⚠
+
+    def locked(path):
+        if path == victim:
+            raise PermissionError(why)
+        real_remove(path)
+    monkeypatch.setattr(ingest.os, "remove", locked)
+    # Fable 141-M1: the delete (now quick) lands first and the library read the Catalog starts lands after it; the
+    # read's Catalog count must not wipe the ⚠ (it did, in about half the runs, before fill(after_read=True))
+    landed = threading.Event()
+    say_outcome = ip.deleted
+
+    def outcome_then_go(*a, **k):                        # on the main thread: the ⚠ is on the strip when it is set
+        try:
+            return say_outcome(*a, **k)
+        finally:
+            landed.set()
+    monkeypatch.setattr(ip, "deleted", outcome_then_go)
+    real_read = catalogue.read
+
+    def read_after_the_delete(lib, step=None, cancel=None):
+        assert landed.wait(30), "the delete's outcome never landed"
+        return real_read(lib, step, cancel)
+    monkeypatch.setattr(catalogue, "read", read_after_the_delete)
     app.show_page(data_app.PAGES.index("Catalog"))
     gate.set()
     assert app.jobs.wait(60)
     line = app.status_var.get()
-    assert line.startswith("✖ ") and line.count("✖") == 1
+    assert line.startswith("⚠ ") and "✖" not in line
     app.show_page(data_app.PAGES.index("Quality check"))
     app.jobs.wait(30)
-    assert app.status_var.get().startswith("✖ ")          # not wiped as a plain line
+    assert app.status_var.get().startswith("⚠ ")          # not wiped as a plain line
     notes = ip.notes.get()
     assert data_app.DELETE_NOTE in notes and "Kept originals…" in notes and ip.delete_kept[0][0] == victim
     assert ip.kept_button.winfo_manager()                 # the list window's button is shown
     log = open(settings.log_path(), encoding="utf-8").read()
-    assert f"kept: {victim}" in log and ingest.REREAD_COPY in log
+    assert f"kept: {victim}" in log and why in log
     entry = ingest.read_ingest_log()[-1]
-    assert entry["kept_originals"] == [[victim, ingest.REREAD_COPY]]
+    assert entry["kept_originals"] == [[victim, why]]
     app.show_history()
     text = app.log_page.detail.get("1.0", tk.END)
-    assert "✖ Original kept:" in text and victim in text
+    assert "⚠ Original kept:" in text and victim in text
     app.close_history()
     ip.show_notes()                                       # a later redraw of the notes keeps the outcome
     assert data_app.DELETE_NOTE in ip.notes.get()
 
 
 def test_d120_2_the_worst_mark_leads_the_line():
-    k = [("a", ingest.REREAD_COPY)]
-    assert data_app.delete_words(17, k).startswith("✖ Deleted 17 originals")
+    assert data_app.delete_words(17, [("a", data_app.GUARD)]).startswith("Deleted 17 originals")
     assert data_app.delete_words(3, [("p", "Access is denied")]).startswith("⚠ Deleted 3 originals")
     assert data_app.delete_words(2, []) == "✔ Deleted 2 originals from the source."
 
@@ -179,8 +194,7 @@ def test_d120_14_gone_from_the_source_is_counted(world):
     _plan, res = _ingested(world)
     paths = list(res.verified_sources)
     os.remove(paths[0])                                  # as if the card was pulled before this file
-    n, kept = ingest.delete_originals(paths, res.dests, sizes=res.sizes, copy_sums=res.copy_sums,
-                                      orig_sums=res.orig_sums)
+    n, kept = ingest.delete_originals(paths, res.dests, sizes=res.sizes)
     assert n == len(paths) - 1 and kept == [(paths[0], ingest.GONE)]
     s = data_app.delete_words(n, kept)
     assert s.startswith("⚠ ") and "✔" not in s and "no longer on the source" in s
@@ -208,20 +222,25 @@ def test_d120_15_both_jobs_show_and_ingest_is_reachable(app, world, monkeypatch)
 
 
 # ---- D120-16: the delete's edge cases ------------------------------------------------------------------------------
-def test_d120_16_bad_copy_is_said_even_when_the_original_cannot_be_read(world, monkeypatch):
-    _plan, res = _ingested(world)
-    p = list(res.verified_sources)[0]
-    _flip_last_byte(res.dests[p][0])
-    real = ingest.original_sum
-
-    def bad(path, *a, **k):
-        if path == p:
-            raise OSError("card reader hiccup")
-        return real(path, *a, **k)
-    monkeypatch.setattr(ingest, "original_sum", bad)
-    n, kept = ingest.delete_originals([p], res.dests, sizes=res.sizes, copy_sums=res.copy_sums,
-                                      orig_sums=res.orig_sums)
-    assert n == 0 and kept == [(p, ingest.REREAD_COPY)]
+@needs_display
+def test_d120_16_an_old_history_reread_reason_still_shows_its_mark(app, world):
+    """1.4.1 (#8): no delete gives the old re-read reasons now, but Ingest history entries from 1.1.0–1.4.0 that hold
+    one still show it with its ✖."""
+    assert not hasattr(ingest, "REREAD_COPY") and not hasattr(ingest, "REREAD_ORIG")
+    _ingested(world)
+    entry = ingest.read_ingest_log()[-1]
+    old = "/ssd/Light_0001.fit"
+    # the two reasons exactly as 1.1.0–1.4.0 wrote them (Fable 141-N5: literal, so a typo in OLD_REREAD fails)
+    r1 = "its copy in the library read back differently from the disk just now: kept (check the library drive)"
+    r2 = ("it read differently the second time (a flaky card reader or cable?): kept, as its copy may hold the "
+          "bad read")
+    assert data_app.OLD_REREAD == (r1, r2)
+    old2 = "/ssd/Light_0002.fit"
+    ingest.note_deleted(2, entry["when"], entry["source"], kept=[(old, r1), (old2, r2)])
+    app.show_history()
+    text = app.log_page.detail.get("1.0", tk.END)
+    assert f"✖ Original kept: {old}" in text and f"✖ Original kept: {old2}" in text
+    app.close_history()
 
 
 def test_d120_16_an_unexpected_error_still_reports_what_was_deleted(world, monkeypatch):
@@ -237,7 +256,7 @@ def test_d120_16_an_unexpected_error_still_reports_what_was_deleted(world, monke
         real(path)
     monkeypatch.setattr(ingest.os, "remove", boom)
     with pytest.raises(RuntimeError) as got:
-        ingest.delete_originals(paths, res.dests, sizes=res.sizes, copy_sums=res.copy_sums, orig_sums=res.orig_sums)
+        ingest.delete_originals(paths, res.dests, sizes=res.sizes)
     assert got.value.deleted == 2
     log = open(settings.log_path(), encoding="utf-8").read()
     assert "delete originals: 2 deleted" in log and "stopped by an error after 2 deleted" in log
@@ -492,23 +511,6 @@ def test_d120_17_one_target_with_two_long_names_is_one_candidate(tmp_path):
     assert [(x.kind, x.filed_as) for x in plan.fixes] == [("cut", FULL)]
 
 
-# ---- D120-18: the timing tool ---------------------------------------------------------------------------------------
-def test_d120_18_time_rechecks_reads_gz_and_a_one_file_folder(tmp_path, capsys):
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("time_rechecks", os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "time_rechecks.py"))
-    tr = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(tr)
-    d = tmp_path / "one"
-    d.mkdir()
-    (d / "a.fits.gz").write_bytes(b"x" * 1000)
-    assert tr.files_in(str(d)) == [str(d / "a.fits.gz")]
-    assert tr.main(["t", str(d), str(d)]) == 0
-    out = capsys.readouterr().out
-    assert " 0 files" not in out and "read once, alone" in out and "Reading only" in out
-    assert out.count("   1 file ") == 2
-
-
 # ---- Fable round 2 -----------------------------------------------------------------------------------------------
 @needs_display
 @pytest.mark.parametrize("geo", ["1068x700", "1280x800"])
@@ -518,7 +520,7 @@ def test_r2_1_two_jobs_leave_the_status_line_room(app, geo):
     hold = threading.Event()
     app.jobs.run(lambda step, cancel: hold.wait(10), lambda *_a: None, "Deleting the originals", background=True)
     tok = list(app.busy_bar.jobs)[-1]
-    app.busy_bar.words(tok, "Checking each copy again and deleting the originals: 120 of 506…")
+    app.busy_bar.words(tok, "Deleting the originals: 120 of 506…")
     app.jobs.run(lambda step, cancel: hold.wait(10), lambda *_a: None, "Checking")
     tok2 = list(app.busy_bar.jobs)[-1]
     app.busy_bar.words(tok2, "Checking 2Dec26 · HD219134: frame 61 of 210…")
@@ -657,8 +659,7 @@ def test_r2_9_a_stopped_delete_is_counted_in_history(world):
     paths = list(res.verified_sources)
     cancel = threading.Event()
     cancel.set()
-    n, kept = ingest.delete_originals(paths, res.dests, cancel=cancel, sizes=res.sizes, copy_sums=res.copy_sums,
-                                      orig_sums=res.orig_sums)
+    n, kept = ingest.delete_originals(paths, res.dests, cancel=cancel, sizes=res.sizes)
     entry = ingest.read_ingest_log()[-1]
     ingest.note_deleted(n, entry["when"], entry["source"], kept=kept, stopped=True)
     e = ingest.read_ingest_log()[-1]
@@ -702,7 +703,7 @@ def test_r3_2_one_job_one_line_and_a_resize_rewraps(app):
     hold = threading.Event()
     app.jobs.run(lambda step, cancel: hold.wait(10), lambda *_a: None, "Deleting the originals", background=True)
     tok = list(app.busy_bar.jobs)[-1]
-    app.busy_bar.words(tok, "Checking each copy again and deleting the originals: 120 of 506…")
+    app.busy_bar.words(tok, "Deleting the originals: 120 of 506…")
     time.sleep(0.4)
     app.update()
     assert int(app.busy_bar.label.cget("wraplength") or 0) == 0 and "•" not in app.busy_bar.text

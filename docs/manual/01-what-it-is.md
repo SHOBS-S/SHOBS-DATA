@@ -85,8 +85,8 @@ New in 1.1.0 (the four-app review; chapters 2 to 14):
 - **Safer with darks, bias and the originals.** Scan waits for the library drive, and a library that changed between
   Scan and Copy stops the copy (scan again), so dark and bias sets never mix and a night never lands in a second
   target folder. A dark or bias set shot at another gain, offset, binning or temperature is never replaced without
-  asking. Before an original is deleted, its library copy and the original are each read again from the disk and must
-  still match.
+  asking. Before an original was deleted, its library copy and the original were each read again from the disk and
+  had to still match (until 1.4.1, which reads nothing again at deleting: chapter 6).
 - **The Quality check page groups nights by Night or by Target**, as the Catalog does; ticking a heading's box ticks
   every night under it. The verdict is a plain word in its own color (**Worth reducing**, **Marginal**, **Not worth
   reducing**), the same words SHOBS-P and SHOBS-FLUX show; a short clear run (3 frames for an AAVSO point, 12 long
@@ -102,8 +102,8 @@ New in 1.1.0 (the four-app review; chapters 2 to 14):
 New in 1.2.0 (chapters 4, 6, 8 and 11):
 
 - **Deleting the originals runs in the background.** You can use the Catalog, the Quality check and Settings while
-  it runs. Each copy and its original are still read again before anything is deleted, now side by side, so each file
-  takes as long as the slower drive. **Cancel** stops it between files, and the outcome stays on the Ingest page
+  it runs. Each copy and its original were still read again before anything was deleted, now side by side, so each
+  file took as long as the slower drive (until 1.4.1, which reads nothing again at deleting). **Cancel** stops it between files, and the outcome stays on the Ingest page
   (**Kept originals…**) and in **Ingest history…** (chapter 6).
 - **A name the camera cut short.** The ASIAIR keeps only 20 characters of a target's name; those lights are filed
   with the whole name, their library copies get the whole name as OBJECT, and a folder left under the cut name can be
@@ -133,6 +133,25 @@ New in 1.4.0 (chapter 4, *The checks*):
   own tick; sky flats whose exposure creeps up as the sky brightens stay one set.
 - **Name fixes… is now Fixes…**, holding both kinds of fix.
 
+New in 1.4.1 (chapters 4, 6, 8, 10, 11 and 13):
+
+- **Deleting the originals takes seconds.** Nothing is read again before an original goes: the copy step's check
+  (the SHA-256 of the read-back against the original's) is the only one. That read-back may come from the computer's
+  memory, so it proves what was written, not what the drive kept; chapter 6 says this plainly. The guards stay: each
+  copy still there at its proven size, never the original itself, the original still on the source, Cancel between
+  files. `data.log`'s copy line says *534 copies of 484 originals* when a flat set went to two targets, so the delete
+  line's smaller count is not taken for files left behind.
+- **The Quality check page says when the library is still being read** (*Reading the library…*, with the green busy
+  bar), says *No nights with lights in the library yet.* only when there are none, and says when the read failed.
+- **Nights in a camera folder keep their star's name.** A night filed as `HD219134\MC\10Nov26` is listed under
+  HD219134, not under *MC* (chapter 10). The names passed over are *MC* and *MM*.
+- **A night is listed in its own star's series only.** With camera folders, two stars shot the same night could share a
+  series in the Catalog's list (the series files were right).
+- **While nights' results are read, their headings say *Reading…*** on the Quality check page (not *0 of 16 checked*),
+  and the status strip says *Reading the library* once.
+- **A night of several exposures says so.** The Catalog's Lights column gave the first frame's exposure for all of them;
+  now it reads *361, mostly 60 s*, and the night's page lists them (*360 × 60 s, 1 × 120 s*; chapter 10).
+
 ## How it was built
 
 | Milestone | What it adds |
@@ -145,6 +164,8 @@ New in 1.4.0 (chapter 4, *The checks*):
 | 1.1.0 | The four-app review's fixes; SHOBS-SCHED finds a night's lights in your library; Group by on the Quality check page |
 | 1.2.0 | Originals deleted in the background; names the camera cut short filed under the whole name; clearer Quality check labels |
 | 1.3.0 | The Sky map: every night's field on a chart of the whole sky (phase 1 of the sky atlas) |
+| 1.4.0 | Lights the camera saved as flats found and filed as lights; flat sets split by exposure; **Fixes…** |
+| 1.4.1 | Deleting the originals in seconds (the copy's check is the only one); the Quality check says when the library is still being read; nights in an *MC* or *MM* camera folder keep their star's name and series; the Catalog says when a night has several exposures |
 
 ## With the other SHOBS programs
 

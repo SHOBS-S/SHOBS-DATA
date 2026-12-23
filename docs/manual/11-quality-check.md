@@ -19,27 +19,38 @@ It never touches a frame. Frames are only read: nothing is moved, renamed, chang
 Each checked night gets one small file in its night folder, **night_quality.json**. SHOBS-P and SHOBS-FLUX read it
 (it lists the cloud-hit frames, for instance: chapter 13). Without it they work as they always have.
 
+A night in an *MC* or *MM* camera folder (chapter 10) that was checked there before 1.4.1 may have been looked up under
+the name *MC* when its frames carry no OBJECT, or one SIMBAD does not know: use **Check again** for it.
+
 The Catalog shows nothing about quality. Verdicts are seen only on this page.
 
 ## Checking nights
 
 1. Open **Quality check** in the sidebar. The list holds every night in your library that has lights, with its
-   verdict, or *Not checked*. **Show** narrows it to *Not checked* or *Checked* nights.
+   verdict, or *Not checked*. The first time you open it, the Catalog or the Sky map after
+   SHOBS-DATA starts (and after **Refresh**), the library is read: the right side says *Reading the library…* and the green busy bar runs on the
+   status strip; the list fills when the read ends, and the right side then says *Pick a night on the left.* (1.4.1).
+   Only a library with no nights with lights says *No nights with lights in the library yet.*; when **Show** hides
+   every night it says so (*No nights to show with Show set to Checked: change Show to see the others.*), and a read
+   that failed says so (*The library could not be read: …*; the status strip says why, chapter 8). **Show** narrows it to *Not checked* or *Checked* nights.
    **Group by** (1.1.0) puts the nights under a heading, as on the Catalog: **Night** (the default: a heading per
    night, newest first, each target shot that night under it, *2Dec26 · 2 targets*) or **Target** (a heading per
    target, A to Z, each of its nights under it, *HD219134 · 5 nights*). Folders you added sit under *Added folders
    (not in the library)* at the end. A heading's **Quality** column says how many of its nights are checked
-   (*1 of 2 checked*). The choice is remembered. **Show** still applies under each heading.
+   (*1 of 2 checked*; *Reading…* until their results are read). The choice is remembered. **Show** still applies under each heading.
    A night's **Lights** (or *Science*) folder holds lights by where it is, so every frame in it is checked. A night
    filed by hand with its frames loose in the night folder is read the careful way, as an added folder is: frames
    whose header or name says dark, flat or bias are left out (1.1.0; they used to be counted as cloud-hit lights).
+
+   ![The library being read](images/11-quality-reading.png)
+
 2. **Tick** the nights to check: click a night's box, or select rows (Ctrl or Shift for several) and press Space.
    **Ctrl+A** selects every row. To tick every night the list shows that is not checked yet, click the **☐ Check**
    heading (it turns to ☑ when they are all ticked); click it again to untick them all. Nights that **Show** hides
    are left as they are, and a checked night's box never ticks (the status line says to use **Check again** for it).
    **A heading's own box** ticks every night under it that is not checked yet, or unticks them all when they are
    (Space on a selected heading does the same). Selecting a heading shows how its nights stand on the right
-   (*2 nights: 1 worth reducing, 1 not checked.*).
+   (*2 nights: 1 worth reducing, 1 not checked.*; *2 still being read* until their results are read).
 
    ![Grouped by Target, a target's heading selected](images/11-quality-target.png)
 

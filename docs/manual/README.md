@@ -1,9 +1,13 @@
-# SHOBS-DATA User's Manual (version 1.3.0)
+# SHOBS-DATA User's Manual (version 1.4.1)
 
 **Shiloh Hill Observatory Data Ingest and Library (SHOBS-DATA)**
 *Brings each night's frames into your library, every copy proven against its original.*
 
-> 1.4.0 edition, December 2026: lights the camera saved as flats (the ASIAIR left in Flat mode) are found and filed
+> 1.4.1 edition, December 2026: deleting the originals takes seconds (nothing is read again first; chapter 6 says what
+> is checked, and when), the Quality check page says when the library is still being read (chapter 11), and nights in an *MC* or *MM* camera
+> folder are listed under their star (chapter 10). Darks that light got into are found by their level (chapter 4,
+> *Light in the darks*). 1.4.0 gave:
+> lights the camera saved as flats (the ASIAIR left in Flat mode) are found and filed
 > as lights, flat sets split by exposure, and **Name fixes…** is now **Fixes…** (chapter 4, *The checks*). 1.3.0 gave
 > the **Sky map** page (chapter 12), where every night pointed on a chart of the whole sky. 1.2.0 gave the originals deleted in the background, names the camera cut short filed under the
 > whole name, and clearer Quality check labels (chapter 1 lists them). 1.1.0 gave the four-app review's fixes (safer
@@ -12,7 +16,7 @@
 > glossary. 1.0.1 gave the citation SHOBS-DATA's Zenodo DOI (chapter 14). 1.0.0 was the first release. Six milestones:
 > M6 (SHOBS-P and SHOBS-FLUX read your library and the quality check), M5 (the quality check of a night's frames
 > before you reduce them), M4 (the ledger of where each night's results went), M3 (the catalog of every night in your
-> library), M2 (fixing what the capture got wrong) and M1 (verified ingest). Written for SHOBS-DATA 1.3.0 and checked
+> library), M2 (fixing what the capture got wrong) and M1 (verified ingest). Written for SHOBS-DATA 1.4.1 and checked
 > against the program. Each chapter is its own file in this folder; this page is the table of contents.
 
 ## Part 1: Getting started
