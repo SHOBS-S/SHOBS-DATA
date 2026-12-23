@@ -104,3 +104,67 @@ def test_folders_not_read_are_listed_inside_a_camera_folder_too(root, sub):
     write(os.path.join(star, sub, "Series", "a.txt"), "x")
     got = {os.path.relpath(p, os.path.join("Variables", "HD219134", sub)): why for p, why in catalogue.read(root).unread}
     assert got == {"2Dec26": "frames still zipped (.gz)", "Notes": "no frames in it"}
+
+
+# ---- found at the 1.4.1 shoot (23 Dec 2026) on the real library -----------------------------------------------------
+def _series(path, star, folders):
+    import json
+    write(path, json.dumps({"version": 1, "meta": {"star_id": star}, "observations": [
+        {"path": f"{d}\\Light_{i}.fit"} for d in folders for i in range(2)]}))
+
+
+@pytest.mark.parametrize("moved", [False, True])
+def test_two_stars_in_camera_folders_keep_their_own_series(root, moved):
+    """MC/20Dec26/Lights is the end of both stars' paths: the 2MASS night was listed in the HD 219134 series too."""
+    hd, tm = (os.path.join(root, "Variables", s, "MC") for s in ("HD219134", "2MASS J02481220+5052548"))
+    for star in (hd, tm):
+        lights(os.path.join(star, "30Nov26", "Lights"), 2, "x")
+    base = r"X:\Old library\Variables" if moved else os.path.join(root, "Variables")
+    sep = "\\" if moved else os.sep
+    _series(os.path.join(hd, "Series", "HD.cvseries"), "HD 219134", [sep.join([base, "HD219134", "MC", "30Nov26", "Lights"])])
+    _series(os.path.join(tm, "Series", "TM.cvseries"), "2MASS J02481220+5052548",
+            [sep.join([base, "2MASS J02481220+5052548", "MC", "30Nov26", "Lights"])])
+    cat = catalogue.read(root)
+    assert {n.target: [s.name for s in n.series] for n in cat.nights} == \
+        {"HD219134": ["HD.cvseries"], "2MASS J02481220+5052548": ["TM.cvseries"]}
+
+
+def test_tail():
+    assert catalogue.tail(r"W:\Variables\HD219134\MC\20Dec26\Lights") == "hd219134/mc/20dec26/lights"
+    assert catalogue.tail("W:/Variables/HD219134/20Dec26/Lights") == "hd219134/20dec26/lights"
+    assert catalogue.tail("W:/Variables/BL Cam/MC/Lights") == "bl cam/mc/lights"
+    assert catalogue.tail("MC/20Dec26/Lights") == "mc/20dec26/lights"
+
+
+def test_a_test_frame_first_is_not_the_nights_exposure(root, monkeypatch):
+    d = os.path.join(root, "Variables", "HD219134", "30Nov26", "Lights")
+    lights(d, 1, "a", exptime=120)
+    lights(d, 4, "b", when=T0 + timedelta(minutes=5), exptime=60)
+    n, = catalogue.read(root).nights
+    assert n.exptime == 60 and catalogue.lights_words(n) == "5, mostly 60 s"
+    assert catalogue.exposure_words(n) == "4 × 60 s, 1 × 120 s"
+    monkeypatch.setattr(catalogue, "_exposures", lambda *_a: pytest.fail("read again, not kept"))
+    n, = catalogue.read(root).nights
+    assert catalogue.lights_words(n) == "5, mostly 60 s"
+
+
+def test_a_sweep_is_mixed_and_a_plain_night_reads_no_more_headers(root, monkeypatch):
+    v = os.path.join(root, "Variables")
+    for i, e in enumerate((5, 10, 30, 60)):
+        lights(os.path.join(v, "Sweep", "30Nov26", "Lights"), 2, f"s{i}", when=T0 + timedelta(minutes=9 * i), exptime=e)
+    n, = catalogue.read(root).nights
+    assert catalogue.lights_words(n) == "8, mixed exposures"
+    lights(os.path.join(v, "Plain", "30Nov26", "Lights"), 3, "p")
+    monkeypatch.setattr(catalogue, "_exposures", lambda *_a: pytest.fail("a plain night needs only two headers"))
+    plain = next(x for x in catalogue.read(root).nights if x.target == "Plain")
+    assert catalogue.lights_words(plain) == "3 × 0.75 s" and not catalogue.exposure_words(plain)
+
+
+def test_counting_exposures_can_be_called_off(root):
+    import threading
+    d = os.path.join(root, "Variables", "HD219134", "30Nov26", "Lights")
+    lights(d, 1, "a", exptime=120)
+    lights(d, 2, "b", when=T0 + timedelta(minutes=5), exptime=60)
+    off = threading.Event()
+    off.set()
+    assert catalogue._exposures(d, sorted(os.listdir(d)), off) is None

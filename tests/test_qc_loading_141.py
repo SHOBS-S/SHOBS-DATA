@@ -196,3 +196,55 @@ def test_the_words_for_each_state():
 
 if __name__ == "__main__":
     pytest.main([__file__])
+
+
+@needs_display
+def test_the_status_strip_says_reading_once(app, tmp_path, monkeypatch):
+    """Found at the 1.4.1 shoot: 'Reading the library: folder 16 of 130…   Reading the library…' side by side."""
+    lib, _folder = _library_with_nights(tmp_path)
+    gate = threading.Event()
+    _held_read(monkeypatch, gate)
+    app.set_status("Library: somewhere else")
+    _open_quality(app, lib)
+    assert "Reading the library" in app.busy_bar.text
+    assert app.status_var.get() == ""                            # the busy bar alone says it; no stale line either
+    gate.set()
+    assert app.jobs.wait(60)
+    app.update()
+    assert app.status_var.get() == ""
+
+
+@needs_display
+@pytest.mark.parametrize("group", ["night", "target"])
+def test_a_heading_says_reading_until_its_results_are_read(app, tmp_path, monkeypatch, group):
+    """Found at the 1.4.1 shoot: '0 of 16 checked' over nights that read 'Reading…' (and were all checked)."""
+    import data_app
+    lib, _folder = _library_with_nights(tmp_path)
+    app.prefs["qc_group"] = group
+    hold = threading.Event()
+    real = data_app.QualityPage._read_file
+
+    def slow(self, folder, library):
+        hold.wait(20)
+        return real(self, folder, library)
+    monkeypatch.setattr(data_app.QualityPage, "_read_file", slow)
+    q = _open_quality(app, lib)
+    q.group.set(group)
+    for _ in range(200):                                         # the library read ends, the results read is held
+        app.update()
+        if q.items:
+            break
+        threading.Event().wait(0.05)
+    q.fill(load=False)
+    (gid,) = q.groups
+    (iid,) = q.items
+    assert q.tree.set(iid, "quality") == "Reading…" and q.tree.set(gid, "quality") == "Reading…"
+    q.tree.selection_set(gid)
+    q.show_detail()
+    assert "1 still being read" in q.summary.get() and "not checked" not in q.summary.get()
+    hold.set()
+    assert app.jobs.wait(60)
+    app.update()
+    (gid,) = q.groups                                            # the list was filled afresh
+    assert q.tree.set(gid, "quality") == "0 of 1 checked"
+    assert "1 not checked" in q.summary.get() and "being read" not in q.summary.get()

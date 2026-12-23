@@ -351,7 +351,7 @@ def test_replaced_frame_is_read_again(lib):
     st = os.stat(os.path.dirname(p))
     os.utime(os.path.dirname(p), (st.st_atime, st.st_mtime))      # same folder time: only the file changed
     n = next(n for n in catalogue.read(lib).nights if n.target == "BL Cam")
-    assert n.exptime == 300
+    assert [300, 1] in n.exposures                    # read again (1.4.1: one odd frame is not the night's exposure)
 
 
 def test_notes_odd_encodings_and_no_leftovers(lib, tmp_path, monkeypatch):

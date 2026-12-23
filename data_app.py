@@ -2618,7 +2618,8 @@ class CataloguePage:
             return
         self.stale = False
         if not self.app.status_var.get().endswith("Reading the library again…"):
-            self.app.set_status("Reading the library…")   # check 6 N3: a rename's confirmation line stays
+            self.app.set_status("")   # the busy bar says 'Reading the library: folder 16 of 130…', so the line does
+            # not say it a second time beside it (1.4.1); check 6 N3: a rename's confirmation line stays
         self.reading, self.read_problem = True, ""
         try:
             self.app.jobs.run(lambda step, cancel: catalogue.read(lib, step, cancel), self.read_done,
@@ -2635,9 +2636,7 @@ class CataloguePage:
     def read_done(self, cat, exc):
         self.reading = False                       # #10: first, so every page drawn from here on sees it ended
         line = self.app.status_var.get()
-        if line == "Reading the library…":
-            self.app.set_status("")                # Fable check 5 S2: the busy bar said it; no stale line after
-        elif line.endswith(" Reading the library again…"):
+        if line.endswith(" Reading the library again…"):
             self.app.set_status(line[:-len(" Reading the library again…")])   # check 6 N3: keep the rename line
         try:
             self._read_done(cat, exc)
@@ -3310,6 +3309,9 @@ class CataloguePage:
         self._kv("Lights", ", ".join(bits) + "   ")
         self._link(n.lights_dir, os.path.basename(n.lights_dir))
         tx.insert(tk.END, "\n")
+        if n.exposures:
+            self._kv("", catalogue.exposure_words(n))
+            tx.insert(tk.END, "\n")
         if n.last_night:
             self._kv("", f"⚠ These lights run from the night of {ingest.night_name(n.night)} to the night of "
                          f"{ingest.night_name(n.last_night)}: more than one night in one folder. Give each night its "
@@ -3876,8 +3878,9 @@ class QualityPage:
             TICK_OFF if runnable else ""
         done = sum(1 for r in rs if r.get("result") and r["result"] is not self.PENDING
                    and not r["result"].get("problem"))
+        reading = any(r.get("result") is self.PENDING for r in rs)     # 1.4.1: never '0 of 16 checked' meanwhile
         try:
-            self.tree.item(gid, values=(box, name, f"{done} of {len(rs)} checked"))
+            self.tree.item(gid, values=(box, name, "Reading…" if reading else f"{done} of {len(rs)} checked"))
         except tk.TclError:
             pass
 
@@ -3894,16 +3897,20 @@ class QualityPage:
         except tk.TclError:
             self.head.set("")
         count = {qc.OK: 0, qc.MARGINAL: 0, qc.BAD: 0}
-        waiting = 0
+        waiting = reading = 0
         for r in rs:
             res = r["result"]
-            if res and res is not self.PENDING and not res.get("problem") and res.get("verdict") in count:
+            if res is self.PENDING:                     # 1.4.1: not read yet is not 'not checked'
+                reading += 1
+            elif res and not res.get("problem") and res.get("verdict") in count:
                 count[res["verdict"]] += 1
             else:
                 waiting += 1
         parts = [f"{n} {qc.VERDICT_WORDS[v].lower()}" for v, n in count.items() if n]
         if waiting:
             parts.append(f"{waiting} not checked")
+        if reading:
+            parts.append(f"{reading} still being read")
         self.summary.set(f"{ingest.nof(len(rs), 'night')}: " + ", ".join(parts) + ". Pick a night for its "
                          "results; tick the heading's box to tick every night under it.")
         self.notes.set("")

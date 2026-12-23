@@ -145,6 +145,8 @@ New in 1.4.1 (chapters 4, 6, 8, 10, 11 and 13):
   bar), says *No nights with lights in the library yet.* only when there are none, and says when the read failed.
 - **Nights in a camera folder keep their star's name.** A night filed as `HD219134\MC\10Nov26` is listed under
   HD219134, not under *MC* (chapter 10). The names passed over are *MC* and *MM*.
+- **A night of several exposures says so.** The Catalog's Lights column gave the first frame's exposure for all of them;
+  now it reads *361, mostly 60 s*, and the night's page lists them (*360 × 60 s, 1 × 120 s*; chapter 10).
 
 ## How it was built
 

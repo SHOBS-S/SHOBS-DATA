@@ -94,7 +94,7 @@ The columns:
 |---|---|
 | **Target** (or **Night**) | The star, or in Group by Target the night. |
 | **Work** | The top folder it is filed under. |
-| **Lights** | How many lights and their exposure (*+ N* for lights filed inside the night). |
+| **Lights** | How many lights and their exposure (*+ N* for lights filed inside the night). When the first and the last light differ (a test frame before the run, say), every light's exposure is read, once: *206, mostly 0.15 s*, or *mixed exposures* when none is more than half; the night's own page then lists them all (1.4.1). |
 | **Flats** | How many flats are in the night folder. |
 | **From** | *Own (ingested)* when SHOBS-DATA brought it in (it has an ingest log), *MicroObservatory*, or the camera's name. |
 | **Night results (Output)** | What is in the night's results folder: AAVSO report, ExoFOP package, ExoClock file, transit fit, light curve, field image, EXOTIC run… A report that spans the whole series is not counted here: it is *listed with the series*. ⚠ when the folder is spelled *Ouput*. |
