@@ -268,9 +268,10 @@ New in 1.4.1 (optional):
     read: the right side "Reading the library…" and the green busy bar "Reading the library: folder N of M…" on the navy status
     strip. The read takes a few seconds on W:\; if it can't be caught, skip it (chapter 11 says it in words).
 
-1.4.1 reshoot done (23 Dec 2026, 09:31-10:52 EST, John's PC, 2884 x 1731, the data_shots rig). In two parts: bugs found at
+1.4.1 reshoot done (23 Dec 2026, 09:31-10:56 EST, John's PC, 2884 x 1731, the data_shots rig). In two parts: bugs found at
 the shoot were fixed (429eea7 to c692795) and the six images they touch, or that were still to take, were shot on the
-installed build 4715233 (code c692795) at 10:50-10:52. 29 images, all with 'Version 1.4.1' on the sidebar (dialogs have
+installed build 4715233 (code c692795) at 10:50-10:52. 03-welcome-filled was taken again at 10:56 (the first had a
+black patch over the sidebar, a fault of the window grab: look at every image before the PDF). 29 images, all with 'Version 1.4.1' on the sidebar (dialogs have
 none); nothing from 1.4.0 is reused where the version shows. The 26 of 1.4.0 (04-checks came out pixel for pixel as it
 was: every row of it is in the new 04-ingest-ready), and three NEW: 04-dark-light (Library9, source
 W:\DATA shots\SSD light leak: the ⚠ on both targets and on the darks, 'Asks before replacing', the notes),
