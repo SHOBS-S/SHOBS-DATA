@@ -1318,7 +1318,7 @@ def test_check5_refresh_keep_and_layout(app, tmp_path, monkeypatch):
     q.refresh_list()
     assert app.jobs.wait(60)
     app.update()
-    assert app.status_var.get() != "Reading the library…"
+    assert "Reading" not in app.status_var.get()                 # the read's own ✖, or nothing: never a stale line
     assert want not in [r["folder"] for r in q.items.values()]
     q._keep.add(want)
     q.fill(load=False)

@@ -37,7 +37,7 @@ The Catalog shows nothing about quality. Verdicts are seen only on this page.
    night, newest first, each target shot that night under it, *2Dec26 · 2 targets*) or **Target** (a heading per
    target, A to Z, each of its nights under it, *HD219134 · 5 nights*). Folders you added sit under *Added folders
    (not in the library)* at the end. A heading's **Quality** column says how many of its nights are checked
-   (*1 of 2 checked*). The choice is remembered. **Show** still applies under each heading.
+   (*1 of 2 checked*; *Reading…* until their results are read). The choice is remembered. **Show** still applies under each heading.
    A night's **Lights** (or *Science*) folder holds lights by where it is, so every frame in it is checked. A night
    filed by hand with its frames loose in the night folder is read the careful way, as an added folder is: frames
    whose header or name says dark, flat or bias are left out (1.1.0; they used to be counted as cloud-hit lights).
@@ -47,7 +47,7 @@ The Catalog shows nothing about quality. Verdicts are seen only on this page.
    are left as they are, and a checked night's box never ticks (the status line says to use **Check again** for it).
    **A heading's own box** ticks every night under it that is not checked yet, or unticks them all when they are
    (Space on a selected heading does the same). Selecting a heading shows how its nights stand on the right
-   (*2 nights: 1 worth reducing, 1 not checked.*).
+   (*2 nights: 1 worth reducing, 1 not checked.*; *2 still being read* until their results are read).
 
    ![Grouped by Target, a target's heading selected](images/11-quality-target.png)
 

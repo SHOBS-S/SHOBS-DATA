@@ -37,7 +37,7 @@ the Catalog reads the library again by itself the next time you open it.
   `Variables\BL Cam\MC\Lights` is BL Cam's. You make these folders yourself, to keep an older camera's nights apart
   from a new one's: Ingest files new nights right under the target and does not look in a camera folder (chapter 4).
 - **Lights filed inside a night** (a second *Lights post-flip* folder, a *Defocus Test*, a *bad* folder) belong to that
-  night: the Lights column shows them as *210 + 6 × 0.75 s*. A dated night folder is never folded into another, and a
+  night: the Lights column shows them as *210 + 6 × 0.75 s* (*210 × 0.75 s (+ 6)* when their exposure differs). A dated night folder is never folded into another, and a
   frame left loose in a target folder stays a row of its own beside the night it was shot on (it never takes that
   night's place).
 - **One lights folder holding more than one night** (frames from 19 and 24 Oct in `BL Cam\Lights`) shows as
@@ -94,7 +94,7 @@ The columns:
 |---|---|
 | **Target** (or **Night**) | The star, or in Group by Target the night. |
 | **Work** | The top folder it is filed under. |
-| **Lights** | How many lights and their exposure (*+ N* for lights filed inside the night). When the first and the last light differ (a test frame before the run, say), every light's exposure is read, once: *206, mostly 0.15 s*, or *mixed exposures* when none is more than half; the night's own page then lists them all (1.4.1). |
+| **Lights** | How many lights and their exposure (*+ N* for lights filed inside the night). When the first and the last light differ in exposure (a test frame before the run, say), every light's exposure is read, once: *206, mostly 0.15 s*, or *mixed exposures* when none is more than half; the night's own page then lists them all (1.4.1). A lone test frame in the middle of a run is not seen. Exposures within 1% count as one. When the lights filed inside the night were shot at another exposure, their number stands apart: *210 × 0.75 s (+ 6)*. |
 | **Flats** | How many flats are in the night folder. |
 | **From** | *Own (ingested)* when SHOBS-DATA brought it in (it has an ingest log), *MicroObservatory*, or the camera's name. |
 | **Night results (Output)** | What is in the night's results folder: AAVSO report, ExoFOP package, ExoClock file, transit fit, light curve, field image, EXOTIC run… A report that spans the whole series is not counted here: it is *listed with the series*. ⚠ when the folder is spelled *Ouput*. |
@@ -111,7 +111,8 @@ selected, of every night under it (a star's whole history in Group by Target). I
 the ledger existed: leave **Sent to** empty to keep each result's own place (AAVSO, ExoFOP, ExoClock…) and the date
 empty when you don't know it. It is grayed when nothing selected has anything pending.
 
-**Export CSV…** saves the nights shown (with your filters) as a spreadsheet file, its **Sent** column included; a link to it appears beside the
+**Export CSV…** saves the nights shown (with your filters) as a spreadsheet file, its **Sent** column included (**Exposure s** gives a mixed night's commonest exposure, as
+*60 (mixed)*); a link to it appears beside the
 buttons.
 
 ## Links: seeing where a file is

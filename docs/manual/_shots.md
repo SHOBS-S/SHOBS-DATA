@@ -265,5 +265,5 @@ while the library is read, on no shot). The dialogs 06-delete-question, 05-repla
 line and did not change: retake them in the same session anyway and keep any that come out byte-identical (as 1.3.0).
 New in 1.4.1 (optional):
 28. 11-quality-reading.png: the Quality check page opened right after SHOBS-DATA starts on W:\, while the library is
-    read: the right side "Reading the library…" and the green busy bar "Reading the library…" on the navy status
+    read: the right side "Reading the library…" and the green busy bar "Reading the library: folder N of M…" on the navy status
     strip. The read takes a few seconds on W:\; if it can't be caught, skip it (chapter 11 says it in words).

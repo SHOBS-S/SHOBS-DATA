@@ -17,7 +17,7 @@ library yet.* only when there are none; a read that failed says so (issue #10). 
 as `HD219134\MC\10Nov26`, are listed under the star. The dark check looks at the pictures too: darks that light got into
 (far brighter than the bias) are said with a ⚠, and never replace a good set unasked. When flats go to two targets, the
 Copy button gives files and copies, and the busy bar counts copies. In the Catalog, two stars whose nights are in
-camera folders no longer share a series by mistake, and a night with a test frame of another exposure says *361, mostly 60 s*. **Version 1.4.0** (December 2026): lights the camera saved as flats (the ASIAIR left in Flat mode: IMAGETYP Flat, no
+camera folders no longer share a series by mistake, and a night with a test frame of another exposure says *361, mostly 60 s*. Quality check headings say *Reading…* until their nights' results are read. **Version 1.4.0** (December 2026): lights the camera saved as flats (the ASIAIR left in Flat mode: IMAGETYP Flat, no
 OBJECT, no site, no plate solve) are found at the scan by four signs (a run longer than a burst of flats, a picture of
 dark sky with stars, a pointing away from the park position, an exposure far from the night's other flats) and filed as
 lights of the target they point at, ticked when every sign agrees and offered unticked with a ⚠ when not; the library

@@ -68,7 +68,7 @@ The same frames filed under two names (a night kept under each of a star's names
 Under the map, the line says how wide the view is (*About 23° across · north up, east to the left*). Zoomed in, the
 grid is numbered along the bottom (RA) and the left edge (Dec).
 
-![Zoomed in on HD 219134: 40 nights, its nights listed at the right](images/12-sky-zoom.png)
+![Zoomed in on HD 219134: 46 nights, its nights listed at the right](images/12-sky-zoom.png)
 
 ## Finding and coloring
 

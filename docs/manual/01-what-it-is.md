@@ -145,6 +145,10 @@ New in 1.4.1 (chapters 4, 6, 8, 10, 11 and 13):
   bar), says *No nights with lights in the library yet.* only when there are none, and says when the read failed.
 - **Nights in a camera folder keep their star's name.** A night filed as `HD219134\MC\10Nov26` is listed under
   HD219134, not under *MC* (chapter 10). The names passed over are *MC* and *MM*.
+- **A night is listed in its own star's series only.** With camera folders, two stars shot the same night could share a
+  series in the Catalog's list (the series files were right).
+- **While nights' results are read, their headings say *Reading…*** on the Quality check page (not *0 of 16 checked*),
+  and the status strip says *Reading the library* once.
 - **A night of several exposures says so.** The Catalog's Lights column gave the first frame's exposure for all of them;
   now it reads *361, mostly 60 s*, and the night's page lists them (*360 × 60 s, 1 × 120 s*; chapter 10).
 
@@ -161,7 +165,7 @@ New in 1.4.1 (chapters 4, 6, 8, 10, 11 and 13):
 | 1.2.0 | Originals deleted in the background; names the camera cut short filed under the whole name; clearer Quality check labels |
 | 1.3.0 | The Sky map: every night's field on a chart of the whole sky (phase 1 of the sky atlas) |
 | 1.4.0 | Lights the camera saved as flats found and filed as lights; flat sets split by exposure; **Fixes…** |
-| 1.4.1 | Deleting the originals in seconds (the copy's check is the only one); the Quality check says when the library is still being read; nights in an *MC* or *MM* camera folder keep their star's name |
+| 1.4.1 | Deleting the originals in seconds (the copy's check is the only one); the Quality check says when the library is still being read; nights in an *MC* or *MM* camera folder keep their star's name and series; the Catalog says when a night has several exposures |
 
 ## With the other SHOBS programs
 

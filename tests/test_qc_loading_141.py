@@ -194,10 +194,6 @@ def test_the_words_for_each_state():
     assert q.empty_words() == "Pick a night on the left."
 
 
-if __name__ == "__main__":
-    pytest.main([__file__])
-
-
 @needs_display
 def test_the_status_strip_says_reading_once(app, tmp_path, monkeypatch):
     """Found at the 1.4.1 shoot: 'Reading the library: folder 16 of 130…   Reading the library…' side by side."""
@@ -212,6 +208,18 @@ def test_the_status_strip_says_reading_once(app, tmp_path, monkeypatch):
     assert app.jobs.wait(60)
     app.update()
     assert app.status_var.get() == ""
+    monkeypatch.undo()
+    monkeypatch.setattr(catalogue, "read", lambda *_a: (_ for _ in ()).throw(OSError("gone")))
+    app.catalogue_page.read()                                    # a failed read: its ✖, nothing stale
+    assert app.status_var.get() == ""
+    assert app.jobs.wait(60)
+    app.update()
+    assert app.status_var.get().startswith("✖ Could not read the library: gone")
+    monkeypatch.setattr(catalogue, "read", lambda *_a: None)
+    app.catalogue_page.read()                                    # called off: the line is empty again
+    assert app.jobs.wait(60)
+    app.update()
+    assert "Reading" not in app.status_var.get() and "✖" not in app.status_var.get()
 
 
 @needs_display
@@ -248,3 +256,7 @@ def test_a_heading_says_reading_until_its_results_are_read(app, tmp_path, monkey
     (gid,) = q.groups                                            # the list was filled afresh
     assert q.tree.set(gid, "quality") == "0 of 1 checked"
     assert "1 not checked" in q.summary.get() and "being read" not in q.summary.get()
+
+
+if __name__ == "__main__":
+    pytest.main([__file__])

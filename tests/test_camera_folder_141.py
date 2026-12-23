@@ -9,6 +9,7 @@ import pytest
 
 import catalogue
 from tests.test_m3 import lights, write
+from tests.test_m5 import app, needs_display  # noqa: F401  (app is a fixture)
 
 T0 = datetime(2026, 12, 1, 2, 0, 0)          # UTC: the night of 30 Nov 2026 at the site
 
@@ -134,6 +135,9 @@ def test_tail():
     assert catalogue.tail("W:/Variables/HD219134/20Dec26/Lights") == "hd219134/20dec26/lights"
     assert catalogue.tail("W:/Variables/BL Cam/MC/Lights") == "bl cam/mc/lights"
     assert catalogue.tail("MC/20Dec26/Lights") == "mc/20dec26/lights"
+    assert catalogue.tail("W:/Variables/StarA/MC/20Dec26/Defocus/Lights") == "stara/mc/20dec26/defocus/lights"
+    assert catalogue.tail("W:/Variables/StarA/20Dec26/Defocus/Lights") == "stara/20dec26/defocus/lights"
+    assert catalogue.tail("W:/Variables/HD219134/20Dec26") == "variables/hd219134/20dec26"
 
 
 def test_a_test_frame_first_is_not_the_nights_exposure(root, monkeypatch):
@@ -168,3 +172,105 @@ def test_counting_exposures_can_be_called_off(root):
     off = threading.Event()
     off.set()
     assert catalogue._exposures(d, sorted(os.listdir(d)), off) is None
+
+
+def _night_of(root, star="HD219134"):
+    return next(n for n in catalogue.read(root).nights if n.target == star)
+
+
+def test_measured_exposures_are_one_exposure(root):
+    """Fable M1: 59.995 … 60.004 is a 60 s night, not ten exposures; a test frame among them is still told."""
+    d = os.path.join(root, "Variables", "HD219134", "30Nov26", "Lights")
+    for i in range(10):
+        lights(d, 1, f"a{i}", when=T0 + timedelta(minutes=i), exptime=59.995 + i / 1000)
+    n = _night_of(root)
+    assert not n.exposures and catalogue.lights_words(n) == "10 × 59.995 s"
+    lights(d, 1, "0", when=T0 - timedelta(minutes=5), exptime=5)
+    n = _night_of(root)
+    assert n.exposures == [[60.0, 10], [5.0, 1]] and catalogue.lights_words(n) == "11, mostly 60 s"
+
+
+def test_nonsense_exposures_are_left_out(root):
+    d = os.path.join(root, "Variables", "HD219134", "30Nov26", "Lights")
+    lights(d, 1, "a", exptime=0)
+    lights(d, 3, "b", when=T0 + timedelta(minutes=5), exptime=60)
+    n = _night_of(root)
+    assert n.exptime == 60 and not n.exposures and catalogue.lights_words(n) == "4 × 60 s"
+    for bad in (float("nan"), float("inf"), 0, -1, None, "x"):
+        assert catalogue._exposure(bad) is None
+
+
+def test_a_tie_is_mixed_and_the_csv_says_so(root, tmp_path):
+    d = os.path.join(root, "Variables", "HD219134", "30Nov26", "Lights")
+    lights(d, 2, "a", exptime=120)
+    lights(d, 2, "b", when=T0 + timedelta(minutes=5), exptime=60)
+    n = _night_of(root)
+    assert catalogue.lights_words(n) == "4, mixed exposures"
+    p = str(tmp_path / "x.csv")
+    catalogue._write_csv(p, [n])
+    assert "60 (mixed)" in open(p, encoding="utf-8-sig").read()
+
+
+def test_lights_filed_inside_with_their_own_exposure(root):
+    """Fable m2: '6 + 3 × 300 s' was said of 6 × 300 s and three test frames of 5 s."""
+    night = os.path.join(root, "Variables", "HD219134", "30Nov26")
+    lights(os.path.join(night, "Lights"), 6, "a", exptime=300)
+    lights(os.path.join(night, "Lights post-flip"), 2, "b", when=T0 + timedelta(hours=1), exptime=300)
+    assert catalogue.lights_words(_night_of(root)) == "6 + 2 × 300 s"
+    lights(os.path.join(night, "Defocus Test"), 3, "c", when=T0 + timedelta(hours=2), exptime=5)
+    assert catalogue.lights_words(_night_of(root)) == "6 × 300 s (+ 5)"
+    lights(os.path.join(night, "Lights"), 1, "0", when=T0 - timedelta(minutes=5), exptime=20)
+    assert catalogue.lights_words(_night_of(root)) == "7, mostly 300 s (+ 5)"
+
+
+def test_an_older_cache_is_counted_once_and_a_cancel_keeps_nothing(root, monkeypatch):
+    import json
+    import threading
+    d = os.path.join(root, "Variables", "HD219134", "30Nov26", "Lights")
+    lights(d, 1, "a", exptime=120)
+    lights(d, 4, "b", when=T0 + timedelta(minutes=5), exptime=60)
+    catalogue.read(root)
+    p = catalogue._cache_path()
+    c = json.load(open(p, encoding="utf-8"))
+    for e in c["lights"].values():
+        assert e.pop("exps")
+    json.dump(c, open(p, "w", encoding="utf-8"))                 # as 1.4.0 left it
+    real, calls, off = catalogue._exposures, [], threading.Event()
+
+    def counted(*a):
+        calls.append(1)
+        return real(*a)
+    monkeypatch.setattr(catalogue, "_exposures", lambda *a: off.set() or real(*a))
+    assert catalogue.read(root, None, off) is None               # called off in the middle of the count
+    assert "exps" not in next(iter(json.load(open(p, encoding="utf-8"))["lights"].values()))
+    monkeypatch.setattr(catalogue, "_exposures", counted)
+    for _ in range(2):
+        assert catalogue.lights_words(_night_of(root)) == "5, mostly 60 s"
+    assert len(calls) == 1
+
+
+def test_a_count_that_fails_still_lists_the_night(root, monkeypatch):
+    d = os.path.join(root, "Variables", "HD219134", "30Nov26", "Lights")
+    lights(d, 1, "a", exptime=120)
+    lights(d, 2, "b", when=T0 + timedelta(minutes=5), exptime=60)
+    monkeypatch.setattr(catalogue, "_exposures", lambda *_a: 1 / 0)
+    assert catalogue.lights_words(_night_of(root)) == "3 × 120 s"
+
+
+@needs_display
+def test_the_nights_page_lists_a_mixed_nights_exposures(app, root):  # noqa: F811
+    import settings
+    from data_app import PAGES
+    d = os.path.join(root, "Variables", "HD219134", "30Nov26", "Lights")
+    lights(d, 1, "a", exptime=120)
+    lights(d, 4, "b", when=T0 + timedelta(minutes=5), exptime=60)
+    app.prefs["library"] = root
+    settings.save(app.prefs)
+    app.show_page(PAGES.index("Catalog"))
+    assert app.jobs.wait(60)
+    app.update()
+    cp = app.catalogue_page
+    cp.show_night(cp.cat.nights[0])
+    app.update()
+    words = cp.text.get("1.0", "end")
+    assert "5, mostly 60 s" in words and "4 × 60 s, 1 × 120 s" in words

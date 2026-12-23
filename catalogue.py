@@ -17,13 +17,15 @@ by how SHOBS-DATA would have named it:
     series when the series' observations come from its lights folder. Whole-series reports (AAVSO_…_to_…) found in a
     night's Output are listed with the series, and the series folder's times-of-extremum CSV too.
 
-Headers are read from the first and last light only, and what was read is kept in ~/.shobs/data_catalogue.json per
+Headers are read from the first and last light only (from every light, once, when those two differ in exposure), and what
+was read is kept in ~/.shobs/data_catalogue.json per
 lights folder (re-read when the folder changes), so reading the library again is quick."""
 from __future__ import annotations
 
 import csv
 import sys
 import json
+import math
 import os
 import re
 from dataclasses import dataclass, field
@@ -116,6 +118,7 @@ class Night:
     note: str = ""
     size: int = 0
     extra: list = field(default_factory=list)         # [(lights folder, n)] more lights filed in this night
+    extra_alike: bool = True                          # 1.4.1: those lights have this night's one exposure
     calib_dir: str = ""                               # a Calibration folder holding the flats
     problem: str = ""                                 # something on the night that could not be read
     ledger: list = field(default_factory=list)        # M4: what the user said about where results went (stored rows)
@@ -165,7 +168,7 @@ class Series:
     star: str
     key: str
     folders: set = field(default_factory=set)         # normalised lights folders of its observations
-    tails: set = field(default_factory=set)           # their last three path parts (when the library moved)
+    tails: set = field(default_factory=set)           # the ends of their paths, star down (when the library moved)
     n_nights: int = 0
     reports: list = field(default_factory=list)       # whole-series AAVSO reports (paths) found in night Outputs
     times: list = field(default_factory=list)         # times-of-extremum CSVs beside it
@@ -201,10 +204,17 @@ def path_inside(child: str, parent: str) -> bool:
 
 
 def tail(p: str, n: int = 3) -> str:
-    """The end of a lights folder's path, star/night/Lights, so a series still holds its nights when the library has
-    moved. In a camera folder it is star/MC/night/Lights: MC/20Dec26/Lights alone is every star's that night (1.4.1)."""
+    """The end of a lights folder's path, from the star down (star/night/Lights), so a series still holds its nights
+    when the library has moved. The star is always in it: MC/20Dec26/Lights, or 20Dec26/Defocus/Lights, alone would be
+    every star's that night (1.4.1)."""
     parts = norm_path(p).split("/")
-    return "/".join(parts[-(n + 1 if len(parts) > n and parts[-n] in CAMERA_DIRS else n):])
+    start = max(0, len(parts) - n)
+    dated = next((i for i in range(len(parts) - 1, 0, -1) if ingest.night_from_folder(parts[i]) is not None), None)
+    if dated is not None:
+        start = min(start, dated - 1)                 # the folder above the night: the star, or its camera folder
+    if start > 0 and parts[start] in CAMERA_DIRS:
+        start -= 1
+    return "/".join(parts[start:])
 
 
 def alnum(s: str) -> str:
@@ -339,19 +349,41 @@ def _last_light(folder: str, names: list, tries: int = 3) -> dict | None:
     return None
 
 
-def _exposures(folder: str, names: list, cancel=None) -> list | None:
+def _exposure(v) -> float | None:
+    """A header's exposure as a number to show: None for 'nan', 0 or nonsense."""
+    return v if isinstance(v, (int, float)) and math.isfinite(v) and v > 0 else None
+
+
+def _same_exposure(a, b) -> bool:
+    """The same exposure as set: some programs write the measured one (59.995, 60.004), so 1% or 0.01 s is alike."""
+    if a is None or b is None:
+        return a is b
+    return abs(a - b) <= max(0.01 if min(a, b) >= 1 else 0.0, 0.01 * min(a, b))
+
+
+def _exposures(folder: str, names: list, cancel=None, step=None) -> list | None:
     """[[exposure, how many lights], ...], the commonest first, from every light's header. Read only for a folder
     whose first and last lights differ, and once (it is kept in the cache). None when called off."""
-    lit = bool(_LIGHT_DIR_RX.match(os.path.basename(folder)))
     count: dict = {}
-    for n in names:
+    for i, n in enumerate(names):
         if cancel is not None and cancel.is_set():
             return None
-        info = _light_info(os.path.join(folder, n), lit)
-        e = info.get("exptime") if info else None
+        if step and i % 20 == 0:
+            step(f"Reading the exposures of {os.path.basename(os.path.dirname(folder))}: {i + 1} of {len(names)}")
+        try:
+            e = _exposure(fitsinfo.num(fitsinfo.read_header(os.path.join(folder, n)), "EXPTIME", "EXPOSURE"))
+        except (OSError, fitsinfo.BadFits, ValueError):
+            continue                                  # one unreadable frame is only left out of the count
         if e is not None:
             count[e] = count.get(e, 0) + 1
-    return [[e, k] for e, k in sorted(count.items(), key=lambda x: (-x[1], x[0]))]
+    groups: list = []                                 # alike exposures together, each named by its commonest value
+    for e in sorted(count):
+        if groups and _same_exposure(groups[-1][0], e):
+            groups[-1].append(e)
+        else:
+            groups.append([e])
+    got = [[min(g, key=lambda x: (-count[x], len(f"{x:g}"), x)), sum(count[x] for x in g)] for g in groups]
+    return sorted(got, key=lambda x: (-x[1], x[0]))
 
 
 def _when(s):
@@ -506,8 +538,13 @@ def read(library: str, step=None, cancel=None) -> Catalogue | None:
                     last = _last_light(folder, names) if len(names) > 1 else first[1]
                     entry["last"] = last or first[1]
             a, b = entry.get("first"), entry.get("last")
-            if a and b and a.get("exptime") != b.get("exptime") and "exps" not in entry:
-                exps = _exposures(folder, names, cancel)      # 1.4.1: a test frame first is not the night's exposure
+            if a and b and "exps" not in entry and \
+                    not _same_exposure(_exposure(a.get("exptime")), _exposure(b.get("exptime"))):
+                try:                                  # 1.4.1: a test frame first is not the night's exposure
+                    exps = _exposures(folder, names, cancel, step)
+                except Exception as exc:              # noqa: BLE001 - the night is still listed, as its first light
+                    settings.log(f"catalogue: could not count the exposures in {folder}: {exc!r}")
+                    exps = []
                 if exps is None:
                     return None
                 entry["exps"] = exps
@@ -590,7 +627,7 @@ def _night(library: str, top: str, folder: str, fits: list, entry: dict) -> Nigh
     n = Night(folder=night_dir, lights_dir=folder, rel=rel, work=top, target=target,
               key=ingest.norm_name(target), night=night,
               last_night=last_night if last_night and last_night != night else None,
-              n_lights=entry["n"], exptime=exps[0][0] if exps else f.get("exptime"),
+              n_lights=entry["n"], exptime=exps[0][0] if exps else _exposure(f.get("exptime")),
               exposures=exps if len(exps) > 1 else [], filter=f.get("filter", ""), binning=f.get("binning"),
               obj=f.get("obj", ""), camera=f.get("camera", ""), telescope=f.get("telescope", ""),
               gain=f.get("gain"), offset=f.get("offset"), temp=f.get("temp"), focus=f.get("focus"),
@@ -661,6 +698,7 @@ def _merge(nights: list, library: str = "") -> list:
         host = by_folder.get(f)
         if host is not None:                          # the same night folder: a second Lights folder
             host.extra.append((n.lights_dir, n.n_lights))
+            host.extra_alike = host.extra_alike and not n.exposures and _same_exposure(n.exptime, host.exptime)
             continue
         q = f
         while "/" in q and host is None:
@@ -669,6 +707,7 @@ def _merge(nights: list, library: str = "") -> list:
         if host is not None and host.night == n.night and can_host(host, n) and (
                 not is_real_night(n) or (_dated(host) and not _dated(n))):
             host.extra.append((n.lights_dir, n.n_lights))
+            host.extra_alike = host.extra_alike and not n.exposures and _same_exposure(n.exptime, host.exptime)
             continue
         by_folder[f] = n
         out.append(n)
@@ -1102,10 +1141,13 @@ def size_words(b: float) -> str:
 
 
 def lights_words(n: Night) -> str:
-    e = n.exptime
-    count = f"{n.n_lights}" + (f" + {sum(x[1] for x in n.extra)}" if n.extra else "")
+    e, more = n.exptime, sum(x[1] for x in n.extra)
     if n.exposures:                                   # 1.4.1: '361 × 120 s' was said of 360 × 60 s and a test frame
-        return f"{count}, " + (f"mostly {e:g} s" if 2 * n.exposures[0][1] > n.n_lights else "mixed exposures")
+        most = f"mostly {e:g} s" if 2 * n.exposures[0][1] > n.n_lights else "mixed exposures"
+        return f"{n.n_lights}, {most}" + (f" (+ {more})" if more else "")
+    if more and not n.extra_alike:                    # the lights filed inside have exposures of their own
+        return f"{n.n_lights}" + ("" if e is None else f" × {e:g} s") + f" (+ {more})"
+    count = f"{n.n_lights}" + (f" + {more}" if more else "")
     return count if e is None else f"{count} × {e:g} s"
 
 
@@ -1442,7 +1484,7 @@ def _write_csv(tmp: str, nights: list) -> None:
         for n in nights:
             w.writerow([(n.night.isoformat() + (f" to {n.last_night.isoformat()}" if n.last_night else ""))
                         if n.night else "", n.target, n.work, n.all_lights,
-                        "" if n.exptime is None else f"{n.exptime:g}", n.filter, n.n_flats, n.source_words(),
+                        "" if n.exptime is None else f"{n.exptime:g}" + (" (mixed)" if n.exposures else ""), n.filter, n.n_flats, n.source_words(),
                         results_words(n).replace("⚠ ", ""), sent_words(n).replace("⚠ ", ""), n.made_by,
                         "; ".join(s.name for s in n.series),
                         f"{n.size / 1048576:.0f}", n.note.replace("\n", " "), n.folder])
