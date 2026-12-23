@@ -1715,9 +1715,9 @@ class IngestPage:
                 return "Waiting (replaces the old set)"
             return g.state if g.state != "Ready" else "Waiting"
         if g.kind in ("darks", "bias") and g.old_set:
-            # 1.1.0 (reshoot nit): a set that will be asked about (smaller, or shot at other settings) says so, so
-            # the table never promises a replacement the question may not make (counts read at scan time)
-            if g.setup_change or len(g.frames) < g.old_frames:
+            # 1.1.0 (reshoot nit): a set that will be asked about (smaller, shot at other settings or, 1.4.1, with light
+            # in it) says so, by the question's own rule, so the table never promises a replacement it may not make
+            if not ingest.replaces_quietly(g):
                 return "Asks before replacing"
             return "Replaces the old set"
         warn = g.note.startswith("⚠") or any(c[1].startswith("⚠") for c in g.all_checks())
@@ -3420,7 +3420,7 @@ class CataloguePage:
         root = os.path.join(self.cat.library, "Darks")
         for name in catalogue._listdir(root):
             exp = ingest._exp_of_folder(name)
-            if exp is not None and abs(exp - n.exptime) < 1e-6:
+            if exp is not None and catalogue._same_exposure(exp, n.exptime):     # 59.995 s lights: the 60 s darks
                 p = os.path.join(root, name)
                 cnt = sum(1 for x in catalogue._listdir(p) if catalogue.is_fits(x))
                 return p, f"{name}, {ingest.nof(cnt, 'frame')}"

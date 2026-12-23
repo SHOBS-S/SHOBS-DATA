@@ -222,6 +222,8 @@ def test_a_set_with_light_in_it_never_replaces_the_old_one_unasked(tmp_path):
     dark, _star = rows(plan_of(tmp_path, darks=(10258, 20000, 33603)))
     assert dark.old_set and len(dark.frames) >= ingest.old_frames(dark)
     assert not ingest.replaces_quietly(dark)
+    from tests.test_fable_110 import _state
+    assert _state(dark) == "Asks before replacing"               # found at the 1.4.1 shoot: it said 'Replaces the old set'
 
 
 def test_the_librarys_own_darks_are_looked_at_too(tmp_path):

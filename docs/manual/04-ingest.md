@@ -410,6 +410,8 @@ checked*, as do darks whose pictures cannot be read (.gz or floating-point files
 yours. An open-truss telescope lets daylight in
 past a cap on the front, so shoot darks after dark or with the camera itself capped.
 
+![Light in the darks (an example): the ⚠ on the darks and on the targets that would use them, and the notes](images/04-dark-light.png)
+
 **Pre-calibrated frames** are found by CALSTAT, a *Master* IMAGETYP, or a calibration program's own HISTORY words
 (*ImageCalibration*, *dark subtracted*, *flat fielded*, *master dark*); HISTORY such as *uncalibrated* or an
 astrometric or photometric calibration of a raw frame does not count.

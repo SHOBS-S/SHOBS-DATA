@@ -218,7 +218,10 @@ def test_lights_filed_inside_with_their_own_exposure(root):
     lights(os.path.join(night, "Lights post-flip"), 2, "b", when=T0 + timedelta(hours=1), exptime=300)
     assert catalogue.lights_words(_night_of(root)) == "6 + 2 × 300 s"
     lights(os.path.join(night, "Defocus Test"), 3, "c", when=T0 + timedelta(hours=2), exptime=5)
-    assert catalogue.lights_words(_night_of(root)) == "6 × 300 s (+ 5)"
+    n = _night_of(root)
+    assert catalogue.lights_words(n) == "6 × 300 s (+ 5)"
+    catalogue._write_csv(os.path.join(root, "x.csv"), [n])
+    assert "300 (mixed)" in open(os.path.join(root, "x.csv"), encoding="utf-8-sig").read()
     lights(os.path.join(night, "Lights"), 1, "0", when=T0 - timedelta(minutes=5), exptime=20)
     assert catalogue.lights_words(_night_of(root)) == "7, mostly 300 s (+ 5)"
 
@@ -274,3 +277,40 @@ def test_the_nights_page_lists_a_mixed_nights_exposures(app, root):  # noqa: F81
     app.update()
     words = cp.text.get("1.0", "end")
     assert "5, mostly 60 s" in words and "4 × 60 s, 1 × 120 s" in words
+
+
+def test_a_drive_that_drops_out_is_counted_again(root, monkeypatch):
+    """Fable R4: '10 × 120 s' was kept for good when only the first header could be read during the count."""
+    import fitsinfo
+    d = os.path.join(root, "Variables", "HD219134", "30Nov26", "Lights")
+    lights(d, 1, "a", exptime=120)
+    lights(d, 9, "b", when=T0 + timedelta(minutes=5), exptime=60)
+    real, reads, said = catalogue._exposures, [], []
+
+    def dropping(folder, names, cancel=None, step=None):
+        head = fitsinfo.read_header
+
+        def gone(p):
+            reads.append(p)
+            if len(reads) > 1:
+                raise OSError("the drive is gone")
+            return head(p)
+        with monkeypatch.context() as m:
+            m.setattr(fitsinfo, "read_header", gone)
+            return real(folder, names, cancel, step)
+    monkeypatch.setattr(catalogue, "_exposures", dropping)
+    catalogue.read(root)
+    monkeypatch.setattr(catalogue, "_exposures", real)
+    n, = catalogue.read(root, said.append).nights
+    assert catalogue.lights_words(n) == "10, mostly 60 s"
+    assert "Reading the exposures of 30Nov26: 1 of 10" in said
+
+
+@needs_display
+def test_measured_lights_find_their_darks(app, root):  # noqa: F811
+    from types import SimpleNamespace
+    lights(os.path.join(root, "Darks", "60 Sec"), 2, "d", kind="dark", prefix="Dark", exptime=60)
+    cp = app.catalogue_page
+    cp.cat = catalogue.Catalogue(library=root)
+    assert cp._darks(SimpleNamespace(exptime=59.995))[1].startswith("60 Sec")
+    assert cp._darks(SimpleNamespace(exptime=30)) is None

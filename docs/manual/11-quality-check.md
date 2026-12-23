@@ -41,6 +41,9 @@ The Catalog shows nothing about quality. Verdicts are seen only on this page.
    A night's **Lights** (or *Science*) folder holds lights by where it is, so every frame in it is checked. A night
    filed by hand with its frames loose in the night folder is read the careful way, as an added folder is: frames
    whose header or name says dark, flat or bias are left out (1.1.0; they used to be counted as cloud-hit lights).
+
+   ![The library being read](images/11-quality-reading.png)
+
 2. **Tick** the nights to check: click a night's box, or select rows (Ctrl or Shift for several) and press Space.
    **Ctrl+A** selects every row. To tick every night the list shows that is not checked yet, click the **☐ Check**
    heading (it turns to ☑ when they are all ticked); click it again to untick them all. Nights that **Show** hides

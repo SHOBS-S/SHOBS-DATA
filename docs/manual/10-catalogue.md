@@ -112,7 +112,7 @@ the ledger existed: leave **Sent to** empty to keep each result's own place (AAV
 empty when you don't know it. It is grayed when nothing selected has anything pending.
 
 **Export CSV…** saves the nights shown (with your filters) as a spreadsheet file, its **Sent** column included (**Exposure s** gives a mixed night's commonest exposure, as
-*60 (mixed)*); a link to it appears beside the
+*60 (mixed)*, and says so too when lights filed inside the night differ); a link to it appears beside the
 buttons.
 
 ## Links: seeing where a file is

@@ -31,6 +31,8 @@ Three kinds of new set are asked about first (their row's **State** says *Asks b
   10,258 to 33,603, the bias 501. Keep the old one.* The question's title is then **Replace with darks that have light in them?**,
   and **Keep the old sets** is the green button. When the old set has light in it too, the line says so instead.
 
+  ![Replace with darks that have light in them? (an example)](images/05-light-question.png)
+
 For a smaller set it reads:
 
 > **Replace with a smaller set?**

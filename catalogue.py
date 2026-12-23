@@ -361,19 +361,25 @@ def _same_exposure(a, b) -> bool:
     return abs(a - b) <= max(0.01 if min(a, b) >= 1 else 0.0, 0.01 * min(a, b))
 
 
-def _exposures(folder: str, names: list, cancel=None, step=None) -> list | None:
+def _exposures(folder: str, names: list, cancel=None, step=None) -> tuple[list, bool] | None:
     """[[exposure, how many lights], ...], the commonest first, from every light's header. Read only for a folder
-    whose first and last lights differ, and once (it is kept in the cache). None when called off."""
+    whose first and last lights differ, and once (it is kept in the cache); with it, whether every file could be
+    opened: a count a drive cut short is not kept. None when called off."""
     count: dict = {}
+    whole = True
+    night = os.path.dirname(folder) if _LIGHT_DIR_RX.match(os.path.basename(folder)) else folder
     for i, n in enumerate(names):
         if cancel is not None and cancel.is_set():
             return None
         if step and i % 20 == 0:
-            step(f"Reading the exposures of {os.path.basename(os.path.dirname(folder))}: {i + 1} of {len(names)}")
+            step(f"Reading the exposures of {os.path.basename(night)}: {i + 1} of {len(names)}")
         try:
             e = _exposure(fitsinfo.num(fitsinfo.read_header(os.path.join(folder, n)), "EXPTIME", "EXPOSURE"))
-        except (OSError, fitsinfo.BadFits, ValueError):
-            continue                                  # one unreadable frame is only left out of the count
+        except (fitsinfo.BadFits, ValueError):
+            continue                                  # one damaged frame is only left out of the count
+        except OSError:
+            whole = False
+            continue
         if e is not None:
             count[e] = count.get(e, 0) + 1
     groups: list = []                                 # alike exposures together, each named by its commonest value
@@ -383,7 +389,7 @@ def _exposures(folder: str, names: list, cancel=None, step=None) -> list | None:
         else:
             groups.append([e])
     got = [[min(g, key=lambda x: (-count[x], len(f"{x:g}"), x)), sum(count[x] for x in g)] for g in groups]
-    return sorted(got, key=lambda x: (-x[1], x[0]))
+    return sorted(got, key=lambda x: (-x[1], x[0])), whole
 
 
 def _when(s):
@@ -541,14 +547,16 @@ def read(library: str, step=None, cancel=None) -> Catalogue | None:
             if a and b and "exps" not in entry and \
                     not _same_exposure(_exposure(a.get("exptime")), _exposure(b.get("exptime"))):
                 try:                                  # 1.4.1: a test frame first is not the night's exposure
-                    exps = _exposures(folder, names, cancel, step)
+                    counted = _exposures(folder, names, cancel, step)
                 except Exception as exc:              # noqa: BLE001 - the night is still listed, as its first light
                     settings.log(f"catalogue: could not count the exposures in {folder}: {exc!r}")
-                    exps = []
-                if exps is None:
+                    counted = [], False
+                if counted is None:
                     return None
-                entry["exps"] = exps
-            fresh["lights"][key] = entry
+                kept, entry = entry, {**entry, "exps": counted[0]}
+                fresh["lights"][key] = entry if counted[1] else kept     # cut short: counted again at the next read
+            else:
+                fresh["lights"][key] = entry
             if not entry.get("first"):
                 continue
             base = os.path.basename(folder)
@@ -1484,7 +1492,8 @@ def _write_csv(tmp: str, nights: list) -> None:
         for n in nights:
             w.writerow([(n.night.isoformat() + (f" to {n.last_night.isoformat()}" if n.last_night else ""))
                         if n.night else "", n.target, n.work, n.all_lights,
-                        "" if n.exptime is None else f"{n.exptime:g}" + (" (mixed)" if n.exposures else ""), n.filter, n.n_flats, n.source_words(),
+                        "" if n.exptime is None else f"{n.exptime:g}" + (
+                            " (mixed)" if n.exposures or (n.extra and not n.extra_alike) else ""), n.filter, n.n_flats, n.source_words(),
                         results_words(n).replace("⚠ ", ""), sent_words(n).replace("⚠ ", ""), n.made_by,
                         "; ".join(s.name for s in n.series),
                         f"{n.size / 1048576:.0f}", n.note.replace("\n", " "), n.folder])
