@@ -49,6 +49,7 @@ from datetime import datetime, timezone
 import numpy as np
 
 import fitsinfo
+import lco_header
 import settings
 import shobs_data_link
 
@@ -68,6 +69,7 @@ LIMITS = {
     "qc_gap_min": (10, 1, 1440, True, "gap"),
     "qc_grow_pct": (30, 5, 500, True, "star growth"),
     "qc_elong": (1.5, 1.05, 10.0, False, "stretched stars"),
+    "qc_drift_px": (50, 5, 5000, True, "field drift"),            # 1.4.2 (#12)
 }
 LINEAR_FROM = ("flux", "typed")        # qc_linear: the SHOBS-FLUX camera profile, or the number typed (qc_linear_adu)
 SKY_MIN_EXPTIME = 5.0                  # s: shorter frames show the bias level, not the sky
@@ -86,6 +88,10 @@ TIE_MAG = 0.75                         # a pure flip's pointing whose stars are 
                                        # steps at a flip are the rig, not the sky: 2Dec26 HD 219134 showed 0.48 mag
                                        # at the flip, and SHOBS-P's clearest frame of the night came right after it.
                                        # Every step found is said in a note either way.
+SHAPE_STARS = 3                        # 1.4.2 (#14): a frame's star shape needs this many stars behind it ...
+SHAPE_MOST = 10.0                      # ... and no real star is this stretched: past it the shape is noise
+CLEAR_MIN = 3                          # clear frames needed to judge the night's star size and shape
+WANDER_ARCMIN = 3.0                    # 1.4.2 (#12): header pointing that moves this much more than the stars do
 FAR_DEG = 3.0                          # a looked-up place this far from where the frames point is not believed
 
 
@@ -477,9 +483,22 @@ def measure_frame(path: str, header: dict | None = None, data: np.ndarray | None
     if data is None:
         from astropy.io import fits
         with fits.open(path, memmap=False) as hd:
-            data = hd[0].data
-            if header is None:
-                header = {k: v for k, v in hd[0].header.items()}
+            if hd[0].data is None:                    # 1.4.2 (#15): an fpacked frame, or its image in an extension
+                why = lco_header.pieces_problem(hd)
+                if why:
+                    raise ValueError(why)
+                x = next((e for e in hd[1:] if isinstance(e, (fits.ImageHDU, fits.CompImageHDU))
+                          and e.header.get("NAXIS", 0) >= 2), hd[0])
+                data = x.data
+            else:
+                data = hd[0].data
+                if header is None:
+                    header = {k: v for k, v in hd[0].header.items()}
+        if header is None:
+            header = fitsinfo.read_header(path)
+        if data is not None and data.ndim == 2 and lco_header.is_lco(header):
+            ny, nx = int(header["NAXIS2"]), int(header["NAXIS1"])   # the overscan strip is neither sky nor stars
+            data = data[:ny, :nx]
     if header is None:
         header = fitsinfo.read_header(path)
     if data is None or data.ndim < 2:
@@ -564,7 +583,7 @@ def measure_frame(path: str, header: dict | None = None, data: np.ndarray | None
         "sky": sky if math.isfinite(sky) else None, "noise": sig / k,
         "hfr_px": (hfr * k) if hfr else None, "scale": scale,
         "hfr_arcsec": (hfr * k * scale) if (hfr and scale) else None,
-        "elong": float(np.median([s["elong"] for s in good[:25]])) if good else None,
+        "elong": _shape(good),
         "donut": donut, "n_stars": len(stars),
         "stars": [{"x": (s["x"] + 0.5) * k - 0.5, "y": (s["y"] + 0.5) * k - 0.5, "flux": s["flux"],
                    "rpeak": s["rpeak"], "sat": s["sat"]} for s in stars],
@@ -575,6 +594,15 @@ def measure_frame(path: str, header: dict | None = None, data: np.ndarray | None
         "sat_level": sat_raw, "sat_guessed": _saturation_guessed(header),
         "header": header,
     }
+
+
+def _shape(good: list) -> float | None:
+    """The frame's star shape: the median elongation of its brightest stars. 1.4.2 (#14): None with fewer than
+    SHAPE_STARS stars, or past SHAPE_MOST (elongations of 29 to 2,897 were measured on noise under thick cloud)."""
+    if len(good) < SHAPE_STARS:
+        return None
+    v = float(np.median([s["elong"] for s in good[:25]]))
+    return v if v <= SHAPE_MOST else None
 
 
 def _peak(raw, rsl, rm, bg: float, sigma_raw: float) -> float:
@@ -660,7 +688,7 @@ def light_files(folders: list, by_header: bool = True, cancel=None, first: bool 
         hdr = by_header or not shobs_data_link.LIGHT_DIR_RX.match(os.path.basename(os.path.normpath(f)))
         for n in names:
             p = os.path.join(f, n)
-            if n.startswith(".") or not n.lower().endswith((".fit", ".fits", ".fts")) or not os.path.isfile(p):
+            if n.startswith(".") or not n.lower().endswith(shobs_data_link.FITS_EXT) or not os.path.isfile(p):
                 continue
             if cancel is not None and cancel.is_set():
                 raise Stopped()
@@ -937,6 +965,149 @@ def _compare(frames, table, seg, info, why) -> list:
     return out
 
 
+# ---- 1.4.2 (#12): does the field hold still? -----------------------------------------------------------------------
+DRIFT_STARS = 30
+
+
+def _shift(a: list, b: list, half_turn: bool = False):
+    """How far the field moved between two frames (b minus a, in pixels), from their brightest stars: the shift most star
+    pairs agree on, then the median over those pairs. None when fewer than three (or a quarter of the stars) agree."""
+    if len(a) < 3 or len(b) < 3:
+        return None
+    A, B = np.array(a[:DRIFT_STARS], float), np.array(b[:DRIFT_STARS], float)
+    if half_turn:
+        B = -B
+    dx = B[None, :, 0] - A[:, None, 0]
+    dy = B[None, :, 1] - A[:, None, 1]
+    best, votes = None, 0
+    fx, fy = dx.ravel(), dy.ravel()
+    order = np.argsort(np.hypot(fx, fy))              # the smallest shift wins a tie
+    cell = 6.0
+    seen: dict = {}
+    for i in order:
+        seen.setdefault((int(fx[i] // cell), int(fy[i] // cell)), []).append(i)
+    for (cx, cy), got in seen.items():
+        n = sum(len(seen.get((cx + i, cy + j), ())) for i in (0, 1) for j in (0, 1))
+        if n > votes:
+            best, votes = (cx, cy), n
+    if best is None or votes < max(3, min(len(A), len(B)) // 4):
+        return None
+    idx = [k for i in (0, 1) for j in (0, 1) for k in seen.get((best[0] + i, best[1] + j), ())]
+    return float(np.median(fx[idx])), float(np.median(fy[idx]))
+
+
+def _stars_xy(fr: dict) -> list:
+    return [(s["x"], s["y"]) for s in fr["stars"] if not s["sat"]] if sum(not s["sat"] for s in fr["stars"]) >= 5 else \
+        [(s["x"], s["y"]) for s in fr["stars"]]
+
+
+def field_moves(frames: list, limit_px: float = 50.0) -> dict:
+    """Where the field sits on the chip through the night, from the stars alone (no plate solution, no comp list).
+    {"at": [(dx, dy) or None per frame, from its own run's first frame], "run": [run number per frame],
+    "drifts": [{"run", "px", "arcmin", "from", "to", "rate"}], "jumps": [{"i", "px", "kind": "flip" | "recenter"}],
+    "most": the farthest any frame is from its run's start, "judged": frames measured}.
+    A meridian flip (the field turned half a turn) and a recenter (one jump with a steady field before and after it)
+    start a new run and are never counted as drift."""
+    n = len(frames)
+    at: list = [None] * n
+    run = [0] * n
+    jumps = []
+    anchor = None                                     # (frame, its place): the frame the next ones are measured from
+    r = 0
+    for i, f in enumerate(frames):
+        run[i] = r
+        xy = _stars_xy(f)
+        if len(xy) < 3:
+            continue
+        if anchor is None:
+            at[i], anchor = (0.0, 0.0), i
+            continue
+        a = frames[anchor]
+        ra, rb = a.get("rotation"), f.get("rotation")
+        solved_turn = ra is not None and rb is not None and abs(((rb - ra + 180) % 360) - 180) > 90
+        s = None if solved_turn else _shift(_stars_xy(a), xy)
+        if s is None and (solved_turn or _shift(_stars_xy(a), xy, True) is not None):
+            r += 1
+            run[i] = r
+            jumps.append({"i": i, "px": None, "kind": "flip"})
+            at[i], anchor = (0.0, 0.0), i
+            continue
+        if s is None:
+            continue                                  # too few stars in common (cloud): the next frame tries again
+        at[i] = (at[anchor][0] + s[0], at[anchor][1] + s[1])
+        if math.hypot(*s) > 0.1 * min(f["shape"]) or i - anchor >= 20:
+            anchor = i                                # far enough that stars are leaving: measure from here on
+    # one jump between two steady stretches is a recenter
+    got = [i for i in range(n) if at[i] is not None]
+    for k in range(1, len(got)):
+        i, j = got[k - 1], got[k]
+        if run[i] != run[j]:
+            continue
+        step = math.hypot(at[j][0] - at[i][0], at[j][1] - at[i][1])
+        if step <= max(20.0, 0.5 * limit_px):
+            continue
+        near = [q for q in range(max(1, k - 4), min(len(got), k + 5)) if q != k and run[got[q]] == run[got[q - 1]]]
+        others = [math.hypot(at[got[q]][0] - at[got[q - 1]][0], at[got[q]][1] - at[got[q - 1]][1]) for q in near]
+        if len(others) >= 2 and np.median(others) < 0.2 * step:
+            jumps.append({"i": j, "px": step, "kind": "recenter"})
+            base = at[j]
+            r += 1
+            old = run[j]
+            for q in range(j, n):
+                if run[q] == old:
+                    run[q] = r
+                    if at[q] is not None:
+                        at[q] = (at[q][0] - base[0], at[q][1] - base[1])
+    scale = next((f["scale"] for f in frames if f.get("scale")), None)
+    drifts, most = [], 0.0
+    for q in dict.fromkeys(run):
+        idx = [i for i in got if run[i] == q]
+        if len(idx) < 3:
+            continue
+        first = np.median([at[i] for i in idx[:min(5, max(1, len(idx) // 5))]], axis=0)
+        d = [math.hypot(at[i][0] - first[0], at[i][1] - first[1]) for i in idx]
+        smooth = [float(np.median(d[max(0, k - 1):k + 2])) for k in range(len(d))]    # one bad match is no drift
+        top = max(smooth)
+        most = max(most, top)
+        if top <= limit_px:
+            continue
+        k1 = smooth.index(top)
+        quiet = max(8.0, 0.02 * top)
+        k0 = max([k for k in range(k1) if smooth[k] <= quiet], default=0)
+        a, b = idx[k0], idx[k1]
+        ta, tb = frames[a]["time"], frames[b]["time"]
+        mins = (tb - ta).total_seconds() / 60 if ta and tb else None
+        drifts.append({"run": q, "px": top, "arcmin": top * scale / 60 if scale else None, "from": a, "to": b,
+                       "rate": top / mins if mins else None})
+    jumps.sort(key=lambda x: x["i"])
+    return {"at": at, "run": run, "drifts": drifts, "jumps": jumps, "most": most, "judged": len(got), "scale": scale}
+
+
+def _px_words(px: float, scale) -> str:
+    if not scale:
+        return f"{px:,.0f} px"
+    arcsec = px * scale
+    return f"{px:,.0f} px ({arcsec / 60:.1f}′)" if arcsec >= 30 else f"{px:,.0f} px ({arcsec:.0f}″)"
+
+
+def pointing_wander(frames: list, moves: dict) -> tuple[float | None, float | None]:
+    """(how far the headers' pointing moves over the run, how far the stars do), in arcminutes; None when not known."""
+    pts = []
+    for f in frames:
+        try:
+            ra, dec = fitsinfo.ra_dec(f["header"])
+        except Exception:
+            ra = dec = None
+        if ra is not None and dec is not None:
+            pts.append((ra, dec))
+    if len(pts) < 3 or not moves.get("scale") or moves["judged"] < 3:
+        return None, None
+    if moves["jumps"]:                                # a flip or a recenter: the pointing may rightly move
+        return None, None
+    far = max(_sep_deg(*pts[0], *p) for p in pts) * 60
+    return far, moves["most"] * moves["scale"] / 60
+
+
 def find_target(fr: dict, place) -> tuple[bool | None, float | None]:
     """(on the frame?, peak) for the target; (None, None) when it cannot be judged; (True, None) when it is on the
     chip but no source is found within 15″ of its place (too faint, or clouded)."""
@@ -1161,7 +1332,13 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
     hfr = [(f["hfr_arcsec"] if in_arcsec else f["hfr_px"]) for f in frames]
     unit = "″" if in_arcsec else " px"
     res["hfr_unit"] = "arcsec" if in_arcsec else "px"   # 1.2.0 (nit 2): the Star size graph shows it
-    donut = sum(f["donut"] for f in frames) > 0.5 * n
+    # 1.4.2 (#14): the shape and size of stars under cloud are measured on noise: those frames are left out
+    clear = [not c for c in cloud]
+    hfr = [v if ok else None for v, ok in zip(hfr, clear)]
+    elong = [f["elong"] if ok else None for f, ok in zip(frames, clear)]
+    seen = [f for f, ok in zip(frames, clear) if ok] or frames
+    donut = sum(f["donut"] for f in seen) > 0.5 * len(seen)
+    moves = field_moves(frames, lim["qc_drift_px"])   # 1.4.2 (#12)
     for i, f in enumerate(frames):
         try:
             size = os.path.getsize(f["path"])
@@ -1176,7 +1353,9 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
             "sky_adu": None if f["sky"] is None else round(f["sky"], 1),
             "airmass": None if f.get("airmass") is None else round(f["airmass"], 3),
             "hfr": None if hfr[i] is None else round(hfr[i], 2),
-            "elongation": None if f["elong"] is None else round(f["elong"], 2), "stars": f["n_stars"],
+            "elongation": None if elong[i] is None else round(elong[i], 2),
+            "field_px": None if moves["at"][i] is None else [round(moves["at"][i][0], 1), round(moves["at"][i][1], 1)],
+            "field_run": moves["run"][i], "stars": f["n_stars"],
             "target_on_frame": tgt[i][0], "target_peak_adu": None if tgt[i][1] is None else round(tgt[i][1]),
             "cloud": cloud[i], "usable": usable[i]})
     exps = sorted({f["exptime"] for f in frames if f["exptime"]})
@@ -1270,7 +1449,9 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
         # no plate solution (MicroObservatory never writes one): say how far the header's pointing is from the target,
         # as information only (a pointing is where the telescope was sent, not proof of where the frame landed)
         offs = []
-        for fr in frames:
+        far, stars_moved = pointing_wander(frames, moves)     # 1.4.2 (#12)
+        wanders = far is not None and far > WANDER_ARCMIN + 2 * stars_moved
+        for fr in frames if not wanders else []:
             try:
                 ra, dec = fitsinfo.ra_dec(fr["header"])
             except Exception:
@@ -1278,6 +1459,11 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
             if ra is not None and dec is not None:
                 offs.append(_sep_deg(ra, dec, pos[0], pos[1]) * 60.0)
         extra = ""
+        if wanders:
+            extra = ", and the headers' pointing can't be relied on: see Notes"
+            notes.append(f"The headers' pointing can't be relied on: it moves {far:.0f}′ over the run while the stars move "
+                         f"{stars_moved:.1f}′. Whether the target is on the frames can't be told from it: look at one "
+                         "before reducing.")
         if offs:
             # the table cell stays short enough for its column; the whole story goes in the Notes
             d = float(np.median(offs))
@@ -1288,6 +1474,7 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
                 short, diag = half
                 if d > diag:
                     extra += ", beyond the frame: see Notes"
+                    res["target_may_be_off"] = True   # 1.4.2 (#12): the headline says it too
                     notes.append(f"The target may be off the frames: the headers' pointing is {d:.1f}′ from {target} "
                                  f"(where the telescope was sent, not proof of where the frames landed), farther than "
                                  f"the frame reaches ({diag:.0f}′ from its center to a corner). Look at a frame before "
@@ -1329,9 +1516,40 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
                                              f"{lin_words}; type one in Settings)"])
     elif pos is not None and nj:
         chk.append(["Target brightness", "Not judged: the target was not found as a star (too faint, or clouded)"])
+    # 1.4.2 (#12): the field's place on the chip
+    drifts, scale = moves["drifts"], moves["scale"]
+    if moves["judged"] < 3:
+        chk.append(["Field position", "Not judged: too few stars matched from frame to frame"])
+    elif drifts:
+        words = []
+        for d in drifts:
+            t0, t1 = local_hm(times[d["from"]]), local_hm(times[d["to"]])
+            rate = f", about {d['rate']:.2g} px a minute" if d["rate"] and d["rate"] < 10 else \
+                f", about {d['rate']:.0f} px a minute" if d["rate"] else ""
+            words.append(f"{_px_words(d['px'], scale)} from {t0} to {t1}{rate}")
+        chk.append(["Field position", "Drifted " + "; ".join(words)])
+        worst = max(drifts, key=lambda d: d["px"])
+        notes.append(f"The field drifted {'; '.join(words)}: stars within {worst['px']:,.0f} px of the edge it moved toward "
+                     f"may leave the frame. Check that the comp and check stars stay on it, or leave out the frames after "
+                     f"{local_hm(times[worst['from']])}.")
+    else:
+        chk.append(["Field position", f"Held within {_px_words(max(moves['most'], 1.0), scale)}"])
+    for j in moves["jumps"]:
+        if j["kind"] == "recenter":
+            notes.append(f"The field moved {_px_words(j['px'], scale)} at once at {local_hm(times[j['i']])} (a recenter): not "
+                         "counted as drift.")
+    if any(j["kind"] == "flip" for j in moves["jumps"]) and not drifts and chk[-1][0] == "Field position":
+        chk[-1][1] += " on each side of the meridian flip"
+    res["field"] = {"drifts": [{"px": round(d["px"], 1), "arcmin": None if d["arcmin"] is None else round(d["arcmin"], 2),
+                                "from": local_hm(times[d["from"]]), "to": local_hm(times[d["to"]]), "from_index": d["from"],
+                                "to_index": d["to"]} for d in drifts], "most_px": round(moves["most"], 1)}
     # star size and shape
     hv = [v for v in hfr if v is not None]
-    if hv:
+    if 0 < len(hv) < CLEAR_MIN and nc:                # 1.4.2 (#14)
+        chk.append(["Star size", f"Not judged: only {_nof(len(hv), 'clear frame')} to measure it on"])
+    elif not hv and nc:
+        chk.append(["Star size", "Not judged: no clear frames to measure it on"])
+    elif hv:
         med = float(np.median(hv))
         grown = [v is not None and v > med * (1 + lim["qc_grow_pct"] / 100.0) for v in hfr]
         ng = sum(grown)
@@ -1350,7 +1568,7 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
             notes.append(f"Stars grew on {_nof(ng, 'frame')}{' (' + g + ')' if g else ''}: focus drift, dew or "
                          "seeing.")
         if not donut:
-            ev = [f["elong"] for f in frames if f["elong"] is not None]
+            ev = [v for v in elong if v is not None]
             if ev:
                 ne = sum(v > lim["qc_elong"] for v in ev)
                 chk.append(["Star shape", f"Elongation {np.median(ev):.2f} typical" +
@@ -1397,7 +1615,8 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
     elif pct > lim["qc_bother_pct"] or nu < lim["qc_min_usable"]:
         verdict = BAD
     elif (not clouds_judged or judged_share < 0.8 or pct > lim["qc_marginal_pct"]
-          or 100.0 * noff / n > lim["qc_marginal_pct"] or 100.0 * nover / n > lim["qc_marginal_pct"]):
+          or 100.0 * noff / n > lim["qc_marginal_pct"] or 100.0 * nover / n > lim["qc_marginal_pct"]
+          or drifts or res.get("target_may_be_off")):  # 1.4.2 (#12)
         verdict = MARGINAL
     else:
         verdict = OK
@@ -1443,6 +1662,20 @@ def summary(res: dict, runs, times) -> str:
         if nc and res["cloud_pct"] > lim["qc_marginal_pct"]:
             return (f"Cloud came and went: {nc} of {n} frames lost {lost}" + (f" (mostly {span})" if span else "") +
                     ". Worth reducing; expect larger error bars than on a clear night.")
+        drifts = (res.get("field") or {}).get("drifts") or []
+        cared = 100.0 * max(res["n_off"], res["n_over"]) / n > lim["qc_marginal_pct"]
+        if not cared and (drifts or res.get("target_may_be_off")):     # 1.4.2 (#12)
+            head = f"Mostly clear ({nc} of {n} frames lost {lost})" if nc else "Clear all run"
+            said = []
+            if drifts:
+                d = max(drifts, key=lambda x: x["px"])
+                said.append(f"the field drifted {d['px']:,.0f} px" + (f" ({d['arcmin']:.1f}′)" if d["arcmin"] and
+                                                                      d["arcmin"] >= 0.5 else "") + f" from {d['from']}")
+            if res.get("target_may_be_off"):
+                said.append("the target may be off the frames")
+            tail_ = "Look at one frame before reducing." if res.get("target_may_be_off") else \
+                "Check that the comp and check stars stay on the frame."
+            return f"{head}, but {' and '.join(said)}. {tail_}"
         parts = []
         if res["n_off"]:
             parts.append(f"the target is off the frame on {res['n_off']}")

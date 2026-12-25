@@ -1,0 +1,152 @@
+"""1.4.2: the quality check's field drift, wandering header pointing (#12), shapes measured on cloud (#14), LCO frames (#15)."""
+import os
+from datetime import datetime, timedelta, timezone
+
+import numpy as np
+import pytest
+from astropy.io import fits
+
+import qc
+from tests import lco_sample
+
+T0 = datetime(2026, 12, 21, 1, 0, tzinfo=timezone.utc)
+NY, NX = 400, 600
+RNG = np.random.default_rng(5)
+XY = np.c_[RNG.uniform(-100, 700, 90), RNG.uniform(-100, 500, 90)]
+FLUX = 10 ** RNG.uniform(3.8, 5.2, 90)
+
+
+@pytest.fixture(autouse=True)
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("SHOBS_DATA_HOME", str(tmp_path / "home"))
+
+
+def no_simbad(_n):
+    return qc.NO_ANSWER
+
+
+def sky(dx=0.0, dy=0.0, dim=0.0, turn=False, elong=1.0, seed=0, shape=(NY, NX), level=800.0):
+    rng = np.random.default_rng(seed)
+    img = np.full(shape, level)
+    for (x, y), f in zip(XY, FLUX * 10 ** (-0.4 * dim)):
+        x, y = (shape[1] - 1 - x, shape[0] - 1 - y) if turn else (x, y)
+        x, y = x + dx, y + dy
+        if not (-9 < x < shape[1] + 9 and -9 < y < shape[0] + 9):
+            continue
+        x0, x1, y0, y1 = max(int(x) - 12, 0), int(x) + 13, max(int(y) - 12, 0), int(y) + 13
+        yy, xx = np.mgrid[y0:min(y1, shape[0]), x0:min(x1, shape[1])]
+        sx = 1.3 * elong
+        img[y0:y1, x0:x1] += f / (2 * np.pi * sx * 1.3) * np.exp(-0.5 * (((xx - x) / sx) ** 2 + ((yy - y) / 1.3) ** 2))
+    return np.clip(rng.poisson(img), 0, 65535).astype(np.uint16)
+
+
+def night(tmp_path, n=40, move=lambda i: (0, 0), hdr=lambda i: {}, step_s=60, **per):
+    out = []
+    for i in range(n):
+        dx, dy = move(i)
+        data = sky(dx, dy, seed=i, **{k: v(i) for k, v in per.items()})
+        h = fits.Header()
+        for k, v in {"IMAGETYP": "Light", "EXPTIME": 30.0, "INSTRUME": "X", "XPIXSZ": 3.76, "FOCALLEN": 776.0, "OBJECT": "T",
+                     "DATE-OBS": (T0 + timedelta(seconds=step_s * i)).strftime("%Y-%m-%dT%H:%M:%S"), **hdr(i)}.items():
+            h[k] = v
+        p = str(tmp_path / f"L{i:03d}.fit")
+        fits.PrimaryHDU(data, h).writeto(p, overwrite=True)
+        out.append(p)
+    return out
+
+
+def words(r, what):
+    return dict(r["checks"])[what]
+
+
+def test_a_steady_field_is_said_to_hold(tmp_path):
+    r = qc.check(night(tmp_path, move=lambda i: ((i % 3) * 1.5, -(i % 2))), "T", {}, ask=no_simbad)
+    assert r["verdict"] == qc.OK and words(r, "Field position").startswith("Held within")
+
+
+def test_a_drift_is_found_with_its_start_and_makes_the_night_marginal(tmp_path):
+    """20 Dec 2026: steady for a third of the run, then 200 px away, stars round all the way."""
+    r = qc.check(night(tmp_path, move=lambda i: (max(0, i - 14) * 7.0, max(0, i - 14) * 4.0)), "T", {}, ask=no_simbad)
+    d, = r["field"]["drifts"]
+    assert r["verdict"] == qc.MARGINAL and abs(d["px"] - 25 * np.hypot(7, 4)) < 12
+    assert 12 <= d["from_index"] <= 16 and d["to_index"] >= 38
+    assert "field drifted" in r["summary"] and "Worth reducing." not in r["summary"]
+    assert "Drifted" in words(r, "Field position")
+    r = qc.check([f["_path"] for f in r["frames"]], "T", {"qc_drift_px": 400}, ask=no_simbad)
+    assert r["verdict"] == qc.OK                                                 # the limit is the user's
+
+
+def test_a_drift_longer_than_the_field_is_followed(tmp_path):
+    def far(i):
+        return (-i * 9.0, 0.0)
+    r = qc.check(night(tmp_path, n=36, move=far), "T", {}, ask=no_simbad)
+    assert abs(r["field"]["drifts"][0]["px"] - 35 * 9) < 25
+
+
+def test_a_flip_and_a_recenter_are_not_drift(tmp_path):
+    r = qc.check(night(tmp_path, turn=lambda i: i >= 20, move=lambda i: (30, 12) if i >= 20 else (0, 0)), "T", {}, ask=no_simbad)
+    assert not r["field"]["drifts"] and "meridian flip" in words(r, "Field position")
+    r = qc.check(night(tmp_path, move=lambda i: (90, 0) if i >= 20 else (0, 0)), "T", {}, ask=no_simbad)
+    assert not r["field"]["drifts"] and any("a recenter" in n for n in r["notes"])
+
+
+def test_cloud_in_the_middle_does_not_break_the_field(tmp_path):
+    r = qc.check(night(tmp_path, dim=lambda i: 7.0 if 15 <= i < 20 else 0.0), "T", {}, ask=no_simbad)
+    assert not r["field"]["drifts"] and r["n_cloud"] == 5
+
+
+def known(_n):
+    return (348.3, 57.17, 0.0, 0.0)
+
+
+def test_pointing_that_wanders_while_the_stars_hold_is_not_believed(tmp_path):
+    """19 Dec 2026: the headers wander 25′, the field moves under 1′."""
+    r = qc.check(night(tmp_path, hdr=lambda i: {"RA": 348.7 + 0.013 * i, "DEC": 57.29 - 0.0076 * i}), "HD 219134", {}, ask=known)
+    assert any("can't be relied on" in n for n in r["notes"]) and not any("beyond" in n or "may be off" in n for n in r["notes"])
+    assert "can't be relied on" in words(r, "Target on the frame") and r["verdict"] == qc.OK
+
+
+def test_the_headline_never_contradicts_the_note(tmp_path):
+    r = qc.check(night(tmp_path, hdr=lambda i: {"RA": 350.0, "DEC": 57.17}), "HD 219134", {}, ask=known)
+    assert r["target_may_be_off"] and r["verdict"] == qc.MARGINAL
+    assert r["summary"] == ("Clear all run, but the target may be off the frames. Look at one frame before reducing.")
+
+
+def test_shapes_under_cloud_are_left_out(tmp_path):
+    """TOI-4014.01, 19 Dec 2026: 8 'stretched' frames and a 'grown' one were all cloud."""
+    r = qc.check(night(tmp_path, dim=lambda i: 6.5 if 10 <= i < 18 else 0.0, elong=lambda i: 3.0 if 10 <= i < 18 else 1.0),
+                 "T", {}, ask=no_simbad)
+    assert r["n_cloud"] == 8 and not any("Stretched" in n or "Stars grew" in n for n in r["notes"])
+    assert "round stars" in words(r, "Star shape")
+    assert all(f["elongation"] is None and f["hfr"] is None for f in r["frames"] if f["cloud"])
+    r = qc.check(night(tmp_path, elong=lambda i: 2.5 if i < 6 else 1.0), "T", {}, ask=no_simbad)
+    assert any(n.startswith("Stretched stars on 6 frames") for n in r["notes"])   # real ones still are
+
+
+def test_a_shape_measured_on_noise_is_no_shape():
+    assert qc._shape([{"elong": 1.1}] * 2) is None and qc._shape([{"elong": 88.0}] * 9) is None
+    assert qc._shape([{"elong": 1.2}] * 5) == pytest.approx(1.2)
+
+
+def test_an_lco_run_is_checked(tmp_path):
+    paths = []
+    for i in range(8):
+        p = str(tmp_path / f"elp0m414-sq31-20261219-{210 + i:04d}-e00.fits.fz")
+        h = fits.Header()
+        for k, v in lco_sample.header(TRIMSEC=f"[1:{NX},1:{NY}]").items():
+            h[k] = v
+        h["DATE-OBS"] = f"2026-12-20T02:2{i}:00"
+        data = np.full((NY + 30, NX + 20), 60000, np.uint16)                       # a strip that would ruin the sky
+        data[:NY, :NX] = sky(seed=i)
+        fits.HDUList([fits.PrimaryHDU(), fits.CompImageHDU(data, h, name="SCI")]).writeto(p)
+        paths.append(p)
+    assert qc.light_files([str(tmp_path)]) == paths
+    r = qc.check(paths, "TOI-1469", {}, ask=known)
+    assert r["verdict"] == qc.OK and r["n_frames"] == 8 and not r["skipped"]
+    assert r["frames"][0]["sky_adu"] == pytest.approx(800, rel=0.05)
+
+
+def test_a_1m_raw_frame_in_pieces_is_not_checked(tmp_path):
+    p = lco_sample.write(str(tmp_path / "lsc1m005-fa15-e00.fits.fz"), pieces=4)
+    with pytest.raises(qc.NotChecked):
+        qc.check([p], "T", {}, ask=no_simbad)

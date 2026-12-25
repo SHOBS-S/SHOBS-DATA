@@ -782,7 +782,9 @@ class SettingsPage:
                 ("qc_grow_pct", "Note frames whose stars grow by more than", "%",
                  "Star size against the night's typical: focus drift, dew or seeing."),
                 ("qc_elong", "Note stars stretched more than", "× round",
-                 "Tracking or wind. Skipped when the stars are defocused donuts."))
+                 "Tracking or wind. Skipped when the stars are defocused donuts."),
+                ("qc_drift_px", "Night is Marginal when the field drifts more than", "px",
+                 "Stars near the edge may leave the frame. A meridian flip or a recenter is not drift."))
         grid = ttk.Frame(self.qbox, style="Card.TFrame")
         grid.pack(anchor="w", fill=tk.X)
         for r, (key, words, unit, hint) in enumerate(rows):
@@ -1537,6 +1539,9 @@ class IngestPage:
             # a name fix never slip into a ticked row); a flat set by its target, night and focus
             if any(("p", f.path) in self.unticked for f in g.frames):
                 g.on = False
+            if g.filed:                                  # 1.4.2 (#15): in the library already: starts unticked
+                self.unticked |= {("p", f.path) for f in g.frames} | {self.row_key(g, st) for st in
+                                                                      ingest.flat_sets(g.flats)}
             if g.kind == "target":
                 g.flats_off = {st.key for st in ingest.flat_sets(g.flats) if self.row_key(g, st) in self.unticked}
         if self.unticked:
@@ -1642,6 +1647,8 @@ class IngestPage:
             target = g.target_name if g.kind == "target" and g.existing else g.label
             if g.kind == "target" and g.existing and g.existing.name != g.label:
                 target = f"{g.label} → {g.existing.name}"
+            if g.lco:                                    # 1.4.2 (#15): which telescope
+                target += f" · {ingest.lco_ingest.scope_words(g.lco)}"
             frames, flats = g.view()                     # as scanned (the ticks trim the plan only for the copy)
             every = frames + flats
 
@@ -1666,12 +1673,13 @@ class IngestPage:
                     d = abs(st.focus - lf)
                     chk = "✔ focus matches" if d <= ingest.FLAT_SET_STEPS else f"{round(d):,} steps off"
                 else:
-                    chk = "focus not in the header"
+                    chk = "focus not in the header" if not g.lco else \
+                        ("a set of its own" if st.frames[0].path in g.spare else "same telescope and size")   # 1.4.2 (#15)
                 shared = self.is_on(g, st) and self.shared_with(g, st)    # Fable D120R9-5
                 v = {"copy": TICK_ON if self.is_on(g, st) else TICK_OFF,
                      "night": ingest.night_name(st.night, self.plan.style) if st.night else "",
                      "target": "↳ " + st.label(), "work": "", "lights": "—", "flats": len(st.frames),
-                     "darks": "—", "bias": "—", "dest": os.path.join(rel(g.folder), "Flats"),
+                     "darks": "—", "bias": "—", "dest": os.path.join(rel(g.folder), ingest._sub(g, st.frames[0])),
                      "checks": chk + ("; shared" if shared else ""),
                      "state": self.state_words(g, st)}
                 sid = f"g{i}s{k}"
@@ -1764,7 +1772,8 @@ class IngestPage:
     def row_name(self, g) -> str:
         """A row's name in the notes: a target with its night ('HD219134 30Nov26'), so two nights never blur."""
         if g.kind == "target" and g.night and self.plan:
-            return f"{g.label} {ingest.night_name(g.night, self.plan.style)}"
+            return f"{g.label} {ingest.night_name(g.night, self.plan.style)}" + (
+                f", {ingest.lco_ingest.scope_words(g.lco)}" if g.lco else "")
         return g.label
 
     def on_click(self, e):
@@ -3772,7 +3781,8 @@ class QualityPage:
         self.items = {}
         rows = []
         for n in self.library_nights():
-            rows.append(dict(folder=n.folder, label=f"{n.night_label} · {n.target}", lights=n.lights_dirs,
+            rows.append(dict(folder=n.folder, label=f"{n.night_label} · {n.target}"
+                             + (f" · {n.source_words()}" if n.lco else ""), lights=n.lights_dirs,
                              target=n.obj or n.target, library=True, when=n.night, target_name=n.target,
                              night_name=n.night_label))
         for p in self.outside():                         # its Lights folder (when it has one) is found by the worker
@@ -4482,7 +4492,7 @@ class QualityPage:
         return self._cell
 
     def draw(self):
-        """Four strips on one time axis: starlight lost, sky level, star size, target peak; cloud-hit frames shaded,
+        """Five strips on one time axis: starlight lost, sky level, star size, field position, target peak; cloud-hit frames shaded,
         gaps gray, the cloud line and the linear limit dashed."""
         c = self.canvas
         c.delete("all")
@@ -4507,6 +4517,12 @@ class QualityPage:
                 return v if math.isfinite(v) else None
             except (TypeError, ValueError):
                 return None
+
+        def field(v):
+            """How far the field is from where its run began."""
+            if not isinstance(v, (list, tuple)) or len(v) != 2 or num(v[0]) is None or num(v[1]) is None:
+                return None
+            return math.hypot(num(v[0]), num(v[1]))
         ok = [t for t in times if t is not None]
         if len(ok) < 2:
             c.create_text(10, 10, anchor="nw", text="Not enough dated frames to plot.", fill=style.HINT)
@@ -4522,6 +4538,8 @@ class QualityPage:
              num(lim.get("qc_cloud_mag")), style.WARN_FG),
             ("Sky level", "ADU", [num(f.get("sky_adu")) for f in fr], None, None, None, None),
             ("Star size (HFR)", hfr_unit(res), [num(f.get("hfr")) for f in fr], None, None, None, None),
+            ("Field position", "px", [field(f.get("field_px")) for f in fr], 0.0, None,      # 1.4.2 (#12)
+             num(lim.get("qc_drift_px")), style.WARN_FG),
             ("Target peak", "ADU", [num(f.get("target_peak_adu")) for f in fr], 0.0, None,
              num(res.get("linear_limit_adu")), style.BAD),
         ]
@@ -4535,6 +4553,11 @@ class QualityPage:
                 if f.get("cloud") and times[i] is not None:
                     a = X(times[i])
                     c.create_rectangle(a - 1.5, top + 1, a + 1.5, bot - 1, outline="", fill="#f6dfb8")
+            if name == "Field position":               # 1.4.2 (#12): shaded where it moves away
+                for d in (res.get("field") or {}).get("drifts") or [] if isinstance(res.get("field"), dict) else []:
+                    i, k = d.get("from_index"), d.get("to_index")
+                    if isinstance(i, int) and isinstance(k, int) and 0 <= i < k < len(fr) and times[i] and times[k]:
+                        c.create_rectangle(X(times[i]), top + 1, X(times[k]), bot - 1, outline="", fill="#fbe9e0")
             for g in res.get("gaps", []):              # gaps
                 i = g.get("before_index")
                 if not isinstance(i, int) or not 0 < i < len(fr):
@@ -4791,7 +4814,7 @@ def group_words(g: dict) -> dict:
     days = sorted(d for n in nights for d in (n.night, n.latest) if d)
     frames = sum(n.all_lights for n in nights)
     sizes = sorted({(round(f[3]["fp"]["w"] * 60), round(f[3]["fp"]["h"] * 60)) for f in fs if f[3]["fp"]["w"]})
-    scopes = sorted({("MicroObservatory" if n.mobs else (n.camera or n.telescope)).strip() for n in nights} - {""})
+    scopes = sorted({("MicroObservatory" if n.mobs else n.source_words() if n.lco else (n.camera or n.telescope)).strip() for n in nights} - {""})
     by = {f[3]["fp"]["by"] for f in fs}
     span = ""
     if days:

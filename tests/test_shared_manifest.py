@@ -37,7 +37,7 @@ def test_versions():
     """The versions SHOBS-DATA's own code is written against."""
     assert sp.SHOBS_PROFILE_VERSION == "1.2.0"
     assert issubclass(sp.NewerFormatError, sp.ProfileError)
-    assert link.SHOBS_DATA_LINK_VERSION == "1.2.1"
+    assert link.SHOBS_DATA_LINK_VERSION == "1.3.0"
 
 
 def test_a_hand_edit_is_named():

@@ -9,6 +9,8 @@ The library (John, 30 Nov 2026), e.g. W:\\ :
   <library>\\Exoplanet|Variables|Discovery\\<target>\\<night>\\Lights and \\Flats   (dark flats go with the flats)
   <library>\\Darks\\<exposure> (e.g. "120 Sec")   and   <library>\\Bias      shared by every night and every kind of work
   <library>\\Unsorted\\<night>\\Flats              flats from a night with no lights to go with
+  <library>\\<work>\\<target>\\LCO\\<site camera>\\<night>   1.4.2: a Las Cumbres Observatory run, with its own bias,
+                                                 darks and flats (lco_ingest.py)
 A night is the LOCAL date at the start of the night, noon to noon: from DATE-OBS (UTC) and the header's site longitude
 (SITELONG, local mean solar time), so it is right anywhere in the world; without SITELONG the computer's time zone.
 A target already in the library is found by sky position (within MATCH_DEG), then by name, so "HD 219134 b" on the
@@ -38,11 +40,12 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 
 import fitsinfo
+import lco_ingest
 import lookup
 import settings
 import shobs_data_link
 
-FITS_EXT = (".fit", ".fits", ".fts")
+FITS_EXT = (".fit", ".fits", ".fts") + fitsinfo.FZ_EXT   # 1.4.2 (#15): LCO's fpacked frames, kept packed
 SOURCE_EXT = FITS_EXT + fitsinfo.GZ_EXT              # a source may hold MOBS frames gzipped (.FITS.gz)
 SKIP_DIRS = {"preview", "live", "thumbnail", "thumbnails", "shobs-p masters", "debayered", "$recycle.bin",
              "system volume information", "_staging_shobs-data",
@@ -105,7 +108,7 @@ def safe_name(name: str, fallback: str = "Unnamed") -> str:
                                    *(f"LPT{i}" for i in range(1, 10))}:
         n = "_" + n
     if len(n) > 120:                                  # cut the stem, keep the extension (.fit)
-        stem, ext = os.path.splitext(n)
+        stem, ext = _split_ext(n)
         ext = ext if len(ext) <= 8 else ""
         n = stem[:120 - len(ext)].rstrip(". ") + ext
     return n
@@ -240,24 +243,34 @@ class Frame:
     type_obj: str = ""           # 1.4.0: the OBJECT its library copy gets (the header had none; "" = none known)
     type_there: bool = False     # 1.4.0 (Fable 140R3-1): its type-fixed copy is already where it goes
     row_label: str = ""          # 1.4.0: the row of a run with no name (where the run starts: one row for all of it)
+    lco: tuple | None = None     # 1.4.2 (#15): (site, telescope, camera) of a Las Cumbres Observatory frame
+    session: str = ""            # 1.4.2: "dawn" / "dusk" for an LCO sky flat
+    shape: tuple | None = None   # 1.4.2: (NAXIS1, NAXIS2)
+    cam: dict | None = None      # 1.4.2 (#13): which camera (fitsinfo.camera_id)
     as_target: object = None     # 1.4.0 (Fable 140R2-2): the library Target the fix chose (None: none), for its row
 
 
 def frame_from_header(path: str, h: dict, size: int) -> Frame | None:
     kind = fitsinfo.frame_kind(h, path)
+    lco = lco_ingest.scope_of(h)                      # 1.4.2 (#15)
+    if kind is None and lco and fitsinfo.precalibrated(h):
+        kind = "lco"                                  # LCO's bad-pixel mask
     if kind is None:
         return None
     when, dated = fitsinfo.date_obs_info(h)          # dated: a date with no time at all: that date is the night
     ra, dec = fitsinfo.ra_dec(h)
     b = fitsinfo.num(h, "XBINNING", "CCDXBIN")
     lon = fitsinfo.longitude(h, path)
+    nx, ny = fitsinfo.num(h, "NAXIS1"), fitsinfo.num(h, "NAXIS2")
     return Frame(path=path, size=size, kind=kind, obj=str(h.get("OBJECT") or "").strip(), when=when,
-                 night=when.date() if dated else night_of(when, lon), sitelong=lon, date_only=dated,
+                 lco=lco, session=lco_ingest.session_of(when, lon) if lco and kind == "flat" else "",
+                 shape=(int(nx), int(ny)) if nx and ny else None, cam=fitsinfo.camera_id(h),
+                 night=when.date() if dated else lco_ingest.night_of(h, when, lon) if lco else night_of(when, lon), sitelong=lon, date_only=dated,
                  exptime=fitsinfo.num(h, "EXPTIME", "EXPOSURE"), gain=fitsinfo.num(h, "GAIN"),
                  temp=fitsinfo.num(h, "SET-TEMP", "CCD-TEMP"), binning=int(b) if b else 1, ra=ra, dec=dec,
                  rotator=fitsinfo.num(h, "ROTATOR", "ROTANG", "POSANGLE"), filter=str(h.get("FILTER") or "").strip(),
                  offset=fitsinfo.num(h, "OFFSET", "BLKLEVEL"), focus=fitsinfo.num(h, "FOCUSPOS", "FOCPOS"),
-                 precal=fitsinfo.precalibrated(h), checksum="CHECKSUM" in h, mobs=fitsinfo.is_mobs(h, path),
+                 precal=fitsinfo.precalibrated(h), checksum="CHECKSUM" in h or fitsinfo.is_fz(path), mobs=fitsinfo.is_mobs(h, path),
                  imagetyp=str(h.get("IMAGETYP") or h.get("FRAMETYP") or h.get("FRAME") or "").strip(),
                  equinox=fitsinfo.num(h, "EQUINOX", "EPOCH"),
                  solved=fitsinfo.num(h, "CRVAL1") is not None and str(h.get("CTYPE1", "")).upper().startswith("RA"))
@@ -395,6 +408,9 @@ class Group:
     kind: str                    # "target" | "darks" | "bias" | "flats" | "precal"
     label: str
     night: date | None = None
+    lco: tuple | None = None     # 1.4.2 (#15): an LCO run's (site, telescope, camera)
+    spare: set = field(default_factory=set)              # 1.4.2: paths of the dusk flats kept apart from the dawn ones
+    filed: str = ""              # 1.4.2: where this LCO run already is in the library, when it is
     work: str = ""               # target rows: Exoplanet / Variables / Discovery
     work_why: str = ""
     existing: Target | None = None
@@ -563,6 +579,8 @@ class Plan:
         if g.kind != "target":
             return
         base = g.existing.path if g.existing else os.path.join(self.library, g.work, g.target_name)
+        if g.lco:                                     # 1.4.2 (#15): <target>\\LCO\\Texas sq31\\<night>
+            base = lco_ingest.scope_folder(base, g.lco)
         mobs = any(f.mobs for f in g.frames if f.kind == "light")
         g.folder = os.path.join(base, _night_folder(base, g.night, self.style, mobs))
 
@@ -729,6 +747,9 @@ def _split_ext(name: str) -> tuple[str, str]:
     if low.endswith(".gz"):
         stem, ext = os.path.splitext(name[:-3])
         return stem, ext + name[-3:]
+    if low.endswith(fitsinfo.FZ_EXT):                 # 1.4.2: 'frame', '.fits.fz'
+        stem, ext = os.path.splitext(name[:-3])
+        return stem, ext + name[-3:]
     return os.path.splitext(name)
 
 
@@ -840,7 +861,10 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
         try:
             size = fitsinfo.gz_size(p) if fitsinfo.is_gz(p) else os.path.getsize(p)   # a .FITS.gz: unpacked
             h, hlen = fitsinfo.read_header_info(p)
-            need = hlen + fitsinfo.data_bytes(h)
+            if fitsinfo.is_fz(p) or (lco_ingest.scope_of(h) and not fitsinfo.is_gz(p)):
+                need = fitsinfo.file_need(p)          # 1.4.2 (#15): packed, or with its image in an extension
+            else:
+                need = hlen + fitsinfo.data_bytes(h)
         except fitsinfo.CutShort:
             plan.cut_short.append((p, "the header has no END card"))
             continue
@@ -862,13 +886,14 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
         frames.append(fr)
     # ASIAIR writes SITELONG on lights only: flats, darks and bias get the site of the source's own lights (the
     # computer's time zone only when no frame in the source says)
-    lons = [round(f.sitelong, 2) for f in frames if f.sitelong is not None]
+    lons = [round(f.sitelong, 2) for f in frames if f.sitelong is not None and not f.lco]   # 1.4.2: never LCO's site
     if lons:
         site = max(set(lons), key=lons.count)
         plan.site = site
         for f in frames:
             if f.sitelong is None and not f.date_only:
                 f.night = night_of(f.when, site)
+    frames = lco_ingest.drop_same(frames, plan.skipped)   # 1.4.2 (#15)
     try:
         frames = _drop_same_exposures(plan, frames, step, cancel)
     except Cancelled:
@@ -1219,7 +1244,7 @@ def _lights_as_flats(plan: Plan, frames: list, choice: dict, step=None, cancel=N
     pointing, and its exposure against the night's other flats. Ticked by default only when every sign that can be
     told says lights; when the picture says lights but another sign does not (or the picture can't be told but every
     other sign says lights), offered unticked with a ⚠. A picture of bright, even light is never offered."""
-    flats = [f for f in frames if f.kind == "flat" and not f.mobs and not f.precal]
+    flats = [f for f in frames if f.kind == "flat" and not f.mobs and not f.precal and not f.lco]
     if not flats:
         return
     head = [(run, _span_sign(run), _point_sign(run)) for run in _runs_of_flats(flats)]
@@ -1912,6 +1937,8 @@ def _same_frame(a: str, b: str, sample: int = 1 << 20) -> bool:
         hb, lb = fitsinfo.read_header_info(b)
         if str(ha.get("DATE-OBS")) != str(hb.get("DATE-OBS")):
             return False
+        if fitsinfo.is_fz(a) or fitsinfo.is_fz(b):     # 1.4.2: a packed frame's copy is the same file, byte for byte
+            return os.path.getsize(a) == os.path.getsize(b) and _same_bytes(a, b)
         n = fitsinfo.data_bytes(ha)
         if n != fitsinfo.data_bytes(hb) or n == 0:
             return False
@@ -2208,6 +2235,8 @@ def folder_key(g) -> object:
 
 
 def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: set | None = None) -> None:
+    lco = [f for f in frames if f.lco]                # 1.4.2 (#15): LCO's telescopes are sorted on their own
+    frames = [f for f in frames if not f.lco]
     # M2: frames already calibrated (or masters) are not raw data: they go to Unsorted, apart from the raw frames
     precal = [f for f in frames if f.precal]
     frames = [f for f in frames if not f.precal]
@@ -2420,6 +2449,10 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
                                  checks=[("already calibrated",
                                           f"Already calibrated ({why}), so not filed as raw frames: kept in "
                                           "Unsorted.")]))
+    if lco:
+        lco_ingest.group(plan, lco, ask_vsx, step, cancel)
+        if cancel is not None and cancel.is_set():
+            return
     _dark_checks(plan, step=step)
     if any(g.kind in ("darks", "bias") for g in plan.groups):
         _warm_levels(plan, step, cancel)
@@ -2445,6 +2478,8 @@ class FlatSet:
         def t(x):
             return f"{x * 1000.0:.1f} ms" if ms else _exp_words(x)
         bits = []
+        if self.frames and self.frames[0].session:    # 1.4.2 (#15): LCO's dawn or dusk sky flats
+            bits.append(self.frames[0].session)
         if self.focus is not None:
             bits.append(f"focus {round(self.focus):,}")
         if self.span and t(self.span[0]) != t(self.span[1]):
@@ -2482,18 +2517,19 @@ def flat_sets(flats: list) -> list[FlatSet]:
     FLAT_SET_EXP_JUMP×. Ordered by night, then focus, then exposure."""
     by: dict = {}
     for f in flats:
-        by.setdefault(f.night, []).append(f)
+        by.setdefault((f.night, f.lco and (f.lco, f.session, f.filter)), []).append(f)
     out = []
-    for night, fl in by.items():
+    for (night, lco), fl in by.items():
         for fpart in _focus_sets(fl, FLAT_SET_STEPS):
-            for part in _exposure_parts(fpart):
+            for part in ([fpart] if lco else _exposure_parts(fpart)):   # an LCO sky set is one set
                 foc = [f.focus for f in part if f.focus is not None]
                 fmed = _median(foc) if foc else None
                 ex = [f.exptime for f in part if f.exptime is not None and f.kind == "flat"] or \
                     [f.exptime for f in part if f.exptime is not None]
                 emed = _median(ex) if ex else None
                 out.append(FlatSet(key=(night, round(fmed) if fmed is not None else None,
-                                        round(emed, 4) if emed is not None else None), frames=part, focus=fmed,
+                                        round(emed, 4) if emed is not None else None) + ((lco,) if lco else ()),
+                                   frames=part, focus=fmed,
                                    exptime=emed, night=night, span=(min(ex), max(ex)) if ex else None))
     out.sort(key=lambda s: (s.night or date.min, s.focus if s.focus is not None else -1e9, s.exptime or 0))
     return out
@@ -2596,7 +2632,7 @@ def _dark_sets(plan: Plan, exclude: set | None = None) -> list:
             e = round(g.frames[0].exptime, 3)
             seen = set()
             for f in g.frames:
-                k = (f.gain, f.offset, f.binning)
+                k = _setup(f)
                 if k not in seen:
                     seen.add(k)
                     out.append((e, "new", f))
@@ -2622,7 +2658,7 @@ def _bias_info(plan: Plan, exclude: set | None = None) -> list:
         if g.kind == "bias" and g.frames and id(g) not in (exclude or set()):
             out, seen = [], set()
             for f in g.frames:
-                k = (f.gain, f.offset, f.binning)
+                k = _setup(f)
                 if k not in seen:
                     seen.add(k)
                     out.append(("new", f))
@@ -2633,8 +2669,16 @@ def _bias_info(plan: Plan, exclude: set | None = None) -> list:
 
 def _same_setup(a: Frame, b: Frame) -> list:
     """What differs between two frames' camera setups (gain, offset, binning)."""
-    return [w for w in ("gain", "offset", "binning")
-            if getattr(a, w) is not None and getattr(b, w) is not None and getattr(a, w) != getattr(b, w)]
+    out = [w for w in ("gain", "offset", "binning")
+           if getattr(a, w) is not None and getattr(b, w) is not None and getattr(a, w) != getattr(b, w)]
+    if fitsinfo.other_camera(a.cam, b.cam):           # 1.4.2 (#13): never another camera's, whatever its settings
+        out.append("camera")
+    return out
+
+
+def _cam_name(f: Frame) -> str:
+    return (f.cam or {}).get("name") or "a camera its headers do not name"
+
 
 def _num_words(v) -> str:
     return "?" if v is None else f"{v:g}"
@@ -2652,7 +2696,13 @@ LEAK_LOOK = 3                                         # frames looked at in each
 
 
 def _setup(f: Frame) -> tuple:
-    return (f.gain, f.offset, f.binning)
+    return (f.gain, f.offset, f.binning, _cam_key(f))
+
+
+def _cam_key(f: Frame):
+    """1.4.2 (#13): the camera as part of a setup: its model, else color or mono, else nothing told."""
+    c = f.cam or {}
+    return c.get("model") or c.get("color")
 
 
 def _level(plan: Plan, path: str, look: bool = True):
@@ -2781,6 +2831,9 @@ def _dark_checks(plan: Plan, exclude: set | None = None, look: bool = True, step
             continue
         g.dark_checks = []
         lights = [f for f in g.frames if f.kind == "light"]
+        if g.lco:                                     # 1.4.2 (#15): an LCO run: only its own telescope's
+            g.dark_checks = lco_ingest.checks(g)
+            continue
         if any(f.mobs for f in lights):               # a MicroObservatory night: only its own darks can calibrate it
             own = [f for f in g.frames if f.kind == "dark"]
             exps = sorted({round(f.exptime, 3) for f in lights if f.exptime is not None})
@@ -2817,8 +2870,16 @@ def _dark_checks(plan: Plan, exclude: set | None = None, look: bool = True, step
                 short = f"✔ bias + {x:g} s darks"
             else:
                 why = []
-                if not sets:
+                if fits_ and not bias_ok and any(_same_setup(lf, b) == ["camera"] for _w, b in bias):
+                    theirs = next(_cam_name(b) for _w, b in bias if _same_setup(lf, b) == ["camera"])
+                    why.append(f"no {e} darks, and the bias at these settings is from another camera ({theirs}); these "
+                               f"lights are from {_cam_name(lf)}")
+                elif not sets:
                     why.append("there are no darks in the library or in this source")
+                elif not fits_ and any(_same_setup(lf, d) == ["camera"] for _x, _w, d in sets):
+                    theirs = " and ".join(sorted({_cam_name(d) for _x, _w, d in sets if _same_setup(lf, d) == ["camera"]}))
+                    why.append(f"the darks at these settings are from another camera ({theirs}); these lights are from "
+                               f"{_cam_name(lf)}")
                 elif not fits_:
                     have = sorted({f"gain {_num_words(d.gain)}, offset {_num_words(d.offset)}" for _x, _w, d in sets})
                     why.append(f"no darks at gain {_num_words(gain)}, offset {_num_words(offset)}, binning {binning} "
@@ -2835,11 +2896,13 @@ def _dark_checks(plan: Plan, exclude: set | None = None, look: bool = True, step
                                       f"got into those darks: {leak}. Shoot them again in the dark before reducing this "
                                       "night."))
                 continue
+            untold = ("" if fitsinfo.other_camera(lf.cam, d.cam) is False else   # 1.4.2 (#13): said quietly, no ⚠
+                      " Their headers do not say whether both are from one camera.")
             if lf.temp is not None and d.temp is not None and abs(lf.temp - d.temp) > DARK_TEMP_NOTE:
                 g.dark_checks.append((f"darks {abs(lf.temp - d.temp):.0f} °C off",
-                                 f"The {e} lights are at {lf.temp:g} °C; {used} are at {d.temp:g} °C."))
+                                 f"The {e} lights are at {lf.temp:g} °C; {used} are at {d.temp:g} °C.{untold}"))
             else:
-                g.dark_checks.append((short, f"✔ The {e} lights calibrate with {used}."))
+                g.dark_checks.append((short, f"✔ The {e} lights calibrate with {used}.{untold}"))
 
 
 def _angle_close(a: float, b: float, tol: float = 2.0) -> bool:
@@ -2885,6 +2948,13 @@ def _mixed_note(frames) -> str:
     gains = {f.gain for f in frames if f.gain is not None}
     temps = {f.temp for f in frames if f.temp is not None}
     bins = {f.binning for f in frames}
+    cams = {}                                         # 1.4.2 (#13)
+    for f in frames:
+        if (f.cam or {}).get("model"):
+            cams.setdefault(f.cam["model"], f.cam["name"])
+    if len(cams) > 1:
+        return (f"⚠ This set mixes cameras ({' and '.join(cams[k] for k in sorted(cams))}): copy one camera's at a time, "
+                "or the lights of one are calibrated with the other's.")
     mixed = [w for w, s in (("gains", gains), ("temperatures", temps), ("binnings", bins)) if len(s) > 1]
     return f"⚠ This set mixes {' and '.join(mixed)}." if mixed else ""
 
@@ -3006,8 +3076,12 @@ def setup_change(g: Group) -> str:
     new, old = _setup_of(g.frames), _setup_of(olds)
     new.update(_camera_of([f.path for f in g.frames]))     # Fable review R1-5: another camera or frame size too
     old.update(_camera_of([f.path for f in olds]))
-    keys = [k for k in ("camera", "gain", "offset", "binning", "size")
+    keys = [k for k in ("gain", "offset", "binning", "size")
             if new[k] is not None and old[k] is not None and new[k] != old[k]]
+    other = fitsinfo.other_camera(new["camera"], old["camera"])   # 1.4.2 (#13): one camera under two programs' names
+    if other or (other is None and new["camera_name"] and old["camera_name"]   # is one camera; can't be told: asked,
+                 and new["camera_name"].lower() != old["camera_name"].lower()):   # as before
+        keys.insert(0, "camera")
     if new["temp"] is not None and old["temp"] is not None and abs(new["temp"] - old["temp"]) > DARK_TEMP_NOTE:
         keys.append("temp")
     if not keys:
@@ -3026,7 +3100,7 @@ def setup_change(g: Group) -> str:
 
 def _camera_of(paths: list) -> dict:
     """The camera (INSTRUME) and frame size (NAXIS1 x NAXIS2) most of these frames (up to 8 read) say."""
-    cams, sizes = [], []
+    cams, sizes, ids = [], [], {}
     for p in paths[:8]:
         try:
             h = fitsinfo.read_header(p)
@@ -3035,13 +3109,14 @@ def _camera_of(paths: list) -> dict:
         c = str(h.get("INSTRUME") or "").strip()
         if c:
             cams.append(c)
+            ids.setdefault(c, fitsinfo.camera_id(h))
         try:
             sizes.append((int(h["NAXIS1"]), int(h["NAXIS2"])))
         except (KeyError, TypeError, ValueError):
             pass
     pick = (lambda v: max(set(v), key=v.count) if v else None)
     cam = pick(cams)
-    return {"camera": cam.lower() if cam else None, "camera_name": cam, "size": pick(sizes)}
+    return {"camera": ids.get(cam), "camera_name": cam, "size": pick(sizes)}
 
 
 def replaces_quietly(g: Group) -> bool:
@@ -3113,7 +3188,7 @@ def _name_files(plan: Plan) -> None:
                 name = mine
                 key = (sub, name.lower())
             elif taken:
-                stem, ext = os.path.splitext(name)
+                stem, ext = _split_ext(name)
                 k = 2
                 while ((sub, f"{stem} ({k}){ext}".lower()) in used
                        or _taken_by_another(g, f, sub, f"{stem} ({k}){ext}")):
@@ -3136,7 +3211,7 @@ def _own_numbered_copy(g: Group, f: Frame, sub: str, name: str, taken: bool = Fa
     another frame (Fable D120R10-1: three sets of one name, the middle one gone, the third is already "(3)")."""
     if g.kind in ("darks", "bias") or not g.folder:
         return ""
-    stem, ext = os.path.splitext(name)
+    stem, ext = _split_ext(name)
     if not taken and os.path.isfile(os.path.join(g.folder, sub, name)):
         return ""
     for k in range(2, 10):
@@ -3234,6 +3309,9 @@ def _sub(g: "Group", f: Frame) -> str:
     MicroObservatory camera's darks never go to the library's Darks, which hold your own camera's)."""
     if g.kind == "precal":
         return ""
+    if g.lco and f.kind != "light":                   # 1.4.2 (#15): an LCO run keeps its own calibration
+        return (lco_ingest.REDUCED_DIR if f.kind == "lco" else lco_ingest.DUSK_DIR if f.path in g.spare else
+                {"bias": "Bias", "dark": "Darks"}.get(f.kind, "Flats"))
     if g.kind == "target" and f.kind == "dark":
         return "Darks"
     return SUBFOLDER.get(f.kind, "")
@@ -3309,6 +3387,8 @@ def verify_fits(data: bytes) -> str:
         need = fitsinfo.data_bytes(head)
     except fitsinfo.BadFits as exc:
         return str(exc)
+    if not need:
+        return _verify_extensions(data)
     if len(data) - hlen < need:
         return f"pixel data cut short ({len(data) - hlen:,} of {need:,} bytes)"
     if need:
@@ -3323,6 +3403,33 @@ def verify_fits(data: bytes) -> str:
                         return "pixel data does not decode to the header's size"
         except Exception as exc:
             return f"pixel data does not decode ({type(exc).__name__}: {exc})"
+    return ""
+
+
+def _verify_extensions(data: bytes) -> str:
+    """1.4.2 (#15): '' when a file whose image is not in its first HDU (an fpacked LCO frame) is whole: every HDU there
+    to its last byte, and every image decoding to the size its header gives. A file with no image at all is as good as
+    it was before 1.4.2: nothing to decode."""
+    try:
+        for i, (_h, _start, end) in enumerate(fitsinfo.walk_hdus(io.BytesIO(data))):
+            if end - len(data) >= fitsinfo.BLOCK:
+                return f"cut short in part {i + 1} of the file ({len(data):,} of {end:,} bytes)"
+    except (fitsinfo.BadFits, ValueError, TypeError, KeyError) as exc:
+        return f"part of the file can't be read ({exc})"
+    try:
+        import warnings
+        from astropy.io import fits
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with fits.open(io.BytesIO(data), memmap=False) as hdul:
+                for x in hdul:
+                    if not isinstance(x, (fits.ImageHDU, fits.CompImageHDU)):
+                        continue
+                    shape = tuple(int(x.header.get(f"NAXIS{k}", 0)) for k in range(int(x.header.get("NAXIS", 0)), 0, -1))
+                    if shape and (x.data is None or x.data.shape != shape):
+                        return "pixel data does not decode to the header's size"
+    except Exception as exc:
+        return f"pixel data does not decode ({type(exc).__name__}: {exc})"
     return ""
 
 

@@ -11,6 +11,8 @@ import os
 import re
 from datetime import datetime, timedelta, timezone
 
+import lco_header
+
 BLOCK = 2880
 MAX_HEADER_BLOCKS = 200          # 576,000 bytes of header: far past any camera's
 
@@ -94,6 +96,15 @@ def is_gz(path: str) -> bool:
     return path.lower().endswith(GZ_EXT)
 
 
+FZ_EXT = (".fits.fz", ".fit.fz", ".fts.fz")      # 1.4.2 (#15): fpack, as Las Cumbres Observatory's archive delivers
+
+
+def is_fz(path: str) -> bool:
+    """1.4.2: a frame compressed with fpack. It stays compressed in the library, byte for byte as delivered: SHOBS-P and
+    SHOBS-FLUX read it as it is."""
+    return path.lower().endswith(FZ_EXT)
+
+
 def open_frame(path: str):
     """A frame's bytes as they are in FITS: a .FITS.gz is read through gzip (its FITS bytes, unpacked)."""
     return gzip.open(path, "rb") if is_gz(path) else open(path, "rb")
@@ -106,7 +117,7 @@ def picture_stats(path: str, step: int = 4) -> dict | None:
     """1.4.0 (#7): what a frame's picture looks like, from every step-th pixel of every step-th row (fast: the file is
     memory-mapped, not read whole): {"median", "noise" (1.4826 × MAD), "top" (the 99.99th percentile), "full" (the
     data's full scale, None for floating-point data)}. None when it can't be told (a .gz, no 2-D image, unreadable)."""
-    if is_gz(path):
+    if is_gz(path) or is_fz(path):
         return None
     try:
         import numpy as np
@@ -146,7 +157,7 @@ def picture_level(path: str, rows: int = 256) -> tuple[float, float] | None:
     middle (one short read, not the whole file). The level is a mean without the hot pixels, so a 12-bit camera's
     coarse values (16, 32, 48 ...) still give a fine level; step is the size of one of the camera's own counts. None when
     it can't be told (a .gz, floating-point data, no 2-D image, unreadable)."""
-    if is_gz(path):
+    if is_gz(path) or is_fz(path):
         return None
     try:
         import numpy as np
@@ -200,11 +211,137 @@ def gz_length(path: str) -> int:
     return n
 
 
+_TABLE_KEY = re.compile(r"^(XTENSION|PCOUNT|GCOUNT|TFIELDS|T(TYPE|FORM|UNIT|NULL|SCAL|ZERO|DIM)\d+"
+                        r"|Z(IMAGE|SIMPLE|EXTEND|TENSION|PCOUNT|GCOUNT|CMPTYPE|BITPIX|NAXIS\d*|TILE\d+|NAME\d+|VAL\d+"
+                        r"|QUANTIZ|DITHER0|MASKCMP|HECKSUM|DATASUM))$")
+
+
+def _image_cards(h: dict) -> dict:
+    """1.4.2: the header of a compressed image (a binary table with ZIMAGE = T) as the image's own: its size and pixel
+    type in NAXISn and BITPIX, the table's keywords left out."""
+    out = {k: v for k, v in h.items() if not _TABLE_KEY.match(k) and not re.match(r"^NAXIS\d*$|^BITPIX$", k)}
+    out["BITPIX"] = h.get("ZBITPIX")
+    out["NAXIS"] = h.get("ZNAXIS")
+    for i in range(1, int(num(h, "ZNAXIS") or 0) + 1):
+        out[f"NAXIS{i}"] = h.get(f"ZNAXIS{i}")
+    return out
+
+
+def hdu_bytes(h: dict) -> int:
+    """Bytes of one HDU's data, with its heap and the padding to a whole block."""
+    n = data_bytes(h) * max(1, int(num(h, "GCOUNT") or 1)) + (int(num(h, "PCOUNT") or 0) * abs(int(h["BITPIX"])) // 8
+                                                             if h.get("PCOUNT") else 0)
+    return -(-n // BLOCK) * BLOCK
+
+
+def walk_hdus(fh, most: int = 200):
+    """1.4.2: (cards, where the HDU's data starts, where the HDU ends) for each HDU of an open, seekable FITS file. A
+    header that stops before its END card raises CutShort."""
+    at = 0
+    for i in range(most):
+        fh.seek(at)
+        head = fh.read(BLOCK)
+        if not head:
+            return
+        if i and not head.startswith(b"XTENSION"):
+            return                                    # padding or special records after the last HDU
+        if len(head) == BLOCK:
+            first = head[:80]
+            data = (b"SIMPLE  =" + first[9:]) + head[80:] if i else head
+            while b"END     " not in data and len(data) < BLOCK * MAX_HEADER_BLOCKS:
+                more = fh.read(BLOCK * 4)
+                if not more:
+                    break
+                data += more
+            h = hlen = None
+            while h is None:
+                try:
+                    h, hlen = parse_header_bytes(data)
+                except CutShort:
+                    more = fh.read(BLOCK * 4) if len(data) < BLOCK * MAX_HEADER_BLOCKS else b""
+                    if not more:
+                        raise
+                    data += more
+        else:
+            raise CutShort("the header is cut short")
+        end = at + hlen + hdu_bytes(h)
+        yield h, at + hlen, end
+        at = end
+
+
+def _frame_header(path: str) -> tuple[dict, int, int]:
+    """1.4.2 (#15): the header of the frame's image in an fpacked file, or in a file whose image sits in an extension:
+    (cards, where its data starts, how many images like it the file holds)."""
+    with open(path, "rb") as fh:
+        first, found, count = None, None, 0
+        for h, start, _end in walk_hdus(fh):
+            first = first or (h, start)
+            packed = h.get("ZIMAGE") is True
+            if (num(h, "ZNAXIS" if packed else "NAXIS") or 0) < 2 or ("TFIELDS" in h and not packed):
+                continue
+            if found is None:
+                found = (_image_cards(h) if packed else h, start)
+                count = 1
+            elif str(h.get("EXTNAME") or "").strip().upper() == "SCI" == str(
+                    found[0].get("EXTNAME") or "").strip().upper():
+                count += 1
+        if found is None:
+            if first is None:
+                raise BadFits("not a FITS file (empty)")
+            return first[0], first[1], 0
+        cards = found[0]
+        if first[0] is not cards:                     # what only the first header says (LCO's 1 m cameras)
+            for k, v in first[0].items():
+                if k not in cards and not re.match(r"^(SIMPLE|EXTEND|NEXTEND|CHECKSUM|DATASUM)$", k):
+                    cards[k] = v
+        return cards, found[1], count
+
+
+def _for_lco(h: dict) -> dict:
+    """An LCO frame's header in the keywords the apps read, its overscan strip left out of the size; others as they are."""
+    if not lco_header.is_lco(h):
+        return h
+    h = lco_header.trim_header(lco_header.translate(h))
+    if h.get("EQUINOX") is None:
+        h = dict(h, EQUINOX=2000.0)                   # LCO writes RA and Dec in ICRS, not of the date
+    return h
+
+
+def pieces(path: str) -> int:
+    """1.4.2: how many images an LCO file holds: the raw frames of its 1 m cameras come as one piece per amplifier."""
+    try:
+        return _frame_header(path)[2]
+    except (OSError, BadFits, ValueError, TypeError):
+        return 0
+
+
+def file_need(path: str) -> int:
+    """1.4.2: the bytes a whole file must have, from the headers of all its HDUs (the last one's padding not counted)."""
+    need = 0
+    with open(path, "rb") as fh:
+        for h, start, _end in walk_hdus(fh):
+            heap = int(num(h, "PCOUNT") or 0) * abs(int(h.get("BITPIX") or 0)) // 8
+            need = start + data_bytes(h) + heap
+    return need
+
+
 def read_header_info(path: str) -> tuple[dict, int]:
-    """(the header's cards, the header's length in bytes)."""
+    """(the header's cards, the header's length in bytes). 1.4.2 (#15): for an fpacked frame, the cards of the image in
+    it and where its data starts; an LCO frame's cards in the usual keywords (lco_header.translate)."""
+    if is_fz(path):
+        try:
+            h, start, _n = _frame_header(path)
+        except (ValueError, TypeError, KeyError) as exc:
+            raise BadFits(f"its header can't be read ({exc.__class__.__name__})") from None
+        return _for_lco(h), start
     try:
         with open_frame(path) as fh:
-            return _read_header_from(fh)
+            h, hlen = _read_header_from(fh)
+        if h.get("NAXIS") == 0 and h.get("EXTEND") is True and not is_gz(path):
+            got, start, _n = _frame_header(path)      # funpacked, the image still in its extension
+            if lco_header.is_lco(got):
+                return _for_lco(got), start
+        return _for_lco(h), hlen
     except (EOFError, gzip.BadGzipFile, OSError) as exc:
         if is_gz(path):
             raise BadFits(f"the .gz file can't be unpacked ({exc.__class__.__name__})") from None
@@ -242,6 +379,47 @@ def data_bytes(h: dict) -> int:
     if bitpix not in (8, 16, 32, 64, -32, -64) or count < 0:
         raise BadFits(f"the header's BITPIX ({bitpix}) or NAXIS is not a FITS value")
     return abs(bitpix) // 8 * count
+
+
+# ---- which camera (1.4.2, #13) -----------------------------------------------------------------------------------
+_MODEL = re.compile(r"(?<![A-Za-z0-9])((?:ASI|QHY|ATIK|SBIG|STXL?|STF|STL|IMX|KAF|KL|C[1-5]|SX|DSI|ALTA|ATR|PLA?|FLI|ML)"
+                    r"[ -]?\d{2,5}[A-Z]{0,4})(?![A-Za-z0-9])", re.I)
+
+
+def camera_id(h: dict) -> dict:
+    """Which camera a frame says it came from: {"name" as written, "model" (letters and digits: 'asi2600mc'), "color"
+    (True / False / None: can't be told), "size" (the unbinned frame), "pixel" (micrometers, unbinned)}. The maker's name
+    and a last word (Air, Pro, Duo) are written differently by each program, so only the model counts."""
+    name = str(h.get("INSTRUME") or "").strip()
+    m = _MODEL.search(name)
+    model = re.sub(r"[^a-z0-9]", "", m.group(1).lower()) if m else ""
+    if lco_header.is_lco(h):
+        model = re.sub(r"[^a-z0-9]", "", name.lower())      # 'sq31 ELP 0m4-14': LCO's own name for one camera
+    bayer = str(h.get("BAYERPAT") or "").strip().upper()
+    color = True if bayer in ("RGGB", "BGGR", "GRBG", "GBRG") else False if bayer == "NONE" else None
+    if re.match(r"(asi|qhy)\d+(mc|c)", model):
+        color = True
+    elif re.match(r"(asi|qhy)\d+(mm|m)", model):
+        color = False
+    b = num(h, "XBINNING", "CCDXBIN") or 1
+    nx, ny, px = num(h, "NAXIS1"), num(h, "NAXIS2"), num(h, "XPIXSZ")
+    return {"name": name, "model": model, "color": color,
+            "size": (int(nx * b), int(ny * b)) if nx and ny else None, "pixel": round(px / b, 2) if px else None}
+
+
+def other_camera(a: dict | None, b: dict | None) -> bool | None:
+    """True: two different cameras; False: the same one; None: can't be told (a driver's name with no model in it)."""
+    if not a or not b:
+        return None
+    if a["model"] and b["model"]:
+        return a["model"] != b["model"]
+    if a["color"] is not None and b["color"] is not None and a["color"] != b["color"]:
+        return True
+    if a["pixel"] and b["pixel"] and abs(a["pixel"] - b["pixel"]) > 0.05 * max(a["pixel"], b["pixel"]):
+        return True
+    if a["name"] and a["name"].lower() == b["name"].lower():
+        return False
+    return None
 
 
 # ---- what a frame is ---------------------------------------------------------------------------------------------

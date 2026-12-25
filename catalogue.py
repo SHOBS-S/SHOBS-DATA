@@ -33,25 +33,33 @@ from datetime import date, datetime
 
 import fitsinfo
 import ingest
+import lco_header
+import lco_ingest
 import ledger
 import settings
 import skymap
 
 NOTE_FILE = "night_note.txt"
 CACHE_NAME = "data_catalogue.json"
-CACHE_VERSION = 6                 # raise when what is read from a header changes (old entries are then re-read)
+CACHE_VERSION = 7                 # raise when what is read from a header changes (old entries are then re-read)
                                   # 5, 6 (1.3.0): each night's footprint on the sky (skymap.footprint; 6 after
                                   # its review: ASIAIR-only ROTATOR, size and NAXIS caps, equinox years)
+                                  # 7 (1.4.2, #15): LCO frames and which telescope took them
 LIGHT_DIR_NAMES = {"lights", "light", "science"}
 _LIGHT_DIR_RX = re.compile(r"^(lights?|science)(?![a-z0-9_])", re.I)    # 'Lights post-flip', 'Science Files - after flip (dew)'
 FLAT_DIR_NAMES = {"flats", "flat"}
 # 1.4.1: a folder right under the star's that says which camera took its nights (HD219134\MC\10Nov26): never the star
 CAMERA_DIRS = {"mc", "mm"}
+# 1.4.2 (#15): <star>\LCO\Texas sq31\<night>: the LCO folder and the telescope's are never the star either. A run filed by
+# hand before 1.4.2 has its lights in "raw", with "raw_flat_V" and "raw_bias" beside it
+LCO_DIR = lco_ingest.LCO_DIR.lower()
+LCO_LIGHTS = "raw"
 # never a lights folder, and never looked inside for one: derived copies, calibration, results, tools' scratch
 SKIP_DIRS = {"debayered", "shobs-p masters", "pipelineout", "_exotic_masters", "working_artifacts", "masters", "master",
              "processed", "__macosx", "_zips", "_to_delete", "gz_originals", "temp", "preview", "thumbnails",
              "$recycle.bin", "system volume information", "darks", "dark", "bias", "darkflats", "dark flats",
-             "flats", "flat", "calibration", "outside data", "tess_qlp", "scripts", "resources", "_diag",
+             "flats", "flat", "calibration", "outside data", lco_ingest.REDUCED_DIR.lower(), lco_ingest.DUSK_DIR.lower(),
+             "_scratch", "tess_qlp", "scripts", "resources", "_diag",
              ingest.STAGING.lower(), "process", "stacked", "registered", "aligned", "calibrated", "reduced"}
 DERIVED_WORDS = ("calibrated", "aligned", "registered", "stacked", "debayer", "process")   # Lights_calibrated…
 JUNK_FILES = {"desktop.ini", "thumbs.db", ".ds_store"}
@@ -107,6 +115,7 @@ class Night:
     last: datetime | None = None
     longitude: float | None = None
     mobs: bool = False
+    lco: tuple | None = None       # 1.4.2 (#15): (site, telescope, camera) of a Las Cumbres Observatory run
     said: str = ""                 # the lights' IMAGETYP when it is not Light (filed as lights by name and folder)
     n_flats: int = 0
     flat_dir: str = ""
@@ -157,6 +166,8 @@ class Night:
     def source_words(self) -> str:
         if self.mobs:
             return "MicroObservatory"
+        if self.lco:
+            return "LCO " + lco_ingest.scope_words(self.lco)
         if self.ingested:
             return "Own (ingested)"
         return self.camera or "Filed by hand"
@@ -214,7 +225,23 @@ def tail(p: str, n: int = 3) -> str:
         start = min(start, dated - 1)                 # the folder above the night: the star, or its camera folder
     if start > 0 and parts[start] in CAMERA_DIRS:
         start -= 1
+    if LCO_DIR in parts[1:]:                          # 1.4.2: the star above LCO\Texas sq31\...
+        start = min(start, parts.index(LCO_DIR, 1) - 1)
     return "/".join(parts[start:])
+
+
+def in_lco(path: str) -> bool:
+    """1.4.2 (#15): inside a star's LCO folder."""
+    return LCO_DIR in norm_path(path).split("/")
+
+
+def night_dir_of(folder: str) -> str:
+    """The night folder of a folder of lights: the one above a Lights folder (or, for an LCO run filed by hand, above its
+    "raw" folder), else the folder itself."""
+    base = os.path.basename(folder)
+    if _LIGHT_DIR_RX.match(base) or (base.lower() == LCO_LIGHTS and in_lco(folder)):
+        return os.path.dirname(folder)
+    return folder
 
 
 def alnum(s: str) -> str:
@@ -264,6 +291,9 @@ def _light_info(path: str, in_lights_dir: bool = False) -> dict | None:
     except (OSError, fitsinfo.BadFits, ValueError):
         return None
     kind = fitsinfo.frame_kind(h, path)
+    lco = lco_ingest.scope_of(h)                      # 1.4.2 (#15)
+    if lco and (kind != "light" or lco_header.is_master(h)):
+        return None                                   # LCO names every frame's type: bias, flats, masters, its pixel mask
     mobs = _is_mobs(h, path)
     by_name = fitsinfo.frame_kind({}, path)          # what the file name says
     said = ""
@@ -300,6 +330,7 @@ def _light_info(path: str, in_lights_dir: bool = False) -> dict | None:
         "ra": ra, "dec": dec,
         "airmass": fitsinfo.num(h, "AIRMASS"),
         "mobs": mobs,
+        "lco": list(lco) if lco else None,
         "said": said,
         "fp": _footprint(h, when, mobs),
     }
@@ -367,7 +398,7 @@ def _exposures(folder: str, names: list, cancel=None, step=None) -> tuple[list, 
     opened: a count a drive cut short is not kept. None when called off."""
     count: dict = {}
     whole = True
-    night = os.path.dirname(folder) if _LIGHT_DIR_RX.match(os.path.basename(folder)) else folder
+    night = night_dir_of(folder)
     for i, n in enumerate(names):
         if cancel is not None and cancel.is_set():
             return None
@@ -559,8 +590,7 @@ def read(library: str, step=None, cancel=None) -> Catalogue | None:
                 fresh["lights"][key] = entry
             if not entry.get("first"):
                 continue
-            base = os.path.basename(folder)
-            night_dir = os.path.dirname(folder) if _LIGHT_DIR_RX.match(base) else folder
+            night_dir = night_dir_of(folder)
             if len(os.path.relpath(night_dir, library).split(os.sep)) < 2:
                 failed.append((os.path.relpath(folder, library),
                                "frames loose in a Work folder: file them under a target"))
@@ -606,18 +636,19 @@ def read(library: str, step=None, cancel=None) -> Catalogue | None:
 def _night(library: str, top: str, folder: str, fits: list, entry: dict) -> Night | None:
     f, last = entry["first"], entry.get("last") or entry["first"]
     exps = entry.get("exps") or []
-    base = os.path.basename(folder)
-    night_dir = os.path.dirname(folder) if _LIGHT_DIR_RX.match(base) else folder
+    night_dir = night_dir_of(folder)
     rel = os.path.relpath(night_dir, library)
     parts = _star_parts(rel)
     when, wlast = _when(f.get("when")), _when(last.get("when"))
     lon = f.get("lon")
+    lco = tuple(f["lco"]) if f.get("lco") else None
+    night_of = (lambda t, x: lco_ingest.night_of({}, t, x)) if lco else ingest.night_of
     try:
-        night = ingest.night_of(when, lon)
+        night = night_of(when, lon)
     except (OverflowError, ValueError, OSError):
         night, when = None, None
     try:
-        last_night = ingest.night_of(wlast, lon) if wlast else None
+        last_night = night_of(wlast, lon) if wlast else None
     except (OverflowError, ValueError, OSError):
         last_night, wlast = None, None
     if night is None:
@@ -626,7 +657,9 @@ def _night(library: str, top: str, folder: str, fits: list, entry: dict) -> Nigh
         return None                                   # no date in its lights: listed as not read
     if len(parts) == 1:
         return None                                   # frames loose in a Work folder itself: listed as not read
-    if len(parts) == 2:
+    if lco and _lco_parts(rel):
+        target = parts[1]                             # LCO's own names for it (TOI-1469 for HD219134) never count
+    elif len(parts) == 2:
         target = _strip_date(parts[1])
     elif len(parts) >= 3 and ingest.night_from_folder(parts[-1]) is not None:
         target = parts[-2]
@@ -640,7 +673,7 @@ def _night(library: str, top: str, folder: str, fits: list, entry: dict) -> Nigh
               obj=f.get("obj", ""), camera=f.get("camera", ""), telescope=f.get("telescope", ""),
               gain=f.get("gain"), offset=f.get("offset"), temp=f.get("temp"), focus=f.get("focus"),
               ra=f.get("ra"), dec=f.get("dec"), airmass=(f.get("airmass"), last.get("airmass")),
-              first=when, last=wlast, longitude=lon, mobs=bool(f.get("mobs")), said=f.get("said", ""),
+              first=when, last=wlast, longitude=lon, mobs=bool(f.get("mobs")), lco=lco, said=f.get("said", ""),
               fp=f.get("fp") if isinstance(f.get("fp"), dict) else None)
     return n
 
@@ -650,7 +683,14 @@ def _star_parts(rel: str) -> list:
     Variables\\HD219134\\MC\\10Nov26 is HD219134's night, and Variables\\BL Cam\\MC holds BL Cam's lights as BL Cam did.
     Nowhere else: a folder right in a Work folder is a target whatever its name (Variables\\MC)."""
     parts = rel.split(os.sep)
+    if _lco_parts(rel):                               # 1.4.2 (#15): nor without LCO and the telescope's folder
+        return parts[:2] + parts[4:]
     return parts[:2] + parts[3:] if len(parts) > 2 and parts[2].lower() in CAMERA_DIRS else parts
+
+
+def _lco_parts(rel: str) -> bool:
+    parts = rel.split(os.sep)
+    return len(parts) > 2 and parts[2].lower() == LCO_DIR
 
 
 def _name_from_folders(parts: list) -> str:
@@ -735,7 +775,8 @@ def _outputs_and_more(n: Night, others: set, sizes: dict | None = None, fresh_si
             continue
         dl = d.lower()
         calib = dl.startswith("calibration")
-        if (dl in FLAT_DIR_NAMES or calib) and not n.flat_dir:
+        by_hand = bool(n.lco) and dl.startswith("raw_flat") and "dusk" not in dl    # 1.4.2: an LCO run filed by hand
+        if (dl in FLAT_DIR_NAMES or calib or by_hand) and not n.flat_dir:
             fl = [x for x in _listdir(p) if is_fits(x) and (not calib or "flat" in x.lower())]
             if calib and not fl:
                 continue
