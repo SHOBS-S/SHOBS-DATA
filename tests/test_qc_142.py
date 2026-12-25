@@ -207,3 +207,24 @@ def test_d142_6_a_shape_that_cannot_be_told_says_so(tmp_path, monkeypatch):
     monkeypatch.setattr(qc, "SHAPE_STARS", 1000)
     r = qc.check(night(tmp_path, n=6), "T", {}, ask=no_simbad)
     assert words(r, "Star shape").startswith("Not judged")
+
+
+def test_d142_9_a_field_moved_right_away_does_not_end_the_measuring():
+    far = lambda i: (0.0, 0.0) if i < 50 else (90000.0 + 5.0 * (i - 50), 0.0)            # noqa: E731
+    other = np.random.default_rng(77).uniform(0, 4000, (40, 2))
+    fr = []
+    for i in range(100):
+        xy = XY[:40] * 5 if i < 50 else other + (far(i)[0] - 90000.0, 0.0)
+        fr.append({"stars": [{"x": x, "y": y, "sat": False} for x, y in xy], "shape": (4000, 6000), "scale": 0.27,
+                   "time": T0 + timedelta(minutes=i)})
+    m = qc.field_moves(fr, 50.0)
+    assert m["judged"] >= 94 and [j["kind"] for j in m["jumps"]] == ["moved"]
+    assert m["drifts"] and abs(m["drifts"][0]["px"] - 220) < 20
+
+
+def test_d142_9_10_clouds_are_waited_out_and_the_field_picked_up_again():
+    m = moves(lambda i: (2.0 * i, 0.0), bad=tuple(range(30, 55)))
+    d, = m["drifts"]
+    assert abs(d["px"] - 198) < 12 and not m["jumps"]                          # the drift is followed across the cloud
+    m = moves(lambda i: (0.0, 0.0), bad=(1, 2, 3, 4))
+    assert m["at"][0] is not None and m["judged"] == 96 and not m["jumps"]      # a good first frame is not thrown away

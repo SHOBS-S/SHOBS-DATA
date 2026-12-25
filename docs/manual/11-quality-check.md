@@ -233,14 +233,16 @@ stars. *Held within 39 px (11″)* is a steady night. A drift over 50 px is give
 *Drifted 1,232 px (5.5′) from 21:09 to 22:11, about 20 px a minute* (20Dec26, when the mount's link failed; every star stayed round,
 so nothing else showed it). Past the Settings limit (250 px) the night is Marginal and a note says from when to leave frames out,
 since stars near the edge may be gone. A slower creep is ordinary (175 px over 2Dec26) and is only said on this line. A meridian
-flip is not drift, nor is one jump between two steady stretches (*a recenter, or a guiding jump*), which gets a plain note. Three jumps
-or more share one note (dithering). When they add up to the field walking away, it is a drift: *Drifted 960 px (4.3′) from …, in 16 steps*.
+flip is not drift, nor is one jump between two steady stretches (*a recenter, or a guiding jump*), which gets a plain note
+(the line then ends *apart from 1 jump: see Notes*). Three jumps or more share one note (dithering). When they add up to the field walking away, it is a drift: *Drifted 960 px (4.3′) from …, in 16 steps*.
+When the field jumps so far that no stars are shared, a note says from when, and what follows is measured on its own. When cloud
+leaves under 80% of the frames to measure, the line says so (*judged on 60 of 100 frames*).
 
 **Star size and shape.** The half-flux radius of the brightest unsaturated stars, and their elongation (long ÷ short
 axis). Frames whose stars grow past the Settings share are noted (focus drift, dew or seeing). Stretched stars are
 noted too (tracking or wind). From 1.4.2 cloud-hit frames are left out of both, as is a shape measured on fewer than three stars or
-past 10 × round: under thick cloud it was noise that was measured, not stars. With fewer than three clear frames the line says
-*Not judged*. When the stars are **defocused on purpose** (donuts, as on the HD 219134 campaign), the
+past 10 × round: under thick cloud it was noise that was measured, not stars. With fewer than three clear frames the Star size line says
+*Not judged*; with fewer than three stars on every frame the Star shape line does. When the stars are **defocused on purpose** (donuts, as on the HD 219134 campaign), the
 shape is not judged.
 
 **Gaps.** Any wait longer than the Settings gap from the end of one exposure to the start of the next is listed (so

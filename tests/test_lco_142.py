@@ -365,3 +365,77 @@ def test_d142_7_your_site_never_dates_an_lco_frame(world):
     put(src, dict(SQ31, LONGITUD="N/A"), "20261225", 5, when="2026-12-20T02:20:27", **{"DAY-OBS": "20261218"})
     g = next(g for g in scan(src, lib).groups if g.lco)
     assert g.night == date(2026, 12, 18)
+
+
+def light_names(lib):
+    return sorted(os.path.basename(x) for x in tree(lib) if "/Lights/" in x and "sq31" in x)
+
+
+def reduced(src, n=3):
+    for i in range(n):
+        put(src, SQ31, "20261219", 210 + i, when=f"2026-12-20T02:2{i}:27", RLEVEL=91, level="91")
+
+
+def test_d142_8_raw_and_reduced_frames_never_share_a_lights_folder(app, world):       # noqa: F811
+    import data_app
+    src, lib = world
+    a_run(src)
+    ingest.run(scan(src, lib))
+    later = src.parent / "later"
+    reduced(later)
+    plan = scan(later, lib)                                                       # raw first, reduced later
+    assert ingest.run(plan).copied == 3 and all("-e00" in n for n in light_names(lib))
+    assert sum("/LCO reduced/" in x for x in tree(lib)) == 3
+    pg = next(p for p in app.pages if isinstance(p, data_app.IngestPage))
+    pg.scanned_done(plan, None)
+    pg.set_tick(pg.tree.get_children()[0], False)
+    pg.scanned_done(scan(later, lib), None)
+    assert not pg.plan.groups[0].on                                               # a row with no lights keeps its tick too
+
+
+def test_d142_8_reduced_first_then_raw(world):
+    src, lib = world
+    first = src.parent / "first"
+    reduced(first)
+    ingest.run(scan(first, lib))
+    a_run(src)
+    plan = scan(src, lib)
+    g, = plan.groups
+    assert not g.on and plan.ticked() == [] and g.checks[0][0] == "⚠ reduced frames are there"
+    assert ingest.run(scan(first, lib)).already == 3                              # the same reduced source again is fine
+    night = lib / "Variables" / "HD219134" / "LCO" / "Texas sq31" / "19Dec26"
+    os.rename(night / "Lights", night / "LCO reduced")                             # as the note says
+    g, = scan(src, lib).groups
+    assert g.on
+
+
+def test_d142_10_a_filed_run_ticked_by_hand_stays_ticked_over_a_rescan(app, world):    # noqa: F811
+    import data_app
+    src, lib = world
+    by_hand(lib)
+    a_run(src)
+    pg = next(p for p in app.pages if isinstance(p, data_app.IngestPage))
+    pg.scanned_done(scan(src, lib), None)
+    for i in pg.tree.get_children():
+        pg.set_tick(i, True)
+    pg.scanned_done(scan(src, lib), None)
+    assert len(pg.plan.ticked()) == 12
+
+
+@pytest.mark.parametrize("where", ["ELP sq31/my run", "my run"])
+def test_d142_11_a_hand_filed_run_is_found_anywhere_under_lco(world, where):
+    src, lib = world
+    d = by_hand(lib)
+    new = lib / "Variables" / "HD219134" / "LCO" / where
+    os.makedirs(new.parent, exist_ok=True)
+    os.rename(d, new)
+    a_run(src)
+    g, = scan(src, lib).groups
+    assert not g.on and g.filed == str(new / "raw")
+
+
+def test_d142_12_the_catalog_dates_a_run_without_longitude_as_ingest_does(world):
+    src, lib = world
+    put(src, dict(SQ31, LONGITUD="N/A"), "20261225", 5, when="2026-12-20T02:20:27", **{"DAY-OBS": "20261218"})
+    ingest.run(scan(src, lib))
+    assert next(n for n in catalogue.read(str(lib)).nights if n.lco).night == date(2026, 12, 18)

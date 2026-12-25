@@ -331,6 +331,7 @@ def _light_info(path: str, in_lights_dir: bool = False) -> dict | None:
         "airmass": fitsinfo.num(h, "AIRMASS"),
         "mobs": mobs,
         "lco": list(lco) if lco else None,
+        "day": str(h.get("DAY-OBS") or "") if lco else "",
         "said": said,
         "fp": _footprint(h, when, mobs),
     }
@@ -642,7 +643,7 @@ def _night(library: str, top: str, folder: str, fits: list, entry: dict) -> Nigh
     when, wlast = _when(f.get("when")), _when(last.get("when"))
     lon = f.get("lon")
     lco = tuple(f["lco"]) if f.get("lco") else None
-    night_of = (lambda t, x: lco_ingest.night_of({}, t, x)) if lco else ingest.night_of
+    night_of = (lambda t, x: lco_ingest.night_of({"DAY-OBS": f.get("day")}, t, x)) if lco else ingest.night_of
     try:
         night = night_of(when, lon)
     except (OverflowError, ValueError, OSError):

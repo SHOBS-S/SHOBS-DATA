@@ -21,6 +21,7 @@ when the raw ones are not there; beside the raw ones, they and LCO's own masters
 from __future__ import annotations
 
 import os
+import re
 from datetime import datetime, timedelta, timezone
 
 import fitsinfo
@@ -78,6 +79,16 @@ def file_key(path: str) -> str:
     return n[:-3] if n.endswith(".fz") else n
 
 
+def exposure_key(path: str) -> str:
+    """One exposure, whatever was done to it: LCO's raw (…-e00) and reduced (…-e91) files of it share this."""
+    return re.sub(r"-[a-z]\d\d\.(fits|fit|fts)$", "", file_key(path))
+
+
+def is_reduced_name(path: str) -> bool:
+    m = re.search(r"-[a-z](\d\d)\.(fits|fit|fts)$", file_key(path))
+    return bool(m) and m.group(1) != "00"
+
+
 def _setup(f):
     """What calibration must share with the lights: telescope and camera, frame size, binning."""
     return f.lco, f.shape, f.binning
@@ -117,7 +128,7 @@ def scope_folder(target_dir: str, scope) -> str:
 
 
 def already_filed(folder: str, names: set, but: str) -> str:
-    """A folder under the telescope's own that already holds one of these lights, other than the Lights folder they would go to
+    """A folder under the star's LCO folder that already holds one of these lights, other than the Lights folder they would go to
     (a run filed by hand before SHOBS-DATA took LCO frames); '' when none does."""
     own = {os.path.normcase(os.path.normpath(os.path.join(but, d)))
            for d in ("Lights", "Flats", "Bias", "Darks", DUSK_DIR, REDUCED_DIR)}     # what an earlier ingest put there
@@ -126,7 +137,7 @@ def already_filed(folder: str, names: set, but: str) -> str:
             dirs[:] = []
             continue
         dirs.sort()
-        if any(file_key(f) in names for f in files):
+        if any(exposure_key(f) in names for f in files if f.lower().endswith((".fz", ".fits", ".fit", ".fts"))):
             return root
     return ""
 
@@ -241,7 +252,8 @@ def group(plan, frames: list, ask_vsx, step, cancel=None) -> None:
             g.checks.append(("⚠ frames in pieces", f"⚠ These raw frames come in {n} pieces (one per amplifier), so SHOBS-P "
                              "cannot read them as one image: download LCO's reduced frames (their names end in e91) too."))
         plan.groups.append(g)
-        _filed_before(plan, g, lights)
+        if not _filed_before(plan, g, lights):
+            _other_level_there(plan, g, lights)
     left = [f for f in cal if id(f) not in used]
     for f in extra:                                   # with the run of the same telescope, nearest in time
         near = [g for g in rows.values() if g.lco == f.lco and _days(g.night, f.night) <= NEAR_NIGHTS]
@@ -261,19 +273,55 @@ def group(plan, frames: list, ask_vsx, step, cancel=None) -> None:
                           f"{'it stays' if n == 1 else 'they stay'} on the source, untouched.")
 
 
-def _filed_before(plan, g, lights) -> None:
-    """A run already in the library in a folder named by hand: unticked, so it is not filed a second time."""
+def _untick(g, where: str) -> None:
     import ingest
-    base = os.path.dirname(g.folder)
-    if not g.folder or not os.path.isdir(base):
+    g.on = False
+    g.flats_off = {st.key for st in ingest.flat_sets(g.flats)}
+    g.filed = where
+
+
+def _other_level_there(plan, g, lights) -> None:
+    """Fable D142-8: the run's Lights folder already holds the same exposures at LCO's other level. Raw and reduced frames
+    never share a Lights folder: reduced ones arriving beside raw ones go to "LCO reduced"; raw ones arriving where the
+    reduced ones are the lights wait until the user has moved those."""
+    there = os.path.join(g.folder, "Lights")
+    try:
+        names = [n for n in os.listdir(there) if n.lower().endswith((".fz", ".fits", ".fit", ".fts"))]
+    except OSError:
         return
-    where = already_filed(base, {file_key(f.path) for f in lights}, g.folder)
+    raw = {exposure_key(n) for n in names if not is_reduced_name(n)}
+    red = {exposure_key(n) for n in names if is_reduced_name(n)}
+    if all(f.precal for f in lights):
+        if raw:
+            for f in lights:
+                f.kind = "lco"
+            g.checks[:] = [("reduced, beside the raw", "This run's raw frames are in your library already, so LCO's reduced "
+                            f"ones go in the night's {REDUCED_DIR} folder, not among its lights.")]
+    elif red & {exposure_key(f.path) for f in lights}:
+        _untick(g, there)
+        g.checks.insert(0, ("⚠ reduced frames are there", "⚠ The night's Lights folder holds LCO's reduced frames of this "
+                            "run (their names end in e91), and raw and reduced frames must not be mixed: the row is "
+                            f"unticked. To use the raw frames, move the reduced ones from {there} to a folder named "
+                            f"{REDUCED_DIR} beside it, then scan again."))
+        import ingest
+        plan.notes.append(f"⚠ The {scope_words(g.lco)} run of {g.label}, {ingest.night_name(g.night, plan.style)}, is in your "
+                          f"library as LCO's reduced frames: its raw frames are not copied among them. Move the reduced "
+                          f"ones from {there} to a folder named {REDUCED_DIR} beside it, then scan again.")
+
+
+def _filed_before(plan, g, lights) -> bool:
+    """A run already in the library in a folder named by hand: unticked, so it is not filed a second time. Looked for in
+    the star's whole LCO folder (Fable D142-11: LCO\\ELP sq31\\…, or right under LCO)."""
+    import ingest
+    base = os.path.dirname(os.path.dirname(g.folder)) if g.folder else ""
+    if not base or not os.path.isdir(base):
+        return False
+    where = already_filed(base, {exposure_key(f.path) for f in lights}, g.folder)
     if where:
-        g.on = False
-        g.flats_off = {st.key for st in ingest.flat_sets(g.flats)}
-        g.filed = where
+        _untick(g, where)
         plan.notes.append(f"The {scope_words(g.lco)} run of {g.label}, {ingest.night_name(g.night, plan.style)}, is already in "
                           f"your library, in {where}: its row is unticked, so nothing is copied twice.")
+    return bool(where)
 
 
 def checks(g) -> list:

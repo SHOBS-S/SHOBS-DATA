@@ -1003,11 +1003,17 @@ def _stars_xy(fr: dict) -> list:
         [(s["x"], s["y"]) for s in fr["stars"]]
 
 
+def _wait(frames: list, i: int, j: int) -> float:
+    """The time from frame i to frame j in minutes, or the number of frames when the times are not known."""
+    a, b = frames[i].get("time"), frames[j].get("time")
+    return max((b - a).total_seconds() / 60, 1e-6) if a and b else float(j - i)
+
+
 def field_moves(frames: list, limit_px: float = DRIFT_SAID_PX) -> dict:
     """Where the field sits on the chip through the night, from the stars alone (no plate solution, no comp list).
     {"at": [(dx, dy) or None per frame, from its own run's first frame], "run": [run number per frame],
-    "drifts": [{"run", "px", "arcmin", "from", "to", "rate"}], "jumps": [{"i", "px", "kind": "flip" | "recenter"}],
-    "most": the farthest any frame is from its run's start, "judged": frames measured}.
+    "drifts": [{"run", "px", "arcmin", "from", "to", "rate"}], "jumps": [{"i", "px", "kind": "flip" | "recenter" |
+    "step" | "moved"}], "most": the farthest any frame is from its run's start, "judged": frames measured}.
     A meridian flip (the field turned half a turn) and a recenter (one jump with a steady field before and after it)
     start a new run and are never counted as drift."""
     n = len(frames)
@@ -1016,35 +1022,63 @@ def field_moves(frames: list, limit_px: float = DRIFT_SAID_PX) -> dict:
     jumps = []
     anchor = None                                     # the frame the next ones are measured from
     proved, misses = False, 0                         # another frame agreed with it; frames in a row that did not
-    r = 0
+    before = None                                     # (anchor, proved, run) set aside while a newer anchor is tried
+    r = top_run = 0
+
+    def compare(j: int, i: int):
+        """Frame i against frame j: the shift, "flip", or None (too few stars in common)."""
+        ra, rb = frames[j].get("rotation"), frames[i].get("rotation")
+        p, q = _stars_xy(frames[j]), _stars_xy(frames[i])
+        if ra is not None and rb is not None and abs(((rb - ra + 180) % 360) - 180) > 90:
+            return "flip"
+        got_ = _shift(p, q)
+        return got_ if got_ is not None else ("flip" if _shift(p, q, True) is not None else None)
+
     for i, f in enumerate(frames):
         run[i] = r
-        xy = _stars_xy(f)
-        if len(xy) < 3:
+        if len(_stars_xy(f)) < 3:
             continue
         if anchor is None:
             at[i], anchor = (0.0, 0.0), i
             continue
-        a = frames[anchor]
-        ra, rb = a.get("rotation"), f.get("rotation")
-        solved_turn = ra is not None and rb is not None and abs(((rb - ra + 180) % 360) - 180) > 90
-        s = None if solved_turn else _shift(_stars_xy(a), xy)
-        if s is None and (solved_turn or _shift(_stars_xy(a), xy, True) is not None):
-            r += 1
-            run[i] = r
-            jumps.append({"i": i, "px": None, "kind": "flip"})
-            at[i], anchor, proved, misses = (0.0, 0.0), i, False, 0
-            continue
+        s = compare(anchor, i)
+        if s is None and before is not None:          # not the newer field: is the one before it back (a cloud passed)?
+            s = compare(before[0], i)
+            if s is not None:
+                at[anchor] = None                     # the one tried meanwhile was noise
+                anchor, proved, r = before
+                before, run[i] = None, r
         if s is None:                                 # too few stars in common (cloud): the next frame tries again
             misses += 1
-            if misses >= 3 and not proved:            # Fable D142-5: a bad first frame (trailed, still settling) that
-                at[anchor] = None                     # nothing agrees with never holds up the night
-                at[i], anchor, misses = (0.0, 0.0), i, 0
+            if misses >= (6 if proved else 3):        # Fable D142-5, D142-9: a bad first frame, or a field moved right
+                if before is None:                    # away, never holds up the rest of the night: try this one as the
+                    before = (anchor, proved, r)      # start of a new run, the old one kept in case it comes back
+                else:
+                    at[anchor] = None
+                top_run += 1
+                r = run[i] = top_run
+                at[i], anchor, proved, misses = (0.0, 0.0), i, False, 0
             continue
-        proved, misses = True, 0
+        if before is not None:                        # a second frame agrees with the newer field: it is real
+            if before[1]:
+                jumps.append({"i": anchor, "px": None, "kind": "moved"})
+            else:
+                at[before[0]] = None                  # nothing ever agreed with the first one
+            before = None
+        misses = 0
+        if isinstance(s, str):
+            top_run += 1
+            r = run[i] = top_run
+            jumps.append({"i": i, "px": None, "kind": "flip"})
+            at[i], anchor, proved = (0.0, 0.0), i, False
+            continue
+        proved = True
         at[i] = (at[anchor][0] + s[0], at[anchor][1] + s[1])
         if math.hypot(*s) > 0.1 * min(f["shape"]) or i - anchor >= 20:
             anchor = i                                # far enough that stars are leaving: measure from here on
+    if before is not None and not proved:             # the night ended while a newer field was only being tried
+        at[anchor] = None
+    r = top_run
     whole, side = list(at), list(run)                 # before the recenters: the field's place on each side of a flip
     # one jump between two steady stretches is a recenter
     got = [i for i in range(n) if at[i] is not None]
@@ -1057,7 +1091,11 @@ def field_moves(frames: list, limit_px: float = DRIFT_SAID_PX) -> dict:
             continue
         near = [q for q in range(max(1, k - 4), min(len(got), k + 5)) if q != k and run[got[q]] == run[got[q - 1]]]
         others = [math.hypot(at[got[q]][0] - at[got[q - 1]][0], at[got[q]][1] - at[got[q - 1]][1]) for q in near]
-        if len(others) >= 2 and np.median(others) < 0.2 * step:
+        # what the field's own slow drift adds up to over the frames missing in between (cloud, a gap) is no jump
+        span = sum(_wait(frames, got[q - 1], got[q]) for q in near) or 1.0
+        drift = math.hypot(sum(at[got[q]][0] - at[got[q - 1]][0] for q in near),
+                           sum(at[got[q]][1] - at[got[q - 1]][1] for q in near)) / span * _wait(frames, i, j)
+        if len(others) >= 2 and max(float(np.median(others)), drift) < 0.2 * step:
             jumps.append({"i": j, "px": step, "kind": "recenter"})
             base = at[j]
             r += 1
@@ -1563,6 +1601,12 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
                      f"{local_hm(times[worst['from']])}.")
     else:
         chk.append(["Field position", f"Held within {_px_words(max(moves['most'], 1.0), scale)}"])
+    if 3 <= moves["judged"] < 0.8 * n:                 # Fable D142-9: never "held" for frames that were not measured
+        chk[-1][1] += f" (judged on {moves['judged']} of {n} frames)"
+    for j in moves["jumps"]:
+        if j["kind"] == "moved":
+            notes.append(f"The field moved to another place at {local_hm(times[j['i']])}, too far to say how far: check that "
+                         "the target and its comp stars are still on the frames after it.")
     again = [j for j in moves["jumps"] if j["kind"] == "recenter"]
     if again and not drifts and moves["judged"] >= 3:
         chk[-1][1] += f", apart from {_nof(len(again), 'jump')}: see Notes"

@@ -60,10 +60,13 @@ Several runs, nights and telescopes may be in it together, with their calibratio
 - The dark check says *✔ its own bias* (or *✔ its own bias, darks*). *⚠ no LCO bias* means the night's bias must be downloaded first.
   Above 30 s of exposure with no darks it says *its own bias; no darks*, a plain note.
 - LCO's own **reduced** frames (their names end in `e91`) are the night's lights when the raw ones are not there (*✔ reduced by
-  LCO*). Beside the raw ones, they and LCO's master frames go in the night's **LCO reduced** folder.
+  LCO*). Beside the raw ones, they and LCO's master frames go in the night's **LCO reduced** folder. Raw and reduced frames never share a **Lights** folder, also when they
+  come in on different days: reduced frames arriving later go to **LCO reduced** (*reduced, beside the raw*). Raw frames arriving
+  where the reduced ones are the lights already start unticked, with *⚠ reduced frames are there*: move the reduced ones to a
+  folder named **LCO reduced** beside Lights, then scan again.
 - The raw frames of LCO's 1 m telescopes come in pieces, one per amplifier, which SHOBS-P cannot read as one image: *⚠ frames in
   pieces* says so. Download the `e91` frames too.
-- **A run already in your library**, in a folder you made by hand under `LCO\Texas sq31`, starts **unticked** with a note that says
+- **A run already in your library**, in a folder you made by hand anywhere under the star's `LCO` folder, starts **unticked** with a note that says
   where it is, so nothing is filed twice. Tick it if you want it copied all the same.
 
 While it reads, the busy bar at the lower left says *Reading headers: 120 of 506…*, then *Reading the library: target

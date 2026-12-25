@@ -1383,6 +1383,7 @@ class IngestPage:
         self.work_choice: dict = {}                      # (target label, night) → Work the user chose (kept over a rescan)
         self.keep_names: set = set()                     # lights the user wants filed by their name
         self.type_choice: dict = {}                      # 1.4.0 (#7): lights saved as flats, by run: filed as lights?
+        self.reticked: set = set()                       # 1.4.2: LCO runs already filed, ticked by hand all the same
         self.unticked: set = set()                       # what the user unticked (kept over a rescan): light, dark
                                                          # and bias paths; flat sets by (target, night, set key)
         self.stopped = False                             # a copy ended in an error: scan again before copying
@@ -1498,6 +1499,7 @@ class IngestPage:
     def scan(self, keep_choices: bool = False):
         if not keep_choices:
             self.work_choice, self.keep_names, self.unticked, self.type_choice = {}, set(), set(), {}
+            self.reticked = set()
         src0 = self.source.get().strip()
         self.app.probe.now(src0)                             # a press: look now (the gates' answers may be old)
         self.app.probe._answer(("problem", src0, self.app.prefs.get("library") or ""),
@@ -1539,7 +1541,10 @@ class IngestPage:
             # a name fix never slip into a ticked row); a flat set by its target, night and focus
             if any(("p", f.path) in self.unticked for f in self.own_frames(g, g.frames)):
                 g.on = False
-            if g.filed:                                  # 1.4.2 (#15): in the library already: starts unticked
+            own = {("p", f.path) for f in self.own_frames(g, g.frames)}
+            if g.filed and own and own <= self.reticked:  # Fable D142-10: ticked by hand before this rescan
+                g.on = True
+            elif g.filed:                                # 1.4.2 (#15): in the library already: starts unticked
                 self.unticked |= {("p", f.path) for f in self.own_frames(g, g.frames)} | {self.row_key(g, st) for st in
                                                                       ingest.flat_sets(g.flats)}
             if g.kind == "target":
@@ -1583,7 +1588,7 @@ class IngestPage:
     def own_frames(g, frames) -> list:
         """The frames that say which row was unticked: an LCO run's lights only, since the same bias and darks may go with
         another run too (Fable D142-1)."""
-        return [f for f in frames if f.kind == "light"] if g.lco else list(frames)
+        return ([f for f in frames if f.kind == "light"] if g.lco else None) or list(frames)
 
     @staticmethod
     def row_key(g, st) -> tuple:
@@ -1603,6 +1608,8 @@ class IngestPage:
         if st is None:
             keys = {("p", f.path) for f in self.own_frames(g, g.view()[0])}
             self.unticked = (self.unticked | keys) if not on else (self.unticked - keys)
+            if g.filed:
+                self.reticked = (self.reticked | keys) if on else (self.reticked - keys)
         else:
             k = self.row_key(g, st)
             self.unticked = (self.unticked - {k}) if on else (self.unticked | {k})
