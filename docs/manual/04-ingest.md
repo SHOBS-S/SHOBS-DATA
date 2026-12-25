@@ -62,7 +62,8 @@ Several runs, nights and telescopes may be in it together, with their calibratio
 - LCO's own **reduced** frames (their names end in `e91`) are the night's lights when the raw ones are not there (*✔ reduced by
   LCO*). Beside the raw ones, they and LCO's master frames go in the night's **LCO reduced** folder. Raw and reduced frames never share a **Lights** folder, also when they
   come in on different days: reduced frames arriving later go to **LCO reduced** (*reduced, beside the raw*). Raw frames arriving
-  where the reduced ones are the lights already start unticked, with *⚠ reduced frames are there*: move the reduced ones to a
+  where the reduced ones are the lights already cannot be ticked (*⚠ reduced frames are there*, State *Move the reduced frames
+  first*): move the reduced ones to a
   folder named **LCO reduced** beside Lights, then scan again.
 - The raw frames of LCO's 1 m telescopes come in pieces, one per amplifier, which SHOBS-P cannot read as one image: *⚠ frames in
   pieces* says so. Download the `e91` frames too.

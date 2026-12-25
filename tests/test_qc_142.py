@@ -228,3 +228,46 @@ def test_d142_9_10_clouds_are_waited_out_and_the_field_picked_up_again():
     assert abs(d["px"] - 198) < 12 and not m["jumps"]                          # the drift is followed across the cloud
     m = moves(lambda i: (0.0, 0.0), bad=(1, 2, 3, 4))
     assert m["at"][0] is not None and m["judged"] == 96 and not m["jumps"]      # a good first frame is not thrown away
+
+
+def test_d142_15_quick_dithers_are_no_drift():
+    for every in (2, 3, 5):
+        for size in (40.0, 80.0, 150.0):
+            sq = [(0, 0), (size, 0), (size, size), (0, size)]
+            m = moves(lambda i: sq[i // every % 4])
+            assert not m["drifts"], (every, size)
+
+
+def test_d142_17_marks_that_stay_on_the_chip_under_cloud_are_no_new_field():
+    """5a: a drift across cloud frames whose only 'stars' are defects at fixed places."""
+    fixed = np.random.default_rng(3).uniform(0, 4000, (12, 2))
+    fr = []
+    for i in range(100):
+        xy = fixed if 40 <= i < 52 else XY[:40] * 5 + (1.0 * i, 0.0)
+        fr.append({"stars": [{"x": x, "y": y, "sat": False} for x, y in xy], "shape": (4000, 6000), "scale": 0.27,
+                   "time": T0 + timedelta(minutes=i)})
+    m = qc.field_moves(fr, 50.0)
+    assert not m["jumps"] and len(m["drifts"]) == 1 and m["drifts"][0]["px"] > 85 and m["judged"] == 88
+
+
+def test_d142_17_cloud_over_a_solved_flip():
+    fr = []
+    for i in range(100):
+        cloud = 45 <= i < 55
+        xy = np.random.default_rng(i).uniform(0, 4000, (12, 2)) if cloud else XY[:40] * 5 if i < 50 else 4000 - XY[:40] * 5
+        fr.append({"stars": [{"x": x, "y": y, "sat": False} for x, y in xy], "shape": (4000, 6000), "scale": 0.27,
+                   "time": T0 + timedelta(minutes=i), "rotation": 10.0 if i < 50 else 190.0})
+    m = qc.field_moves(fr, 50.0)
+    assert not m["drifts"] and [j["kind"] for j in m["jumps"]] == ["flip"]
+
+
+def test_d142_18_noise_is_no_field():
+    rng = np.random.default_rng(8)
+    judged = 0
+    for _k in range(15):
+        fr = [{"stars": [{"x": x * 1900, "y": y * 1100, "sat": False} for x, y in rng.random((15, 2))], "shape": (1100, 1900),
+               "scale": 1.0, "time": T0 + timedelta(minutes=i)} for i in range(40)]
+        m = qc.field_moves(fr, 50.0)
+        judged += m["judged"] >= 10
+        assert not m["drifts"] and not [j for j in m["jumps"] if j["kind"] == "moved"]
+    assert judged == 0

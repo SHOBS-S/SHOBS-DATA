@@ -41,10 +41,10 @@ import skymap
 
 NOTE_FILE = "night_note.txt"
 CACHE_NAME = "data_catalogue.json"
-CACHE_VERSION = 7                 # raise when what is read from a header changes (old entries are then re-read)
+CACHE_VERSION = 8                 # raise when what is read from a header changes (old entries are then re-read)
                                   # 5, 6 (1.3.0): each night's footprint on the sky (skymap.footprint; 6 after
                                   # its review: ASIAIR-only ROTATOR, size and NAXIS caps, equinox years)
-                                  # 7 (1.4.2, #15): LCO frames and which telescope took them
+                                  # 7, 8 (1.4.2, #15): LCO frames and which telescope took them
 LIGHT_DIR_NAMES = {"lights", "light", "science"}
 _LIGHT_DIR_RX = re.compile(r"^(lights?|science)(?![a-z0-9_])", re.I)    # 'Lights post-flip', 'Science Files - after flip (dew)'
 FLAT_DIR_NAMES = {"flats", "flat"}

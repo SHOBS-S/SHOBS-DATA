@@ -1542,7 +1542,7 @@ class IngestPage:
             if any(("p", f.path) in self.unticked for f in self.own_frames(g, g.frames)):
                 g.on = False
             own = {("p", f.path) for f in self.own_frames(g, g.frames)}
-            if g.filed and own and own <= self.reticked:  # Fable D142-10: ticked by hand before this rescan
+            if g.filed and own & self.reticked and not own & self.unticked:  # Fable D142-10: ticked by hand before this rescan
                 g.on = True
             elif g.filed:                                # 1.4.2 (#15): in the library already: starts unticked
                 self.unticked |= {("p", f.path) for f in self.own_frames(g, g.frames)} | {self.row_key(g, st) for st in
@@ -1595,10 +1595,15 @@ class IngestPage:
         return ("set", g.label, g.night) + tuple(st.key)
 
     def is_on(self, g, st=None) -> bool:
-        return g.on if st is None else st.key not in g.flats_off
+        return not g.blocked and (g.on if st is None else st.key not in g.flats_off)
 
     def set_tick(self, iid: str, on: bool) -> None:
         g, st = self.rows[iid]
+        if g.blocked:                                    # 1.4.2: its Checks and the notes say what to do first
+            if on:
+                self.app.set_status(f"⚠ {self.row_name(g)} can't be ticked: its night holds LCO's reduced frames. Move "
+                                    "them first (the note under the table says how).")
+            return
         if st is None:                                   # every box stands alone (John, 1 Dec 2026): a target's box
             g.on = on                                    # is its lights only, a flat set's box that set only
         elif on:
@@ -1670,7 +1675,7 @@ class IngestPage:
             sets = ingest.flat_sets(flats) if g.kind == "target" else []
             ticked_flats = sum(len(st.frames) for st in sets if self.is_on(g, st))
             checks = "; ".join(dict.fromkeys(c[0] for c in g.all_checks()))
-            if g.kind == "target" and not g.on:
+            if g.kind == "target" and not g.on and not g.blocked:
                 checks = "—"                             # the checks are about its lights, which stay on the source
             vals = {"copy": TICK_ON if g.on else TICK_OFF, "night": night, "target": target, "work": work,
                     "lights": n("light"),
@@ -1723,6 +1728,8 @@ class IngestPage:
         return False
 
     def state_words(self, g, st=None) -> str:
+        if g.blocked:
+            return g.blocked if st is None else "Left on the source"
         if not self.is_on(g, st):
             if st is not None and self.copied_by_twin(g, st):
                 return "Copied with the other row"
@@ -1751,7 +1758,7 @@ class IngestPage:
             lines += p.notes
             new_said = set()
             for g in p.groups:
-                if not g.on:
+                if not g.on:                             # (a blocked LCO run has its own note above)
                     continue                             # its lights (or set) stay on the source: said once below
                 who = self.row_name(g)
                 if g.note.startswith("Flats shared") and not any(          # Fable D120R9-5: its own ticked set

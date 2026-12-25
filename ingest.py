@@ -410,6 +410,7 @@ class Group:
     night: date | None = None
     lco: tuple | None = None     # 1.4.2 (#15): an LCO run's (site, telescope, camera)
     spare: set = field(default_factory=set)              # 1.4.2: paths of the dusk flats kept apart from the dawn ones
+    blocked: str = ""            # 1.4.2: why this LCO run can't be copied yet (never ticked: raw and reduced would mix)
     filed: str = ""              # 1.4.2: where this LCO run already is in the library, when it is
     work: str = ""               # target rows: Exoplanet / Variables / Discovery
     work_why: str = ""
@@ -503,6 +504,8 @@ class Plan:
     def chosen(self, g: Group) -> tuple[list, list]:
         """(frames, flats) of g that its ticks send to the library. Every box stands alone (John, 1 Dec 2026): a
         target's box is its lights, each flat set's box is that set."""
+        if g.blocked:                                 # 1.4.2 (Fable D142-13): whatever its boxes say
+            return [], []
         if g.kind != "target":
             return (list(g.frames), list(g.flats)) if g.on else ([], [])
         off = {id(f) for s in flat_sets(g.flats) if s.key in g.flats_off for f in s.frames}

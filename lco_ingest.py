@@ -84,9 +84,10 @@ def exposure_key(path: str) -> str:
     return re.sub(r"-[a-z]\d\d\.(fits|fit|fts)$", "", file_key(path))
 
 
-def is_reduced_name(path: str) -> bool:
+def level_of(path: str) -> str:
+    """'raw' (…-e00), 'reduced' (…-e91), or '' for a file not named as LCO names its frames (it says nothing)."""
     m = re.search(r"-[a-z](\d\d)\.(fits|fit|fts)$", file_key(path))
-    return bool(m) and m.group(1) != "00"
+    return "" if not m else "raw" if m.group(1) == "00" else "reduced"
 
 
 def _setup(f):
@@ -252,8 +253,9 @@ def group(plan, frames: list, ask_vsx, step, cancel=None) -> None:
             g.checks.append(("⚠ frames in pieces", f"⚠ These raw frames come in {n} pieces (one per amplifier), so SHOBS-P "
                              "cannot read them as one image: download LCO's reduced frames (their names end in e91) too."))
         plan.groups.append(g)
-        if not _filed_before(plan, g, lights):
-            _other_level_there(plan, g, lights)
+        _other_level_there(plan, g, lights)
+        if not g.blocked and any(f.kind == "light" for f in g.frames):
+            _filed_before(plan, g, lights)
     left = [f for f in cal if id(f) not in used]
     for f in extra:                                   # with the run of the same telescope, nearest in time
         near = [g for g in rows.values() if g.lco == f.lco and _days(g.night, f.night) <= NEAR_NIGHTS]
@@ -273,11 +275,10 @@ def group(plan, frames: list, ask_vsx, step, cancel=None) -> None:
                           f"{'it stays' if n == 1 else 'they stay'} on the source, untouched.")
 
 
-def _untick(g, where: str) -> None:
+def _untick(g) -> None:
     import ingest
     g.on = False
     g.flats_off = {st.key for st in ingest.flat_sets(g.flats)}
-    g.filed = where
 
 
 def _other_level_there(plan, g, lights) -> None:
@@ -289,19 +290,19 @@ def _other_level_there(plan, g, lights) -> None:
         names = [n for n in os.listdir(there) if n.lower().endswith((".fz", ".fits", ".fit", ".fts"))]
     except OSError:
         return
-    raw = {exposure_key(n) for n in names if not is_reduced_name(n)}
-    red = {exposure_key(n) for n in names if is_reduced_name(n)}
+    levels = {level_of(n) for n in names}
     if all(f.precal for f in lights):
-        if raw:
+        if "raw" in levels:
             for f in lights:
                 f.kind = "lco"
             g.checks[:] = [("reduced, beside the raw", "This run's raw frames are in your library already, so LCO's reduced "
                             f"ones go in the night's {REDUCED_DIR} folder, not among its lights.")]
-    elif red & {exposure_key(f.path) for f in lights}:
-        _untick(g, there)
+    elif "reduced" in levels:                         # any at all: other exposures of the run would mix just the same
+        _untick(g)
+        g.blocked = "Move the reduced frames first"
         g.checks.insert(0, ("⚠ reduced frames are there", "⚠ The night's Lights folder holds LCO's reduced frames of this "
-                            "run (their names end in e91), and raw and reduced frames must not be mixed: the row is "
-                            f"unticked. To use the raw frames, move the reduced ones from {there} to a folder named "
+                            "run (their names end in e91), and raw and reduced frames must not be mixed: the row can't "
+                            f"be ticked. To use the raw frames, move the reduced ones from {there} to a folder named "
                             f"{REDUCED_DIR} beside it, then scan again."))
         import ingest
         plan.notes.append(f"⚠ The {scope_words(g.lco)} run of {g.label}, {ingest.night_name(g.night, plan.style)}, is in your "
@@ -318,7 +319,15 @@ def _filed_before(plan, g, lights) -> bool:
         return False
     where = already_filed(base, {exposure_key(f.path) for f in lights}, g.folder)
     if where:
-        _untick(g, where)
+        _untick(g)
+        g.filed = where
+        mine = {level_of(f.path) for f in lights}
+        theirs = {level_of(n) for n in os.listdir(where) if n.lower().endswith(".fz")} - {""}
+        if mine == {"reduced"} and theirs == {"raw"}:
+            plan.notes.append(f"The raw frames of the {scope_words(g.lco)} run of {g.label}, "
+                              f"{ingest.night_name(g.night, plan.style)}, are already in your library, in {where}: the row of "
+                              "LCO's reduced ones starts unticked.")
+            return True
         plan.notes.append(f"The {scope_words(g.lco)} run of {g.label}, {ingest.night_name(g.night, plan.style)}, is already in "
                           f"your library, in {where}: its row is unticked, so nothing is copied twice.")
     return bool(where)

@@ -973,7 +973,7 @@ DRIFT_SAID_PX = 50.0                   # a drift this long is said on its line; 
 
 def _shift(a: list, b: list, half_turn: bool = False):
     """How far the field moved between two frames (b minus a, in pixels), from their brightest stars: the shift most star
-    pairs agree on, then the median over those pairs. None when fewer than three (or a quarter of the stars) agree."""
+    pairs agree on, then the median over those pairs. None when fewer than five (half, in a sparse field; a quarter of the stars, in a rich one) agree."""
     if len(a) < 3 or len(b) < 3:
         return None
     A, B = np.array(a[:DRIFT_STARS], float), np.array(b[:DRIFT_STARS], float)
@@ -992,7 +992,8 @@ def _shift(a: list, b: list, half_turn: bool = False):
         n = sum(len(seen.get((cx + i, cy + j), ())) for i in (0, 1) for j in (0, 1))
         if n > votes:
             best, votes = (cx, cy), n
-    if best is None or votes < max(3, min(len(A), len(B)) // 4):
+    few = min(len(A), len(B))                         # three pairs agree by chance among a dozen noise peaks; five do not
+    if best is None or votes < max(3, min(5, few // 2), few // 4):
         return None
     idx = [k for i in (0, 1) for j in (0, 1) for k in seen.get((best[0] + i, best[1] + j), ())]
     return float(np.median(fx[idx])), float(np.median(fy[idx]))
@@ -1022,8 +1023,9 @@ def field_moves(frames: list, limit_px: float = DRIFT_SAID_PX) -> dict:
     jumps = []
     anchor = None                                     # the frame the next ones are measured from
     proved, misses = False, 0                         # another frame agreed with it; frames in a row that did not
-    before = None                                     # (anchor, proved, run) set aside while a newer anchor is tried
-    r = top_run = 0
+    agree = 0                                         # frames that agreed with it
+    before = None                                     # an earlier anchor, kept in case its field comes back:
+    r = top_run = 0                                   # (frame, proved, run, the first frame tried after it)
 
     def compare(j: int, i: int):
         """Frame i against frame j: the shift, "flip", or None (too few stars in common)."""
@@ -1034,6 +1036,13 @@ def field_moves(frames: list, limit_px: float = DRIFT_SAID_PX) -> dict:
         got_ = _shift(p, q)
         return got_ if got_ is not None else ("flip" if _shift(p, q, True) is not None else None)
 
+    def forget(since: int, keep: int):
+        """The frames measured on a field that was only noise, or cloud, since a frame: not measured after all."""
+        for q in range(since, n):
+            if at[q] is not None and run[q] != keep:
+                at[q] = None
+        jumps[:] = [j for j in jumps if j["i"] < since]
+
     for i, f in enumerate(frames):
         run[i] = r
         if len(_stars_xy(f)) < 3:
@@ -1042,43 +1051,48 @@ def field_moves(frames: list, limit_px: float = DRIFT_SAID_PX) -> dict:
             at[i], anchor = (0.0, 0.0), i
             continue
         s = compare(anchor, i)
-        if s is None and before is not None:          # not the newer field: is the one before it back (a cloud passed)?
-            s = compare(before[0], i)
-            if s is not None:
-                at[anchor] = None                     # the one tried meanwhile was noise
-                anchor, proved, r = before
-                before, run[i] = None, r
+        trying = before is not None and agree < 3     # the newer field is not proved yet
+        if before is not None and (s is None or (trying and isinstance(s, str))):
+            back = compare(before[0], i)              # is the field before it back (a cloud passed)?
+            if back is not None:
+                s = back
+                forget(before[3], before[2])
+                anchor, proved, r = before[:3]
+                before, agree, run[i] = None, 3, r
+            elif trying:
+                s = None
         if s is None:                                 # too few stars in common (cloud): the next frame tries again
             misses += 1
             if misses >= (6 if proved else 3):        # Fable D142-5, D142-9: a bad first frame, or a field moved right
-                if before is None:                    # away, never holds up the rest of the night: try this one as the
-                    before = (anchor, proved, r)      # start of a new run, the old one kept in case it comes back
+                if before is None or agree >= 3:      # away, never holds up the rest of the night: try this one as the
+                    before = (anchor, proved, r, i)   # start of a new run, the old one kept in case it comes back
                 else:
-                    at[anchor] = None
+                    forget(before[3], before[2])
+                    before = before[:3] + (i,)
                 top_run += 1
                 r = run[i] = top_run
-                at[i], anchor, proved, misses = (0.0, 0.0), i, False, 0
+                at[i], anchor, proved, misses, agree = (0.0, 0.0), i, False, 0, 0
             continue
-        if before is not None:                        # a second frame agrees with the newer field: it is real
+        misses = 0
+        agree += 1
+        if before is not None and agree == 3:         # three frames agree with the newer field: it is real
             if before[1]:
-                jumps.append({"i": anchor, "px": None, "kind": "moved"})
+                jumps.append({"i": before[3], "px": None, "kind": "moved"})
             else:
                 at[before[0]] = None                  # nothing ever agreed with the first one
-            before = None
-        misses = 0
+                before = None
         if isinstance(s, str):
             top_run += 1
             r = run[i] = top_run
             jumps.append({"i": i, "px": None, "kind": "flip"})
-            at[i], anchor, proved = (0.0, 0.0), i, False
+            at[i], anchor, proved, before, agree = (0.0, 0.0), i, False, None, 0
             continue
         proved = True
         at[i] = (at[anchor][0] + s[0], at[anchor][1] + s[1])
         if math.hypot(*s) > 0.1 * min(f["shape"]) or i - anchor >= 20:
             anchor = i                                # far enough that stars are leaving: measure from here on
-    if before is not None and not proved:             # the night ended while a newer field was only being tried
-        at[anchor] = None
-    r = top_run
+    if before is not None and agree < 3:              # the night ended while a newer field was only being tried
+        forget(before[3], before[2])
     whole, side = list(at), list(run)                 # before the recenters: the field's place on each side of a flip
     # one jump between two steady stretches is a recenter
     got = [i for i in range(n) if at[i] is not None]
@@ -1092,9 +1106,11 @@ def field_moves(frames: list, limit_px: float = DRIFT_SAID_PX) -> dict:
         near = [q for q in range(max(1, k - 4), min(len(got), k + 5)) if q != k and run[got[q]] == run[got[q - 1]]]
         others = [math.hypot(at[got[q]][0] - at[got[q - 1]][0], at[got[q]][1] - at[got[q - 1]][1]) for q in near]
         # what the field's own slow drift adds up to over the frames missing in between (cloud, a gap) is no jump
-        span = sum(_wait(frames, got[q - 1], got[q]) for q in near) or 1.0
-        drift = math.hypot(sum(at[got[q]][0] - at[got[q - 1]][0] for q in near),
-                           sum(at[got[q]][1] - at[got[q - 1]][1] for q in near)) / span * _wait(frames, i, j)
+        # (from the calm steps only: the next dither is not drift, Fable D142-15)
+        calm = [q for q, o in zip(near, others) if o <= max(20.0, 0.5 * limit_px)]
+        span = sum(_wait(frames, got[q - 1], got[q]) for q in calm) or 1.0
+        drift = math.hypot(sum(at[got[q]][0] - at[got[q - 1]][0] for q in calm),
+                           sum(at[got[q]][1] - at[got[q - 1]][1] for q in calm)) / span * _wait(frames, i, j)
         if len(others) >= 2 and max(float(np.median(others)), drift) < 0.2 * step:
             jumps.append({"i": j, "px": step, "kind": "recenter"})
             base = at[j]

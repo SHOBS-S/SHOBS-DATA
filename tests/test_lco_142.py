@@ -393,12 +393,17 @@ def test_d142_8_raw_and_reduced_frames_never_share_a_lights_folder(app, world): 
     assert not pg.plan.groups[0].on                                               # a row with no lights keeps its tick too
 
 
-def test_d142_8_reduced_first_then_raw(world):
+@pytest.mark.parametrize("other", [False, True])
+def test_d142_8_reduced_first_then_raw(world, other):
+    """other (D142-14): the raw frames are other exposures of the run than the reduced ones there."""
     src, lib = world
     first = src.parent / "first"
     reduced(first)
     ingest.run(scan(first, lib))
     a_run(src)
+    if other:
+        for i, f in enumerate(sorted(os.listdir(src / "raw"))):
+            os.rename(src / "raw" / f, src / "raw" / f.replace(f"-021{i}-", f"-031{i}-"))
     plan = scan(src, lib)
     g, = plan.groups
     assert not g.on and plan.ticked() == [] and g.checks[0][0] == "⚠ reduced frames are there"
@@ -439,3 +444,40 @@ def test_d142_12_the_catalog_dates_a_run_without_longitude_as_ingest_does(world)
     put(src, dict(SQ31, LONGITUD="N/A"), "20261225", 5, when="2026-12-20T02:20:27", **{"DAY-OBS": "20261218"})
     ingest.run(scan(src, lib))
     assert next(n for n in catalogue.read(str(lib)).nights if n.lco).night == date(2026, 12, 18)
+
+
+def test_d142_13_a_blocked_run_cannot_be_ticked(app, world):                     # noqa: F811
+    import data_app
+    src, lib = world
+    reduced(src.parent / "first")
+    ingest.run(scan(src.parent / "first", lib))
+    a_run(src)
+    pg = next(p for p in app.pages if isinstance(p, data_app.IngestPage))
+    pg.scanned_done(scan(src, lib), None)
+    for i in pg.tree.get_children():
+        pg.set_tick(i, True)
+    pg.fill()
+    row = dict(zip(data_app.COLS, pg.tree.item(pg.tree.get_children()[0], "values")))
+    assert row["copy"] == data_app.TICK_OFF and row["state"] == "Move the reduced frames first"
+    assert "reduced frames are there" in row["checks"] and pg.plan.ticked() == []
+    pg.plan.groups[0].on = True                                                  # even then
+    pg.plan.apply_ticks()
+    assert ingest.run(pg.plan).copied == 0 and all("-e91" in n for n in light_names(lib))
+
+
+def test_d142_16_a_stray_file_among_the_lights_changes_nothing(world):
+    src, lib = world
+    reduced(src)
+    ingest.run(scan(src, lib))
+    lights = lib / "Variables" / "HD219134" / "LCO" / "Texas sq31" / "19Dec26" / "Lights"
+    (lights / "stack.fit").write_bytes(b"x")
+    r = ingest.run(scan(src, lib))
+    assert (r.copied, r.already) == (0, 3)
+
+
+def test_d142_19_reduced_frames_beside_a_hand_filed_raw_run_say_so(world):
+    src, lib = world
+    by_hand(lib)
+    reduced(src)
+    plan = scan(src, lib)
+    assert not plan.groups[0].on and any(n.startswith("The raw frames of the Texas sq31 run") for n in plan.notes)
