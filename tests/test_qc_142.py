@@ -303,3 +303,19 @@ def test_a_pause_in_shooting_is_no_drift(tmp_path):
         "DATE-OBS": (T0 + timedelta(minutes=i + (9 if i >= 20 else 0))).strftime("%Y-%m-%dT%H:%M:%S")})
     r = qc.check(paths, "T", {"qc_drift_px": 100}, ask=no_simbad)
     assert r["verdict"] == qc.OK and any("moved 90 px" in n for n in r["notes"])
+
+
+@pytest.mark.parametrize("a, b", [(15, 40), (40, 15), (40, 19), (12, 40)])
+def test_d142_24_fields_of_very_different_richness_are_both_kept(a, b):
+    m = fields(lambda i: (A[:a] if i < 50 else B[:b]) + 0.4 * (i % 2))
+    assert m["judged"] >= 94 and [j["kind"] for j in m["jumps"]] == ["moved"]
+
+
+def test_d142_25_a_drift_that_goes_on_through_a_pause_is_one_drift():
+    fr = []
+    for i in range(100):
+        t = i + (30 if i >= 50 else 0)
+        fr.append({"stars": [{"x": x, "y": y, "sat": False} for x, y in A + (3.0 * t, 0.0)], "shape": (4000, 6000),
+                   "scale": 0.27, "time": T0 + timedelta(minutes=t)})
+    m = qc.field_moves(fr, 50.0)
+    assert not m["jumps"] and len(m["drifts"]) == 1 and abs(m["drifts"][0]["px"] - 380) < 20
