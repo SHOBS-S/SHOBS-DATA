@@ -28,6 +28,7 @@ SHOBS-DATA keeps to one layout, the one SHOBS-P's pickers expect:
 W:\
   Exoplanet\  TOI-2046b\  29Nov26\  Lights\   Flats\   ingest_log.txt
   Variables\  HD219134\   29Nov26\  Lights\   Flats\   ingest_log.txt
+              HD219134\   LCO\  Texas sq31\  19Dec26\  Lights\  Flats\  Bias\     (a Las Cumbres Observatory run)
   Discovery\  NGC7789\    ...
   Darks\      120 Sec\  180 sec\  ...        (one folder per exposure)
   Bias\

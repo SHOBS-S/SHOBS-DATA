@@ -58,6 +58,7 @@ every file by name. It is appended to, never rewritten.
   | Note a gap between frames longer than … min | 10 | A plain note; a gap where the field turns is named the meridian flip. |
   | Note frames whose stars grow by more than … % | 30 | Star size against the night's typical. |
   | Note stars stretched more than … × round | 1.5 | Skipped when the stars are defocused donuts. |
+  | Night is Marginal when the field drifts more than … px | 250 | 1.4.2. Stars near the edge may leave the frame. A meridian flip or a recenter is not drift. Whole number, 10 to 5,000. |
   | Linear limit for the target's peak | from the SHOBS-FLUX camera profile | Or **typed:** a number of ADU. With no FLUX profile for the frames' camera, the typed number is used; with none typed, the target's peak is listed but not judged. |
 
   **Restore QC defaults** puts the table's defaults back in the boxes and empties the typed linear limit (press

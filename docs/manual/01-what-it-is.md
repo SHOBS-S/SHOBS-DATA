@@ -152,6 +152,15 @@ New in 1.4.1 (chapters 4, 6, 8, 10, 11 and 13):
 - **A night of several exposures says so.** The Catalog's Lights column gave the first frame's exposure for all of them;
   now it reads *361, mostly 60 s*, and the night's page lists them (*360 × 60 s, 1 × 120 s*; chapter 10).
 
+New in 1.4.2 (Las Cumbres Observatory, and a sharper quality check):
+
+- **Las Cumbres Observatory (LCO) frames** come in as its archive delivers them (`.fits.fz`). Each telescope's runs get a
+  folder of their own under the star, with their own bias, darks and flats (chapter 4). Runs you filed by hand before
+  are in the Catalog too (chapter 10).
+- **The Quality check watches the field**: how far it drifts across the chip, and from when (chapter 11). It no longer
+  measures star size and shape through cloud, and does not trust header pointing that wanders while the stars hold still.
+- **The dark check tells cameras apart**: darks or bias from another camera never count as a match (chapter 4).
+
 ## How it was built
 
 | Milestone | What it adds |
@@ -166,6 +175,7 @@ New in 1.4.1 (chapters 4, 6, 8, 10, 11 and 13):
 | 1.3.0 | The Sky map: every night's field on a chart of the whole sky (phase 1 of the sky atlas) |
 | 1.4.0 | Lights the camera saved as flats found and filed as lights; flat sets split by exposure; **Fixes…** |
 | 1.4.1 | Deleting the originals in seconds (the copy's check is the only one); the Quality check says when the library is still being read; nights in an *MC* or *MM* camera folder keep their star's name and series; the Catalog says when a night has several exposures |
+| 1.4.2 | Las Cumbres Observatory (LCO) frames taken in, each telescope's runs with their own calibration; the Quality check watches for a drifting field and no longer judges stars through cloud; darks and bias from another camera never count as a match |
 
 ## With the other SHOBS programs
 

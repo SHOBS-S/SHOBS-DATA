@@ -3,7 +3,8 @@
 Darks and bias serve every night and every kind of work, so they live at the top of your library: **Darks\<exposure>**
 (e.g. `Darks\120 Sec`) and **Bias**. They come in with whatever night you shot them, and are sorted by their header
 (IMAGETYP), not by the night. A MicroObservatory delivery's darks are the exception: they are another camera's, so they
-stay with their night (`<night> MOBS\Darks`) and never replace your sets (chapter 4).
+stay with their night (`<night> MOBS\Darks`) and never replace your sets (chapter 4). So do the bias and darks of a Las Cumbres
+Observatory run.
 
 Each folder holds **one set**. When you bring in a new set, it **replaces** the old one, because two sets in one folder
 (different dates, temperatures or gains) would be stacked together by SHOBS-P.
@@ -20,7 +21,7 @@ Three kinds of new set are asked about first (their row's **State** says *Asks b
 
 - one with **fewer** frames than the old one, so a stray frame or two (a single test dark, say) never replaces a good
   set unasked;
-- one shot at **other settings**: another camera (INSTRUME) or frame size, another gain, offset or binning, or a
+- one shot at **other settings**: another camera (by its model, not the spelling of its name: chapter 4, *Which camera*) or frame size, another gain, offset or binning, or a
   set-point temperature more than 2 °C away (1.1.0). The old set serves lights the new one does not (your bright-variable gain and your faint-transit gain, a
   summer and a winter set-point, a second camera), so it is never lost without your say. The question names what
   differs between the two sets (with the cameras when the camera or frame size differs), for example *They were shot at different settings (gain 0, -20 °C in the new set; gain 100, -10 °C in the
@@ -83,7 +84,8 @@ leftover staging folder is cleared).
 ## Sets that mix
 
 A set is one exposure. If its frames differ in gain, temperature or binning, the row has a ⚠ note: *This set mixes
-gains.* Look at whether you meant to shoot it that way.
+gains.* Look at whether you meant to shoot it that way. A set with frames from two cameras says so too (1.4.2): *This set mixes
+cameras (…): copy one camera's at a time, or the lights of one are calibrated with the other's.*
 
 The library also has to be as the scan saw it: a dark or bias folder that changed between **Scan** and **Copy and
 verify** (a set added by hand meanwhile, say) stops the copy before anything is copied, so two sets never mix (chapter

@@ -36,6 +36,10 @@ the Catalog reads the library again by itself the next time you open it.
   `Variables\HD219134\MC\10Nov26` is a night of HD219134, listed with the nights filed right under HD219134, and
   `Variables\BL Cam\MC\Lights` is BL Cam's. You make these folders yourself, to keep an older camera's nights apart
   from a new one's: Ingest files new nights right under the target and does not look in a camera folder (chapter 4).
+- **An LCO folder**, right under the target folder, holds Las Cumbres Observatory runs by telescope (1.4.2):
+  `Variables\HD219134\LCO\Texas sq31\19Dec26` is a night of HD219134. Its **From** column says *LCO Texas sq31*. A run filed by hand
+  counts too, with its lights in a folder named `raw` and its flats in `raw_flat_V` or the like (a `…_dusk` one is left out); it
+  is dated from its frames, whatever its folder is called.
 - **Lights filed inside a night** (a second *Lights post-flip* folder, a *Defocus Test*, a *bad* folder) belong to that
   night: the Lights column shows them as *210 + 6 × 0.75 s* (*210 × 0.75 s (+ 6)* when their exposure differs). A dated night folder is never folded into another, and a
   frame left loose in a target folder stays a row of its own beside the night it was shot on (it never takes that
@@ -96,7 +100,7 @@ The columns:
 | **Work** | The top folder it is filed under. |
 | **Lights** | How many lights and their exposure (*+ N* for lights filed inside the night). When the first and the last light differ in exposure (a test frame before the run, say), every light's exposure is read, once: *206, mostly 0.15 s*, or *mixed exposures* when none is more than half; the night's own page then lists them all (1.4.1). A lone test frame in the middle of a run is not seen. Exposures within 1% count as one. When the lights filed inside the night were shot at another exposure, their number stands apart: *210 × 0.75 s (+ 6)*. |
 | **Flats** | How many flats are in the night folder. |
-| **From** | *Own (ingested)* when SHOBS-DATA brought it in (it has an ingest log), *MicroObservatory*, or the camera's name. |
+| **From** | *Own (ingested)* when SHOBS-DATA brought it in (it has an ingest log), *MicroObservatory*, *LCO* and the telescope, or the camera's name. |
 | **Night results (Output)** | What is in the night's results folder: AAVSO report, ExoFOP package, ExoClock file, transit fit, light curve, field image, EXOTIC run… A report that spans the whole series is not counted here: it is *listed with the series*. ⚠ when the folder is spelled *Ouput*. |
 | **Sent** | Where the results went, from the night's ledger: *AAVSO ✔* (sent), *ExoFOP pending* (made, not sent yet). Results marked *Not planned* are left out. A heading shows how many of its nights have something pending. |
 | **In a series** | The SHOBS-P series file (.cvseries) holding this night: the one that holds most nights first, and *(+2 more)* when other series files hold it too. |

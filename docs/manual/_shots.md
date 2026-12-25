@@ -286,3 +286,16 @@ W:\Exoplanet\TOI-4427 b\MC\1Dec26 for the shot and moved out again to
 W:\DATA shots\_to_delete\ledger_TOI-4427b_1Dec26_141\. 11-running rewrote night_quality.json in
 W:\Variables\HD219134\MC\2Dec26 (same verdict, Marginal; now 'by SHOBS-DATA 1.4.1'); WASP-43's on Library2 likewise.
 Not a bug: Scan is gray for a few seconds after a path is typed, while the folder is looked at.
+
+1.4.2 (25 Dec 2026): NOT SHOT YET, wait for John's word (the version number shows in the sidebar, so check every shot). To
+take again, because what they show has changed:
+
+- 07-settings.png (the new drift limit) · 11-quality.png, 11-quality-mobs.png, 11-quality-target.png, 11-running.png (five
+  plots; the Field position line in the table; run Check again on the nights shown first, a 1.4.1 result has no field to plot)
+- 10-catalogue-night.png, 10-catalogue-target.png (the LCO runs are listed now)
+
+New:
+
+- 04-lco.png: the Ingest page after scanning a folder with two or more LCO runs (a copy outside the library), the dawn and dusk
+  flat rows and the note on the frames that stay on the source showing
+- 11-quality-drift.png: 20Dec26 · HD219134 in MC, Marginal, the drift shaded in the Field position strip

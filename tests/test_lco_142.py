@@ -282,3 +282,52 @@ def test_the_other_apps_find_the_quality_check_of_an_lco_run(world):
     assert link.cloud_frames(q, paths) == paths[:1]
     settings.write_json(os.path.join(settings.data_dir(), link.SETTINGS_NAME), {"library": str(lib)})
     assert link.night_lights("HD219134", "2026-12-19", str(lib)) == ""           # never offered as your own night
+
+
+def test_a_zip_from_the_archive(world):
+    import zipfile
+    src, lib = world
+    a_run(src)
+    z = src.parent / "lcogtdata.zip"
+    with zipfile.ZipFile(z, "w") as f:
+        for r, _d, fs in os.walk(src):
+            for n in fs:
+                f.write(os.path.join(r, n), os.path.relpath(os.path.join(r, n), src))
+    plan = scan(z, lib)
+    assert plan.groups[0].files == 12 and not ingest.run(plan).failed
+
+
+# ---- the window -------------------------------------------------------------------------------------------------------
+from tests.test_app import app          # noqa: E402, F401 - the window fixture
+
+
+def test_the_table_names_the_telescope_and_where_each_flat_set_goes(app, world):      # noqa: F811
+    import data_app
+    src, lib = world
+    a_run(src)
+    a_run(src, SQ41)
+    pg = next(p for p in app.pages if isinstance(p, data_app.IngestPage))
+    pg.scanned_done(scan(src, lib), None)
+    app.update()
+    rows = [dict(zip(data_app.COLS, pg.tree.item(i, "values"))) for i in pg.tree.get_children()]
+    assert [r["target"] for r in rows if not r["target"].startswith("↳")] == [
+        "TOI-1469 → HD219134 · Texas sq31", "TOI-1469 → HD219134 · Texas sq41"]
+    assert rows[0]["bias"] == "3" and rows[0]["checks"] == "✔ its own bias"
+    flats = [r for r in rows if r["target"].startswith("↳")]
+    assert [os.path.basename(r["dest"].replace("\\", "/")) for r in flats] == ["Flats", "Flats dusk"] * 2
+    first = next(i for i in pg.tree.get_children() if "s" in i)
+    pg.set_tick(first, False)                                                     # one telescope's set, not the other's
+    assert [len(g.flats_off) for g in pg.plan.groups] == [1, 0]
+
+
+def test_a_run_already_filed_can_be_ticked_by_hand(app, world):                  # noqa: F811
+    import data_app
+    src, lib = world
+    by_hand(lib)
+    a_run(src)
+    pg = next(p for p in app.pages if isinstance(p, data_app.IngestPage))
+    pg.scanned_done(scan(src, lib), None)
+    assert not pg.plan.ticked()
+    for i in pg.tree.get_children():
+        pg.set_tick(i, True)
+    assert len(pg.plan.ticked()) == 12

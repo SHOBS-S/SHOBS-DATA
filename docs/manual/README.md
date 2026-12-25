@@ -1,9 +1,11 @@
-# SHOBS-DATA User's Manual (version 1.4.1)
+# SHOBS-DATA User's Manual (version 1.4.2)
 
 **Shiloh Hill Observatory Data Ingest and Library (SHOBS-DATA)**
 *Brings each night's frames into your library, every copy proven against its original.*
 
-> 1.4.1 edition, December 2026: deleting the originals takes seconds (nothing is read again first; chapter 6 says what
+> 1.4.2 edition, December 2026: Las Cumbres Observatory (LCO) frames come in like any other (chapter 4, *A Las Cumbres
+> Observatory run*), the Quality check watches for a drifting field and no longer judges stars through cloud (chapter 11),
+> and the dark check tells cameras apart (chapter 4, *Darks*). 1.4.1 gave: deleting the originals takes seconds (nothing is read again first; chapter 6 says what
 > is checked, and when), the Quality check page says when the library is still being read (chapter 11), and nights in an *MC* or *MM* camera
 > folder are listed under their star (chapter 10). Darks that light got into are found by their level (chapter 4,
 > *Light in the darks*). 1.4.0 gave:
@@ -16,7 +18,7 @@
 > glossary. 1.0.1 gave the citation SHOBS-DATA's Zenodo DOI (chapter 14). 1.0.0 was the first release. Six milestones:
 > M6 (SHOBS-P and SHOBS-FLUX read your library and the quality check), M5 (the quality check of a night's frames
 > before you reduce them), M4 (the ledger of where each night's results went), M3 (the catalog of every night in your
-> library), M2 (fixing what the capture got wrong) and M1 (verified ingest). Written for SHOBS-DATA 1.4.1 and checked
+> library), M2 (fixing what the capture got wrong) and M1 (verified ingest). Written for SHOBS-DATA 1.4.2 and checked
 > against the program. Each chapter is its own file in this folder; this page is the table of contents.
 
 ## Part 1: Getting started

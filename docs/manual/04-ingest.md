@@ -38,12 +38,40 @@ was first thought of for: a delivered night is worth checking before anyone spen
 
 Then check it on the **Quality check** page (chapter 11) before you reduce it.
 
+**A Las Cumbres Observatory (LCO) run** (1.4.2): pick the folder you downloaded with **Browse…**, or its zip with **Zip…**.
+Several runs, nights and telescopes may be in it together, with their calibration frames in any folders.
+
+- Each telescope's runs go in a folder of their own under the star: `Variables\HD219134\LCO\Texas sq31\19Dec26`. *Texas sq31*
+  is the site and the camera (Texas, Tenerife, Hawaii, Chile, South Africa, Australia). LCO moves cameras, so when that folder
+  already holds another telescope's frames, the telescope is added (*Texas sq31 0m4-16*). Your own nights and LCO's never
+  share a folder, and neither do two LCO telescopes.
+- The star is found as any target is, by name and then by where the frames point: LCO may call it *TOI-1469* and it still goes
+  with your *HD219134*.
+- **Calibration stays with its telescope.** Bias, darks and flats go with a run only when they come from the same telescope and
+  camera, at the same frame size and binning; flats also in the lights' filter. They go in the night's own **Bias**, **Darks** and
+  **Flats** folders and never touch your library's Darks and Bias. Bias and darks are those within a day of the run, else the nearest
+  night's (up to 14 days). Every run gets its own copy, so a night is complete by itself.
+- **Dawn and dusk flats are kept apart.** The run gets the nearest dawn set in **Flats**. A dusk set beside it goes in **Flats dusk**,
+  so the two are never stacked together. With no dawn set within 14 days, the nearest dusk set is the run's **Flats**.
+- What suits no run (a small-window bias, another filter, a farther flat set) stays on the source, and a note says how many:
+  *121 LCO calibration frames suit no run in this source (…): they stay on the source, untouched.* The same exposure in two folders
+  goes in once for each run that needs it.
+- The frames stay packed (`.fits.fz`), byte for byte as LCO made them. SHOBS-P (2.4.0) and SHOBS-FLUX (1.4.0) read them as they are.
+- The dark check says *✔ its own bias* (or *✔ its own bias, darks*). *⚠ no LCO bias* means the night's bias must be downloaded first.
+  Above 30 s of exposure with no darks it says *its own bias; no darks*, a plain note.
+- LCO's own **reduced** frames (their names end in `e91`) are the night's lights when the raw ones are not there (*✔ reduced by
+  LCO*). Beside the raw ones, they and LCO's master frames go in the night's **LCO reduced** folder.
+- The raw frames of LCO's 1 m telescopes come in pieces, one per amplifier, which SHOBS-P cannot read as one image: *⚠ frames in
+  pieces* says so. Download the `e91` frames too.
+- **A run already in your library**, in a folder you made by hand under `LCO\Texas sq31`, starts **unticked** with a note that says
+  where it is, so nothing is filed twice. Tick it if you want it copied all the same.
+
 While it reads, the busy bar at the lower left says *Reading headers: 120 of 506…*, then *Reading the library: target
 12 of 41…*, for a target new to the library *Guessing the kind of work for BL Cam…*, and when darks or bias of the
 same names are already in the library, *Comparing the darks with the library: 12 of 50…*. **Cancel** calls the scan
 off (*Scan called off.*).
 
-SHOBS-DATA reads every FITS file (`.fit`, `.fits`, `.fts`) in the source and every folder under it, except:
+SHOBS-DATA reads every FITS file (`.fit`, `.fits`, `.fts`, and packed ones, `.fits.fz`) in the source and every folder under it, except:
 
 - **Preview** and **Live** folders (the ASIAIR's preview frames and live stacks), and folders of things made from
   frames (**SHOBS-P masters**, **Debayered**);
@@ -394,6 +422,12 @@ when nothing can calibrate them right (*⚠ no darks to calibrate*: no darks at 
 and no bias). Darks more than 2 °C from the lights' temperature are a plain note (*darks 5 °C off*). If you then keep
 the new set out (*Keep the old sets*) or it does not verify, the check is done again after copying, and the notes say
 what your library really has (not after **Cancel**: the run simply stopped). Lights with no exposure time in the header say *darks not checked*.
+
+**Which camera.** From 1.4.2 darks and bias also have to come from the lights' own camera. Programs name one camera in different
+ways (*ZWO ASI2600MC Air*, *ZWO CCD ASI2600MC Pro*), so SHOBS-DATA goes by the model (*ASI2600MC*), else by color or mono, else by
+the pixel size. Another camera's set is never a match, whatever its settings, and the ⚠ names both: *the darks at these settings
+are from another camera (ZWO ASI2600MC Air); these lights are from ZWO ASI2600MM Pro*. When the headers do not tell (a driver's
+name with no model in it), the set is still used, and its ✔ line adds *Their headers do not say whether both are from one camera.*
 
 **Light in the darks.** From 1.4.1 the check also looks at the pictures: up to three darks of each new set (the first, the
 middle and the last), and one of each library set the lights would use. A capped camera's darks read almost the same as

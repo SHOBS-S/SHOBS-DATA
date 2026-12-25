@@ -66,14 +66,15 @@ def test_a_steady_field_is_said_to_hold(tmp_path):
 
 def test_a_drift_is_found_with_its_start_and_makes_the_night_marginal(tmp_path):
     """20 Dec 2026: steady for a third of the run, then 200 px away, stars round all the way."""
-    r = qc.check(night(tmp_path, move=lambda i: (max(0, i - 14) * 7.0, max(0, i - 14) * 4.0)), "T", {}, ask=no_simbad)
+    r = qc.check(night(tmp_path, move=lambda i: (max(0, i - 14) * 7.0, max(0, i - 14) * 4.0)), "T", {"qc_drift_px": 100}, ask=no_simbad)
     d, = r["field"]["drifts"]
     assert r["verdict"] == qc.MARGINAL and abs(d["px"] - 25 * np.hypot(7, 4)) < 12
     assert 12 <= d["from_index"] <= 16 and d["to_index"] >= 38
     assert "field drifted" in r["summary"] and "Worth reducing." not in r["summary"]
     assert "Drifted" in words(r, "Field position")
-    r = qc.check([f["_path"] for f in r["frames"]], "T", {"qc_drift_px": 400}, ask=no_simbad)
-    assert r["verdict"] == qc.OK                                                 # the limit is the user's
+    r = qc.check([f["_path"] for f in r["frames"]], "T", {}, ask=no_simbad)
+    assert r["verdict"] == qc.OK and not any("drifted" in n for n in r["notes"])   # an ordinary night's slow creep: said on
+    assert "under the limit (250 px)" in words(r, "Field position")                # its line only, no reason to skip it
 
 
 def test_a_drift_longer_than_the_field_is_followed(tmp_path):

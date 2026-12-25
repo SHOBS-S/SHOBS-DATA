@@ -24,6 +24,9 @@ the PC the first time you zoom in close and kept in the SHOBS data folder (`.sho
 **Field** — The patch of sky one frame shows; on the Sky map, each night's field is drawn at its true size and
 angle (chapter 12).
 
+**Field drift** — The stars moving slowly across the chip during a night, measured by the Quality check in pixels
+(chapter 11; 1.4.2).
+
 **Fixes…** — The Ingest page's window of the scan's fixes, each with its tick: lights filed under another name than
 the one they were shot with, and lights the camera saved as flats (chapter 4, *The checks*). **Name fixes…** before
 1.4.0.
@@ -48,6 +51,9 @@ mount's position for the date instead; the Sky map brings it back to J2000 (chap
 
 **Ledger** — The record of where each night's results went and what is still pending, kept in the night folder as
 `night_ledger.json` (chapter 10).
+
+**LCO run** — One night's frames of a target from one telescope of Las Cumbres Observatory (LCO), kept with its own bias,
+darks and flats in the target's **LCO** folder (chapter 4; 1.4.2).
 
 **Library** — The folder SHOBS-DATA copies every night into, laid out as SHOBS-P expects (chapter 3).
 

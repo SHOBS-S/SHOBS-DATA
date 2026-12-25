@@ -33,8 +33,8 @@ later reads only open folders that changed).
 - **No solve: mount position** (a dashed outline): the frame has no plate solution, so it is placed where the mount
   said it pointed (RA and DEC in the header; MicroObservatory writes its target's position). The ASIAIR writes the
   mount's position **of the date** with no EQUINOX in the header; SHOBS-DATA brings it back to J2000 first, which
-  moves it about 10′ to 20′ for nights shot now. N.I.N.A. and MicroObservatory write J2000 (EQUINOX 2000) and are
-  used as written. The size comes from the frame's pixel count, pixel size and focal length (the pixel size the
+  moves it about 10′ to 20′ for nights shot now. N.I.N.A., MicroObservatory and Las Cumbres Observatory write J2000
+  and are used as written. The size comes from the frame's pixel count, pixel size and focal length (the pixel size the
   ASIAIR writes already includes the binning), or from the program's own arcseconds-per-pixel value when it writes one
   (MicroObservatory). On ASIAIR frames the angle comes from ROTATOR, where the ASIAIR writes its solved image angle,
   so its unsolved frames still sit at the right angle. Other programs' frames (N.I.N.A. writes its rotator's own

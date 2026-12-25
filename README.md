@@ -1,7 +1,7 @@
 # SHOBS-DATA
 
 **Shiloh Hill Observatory Data Ingest and Library**: brings each night's frames from the ASIAIR's SSD or the camera's own storage (or any capture
-folder, or a MicroObservatory zip) into your library, sorted the way SHOBS-P expects, every copy proven against its original (size, SHA-256
+folder, a MicroObservatory zip, or Las Cumbres Observatory frames) into your library, sorted the way SHOBS-P expects, every copy proven against its original (size, SHA-256
 checksum read back, header to END, full pixel data decoded). The originals are never changed; once copies have verified, it
 offers to delete those originals, and deletes them only if you say so.
 
@@ -9,7 +9,12 @@ Part of the SHOBS family with [SHOBS-P](https://github.com/SHOBS-S/SHOBS-P) (pho
 [SHOBS-SCHED](https://github.com/SHOBS-S/SHOBS-SCHED) (planning) and [SHOBS-FLUX](https://github.com/SHOBS-S/SHOBS-FLUX)
 (optical system characterization). Each works on its own.
 
-**Version 1.4.1** (December 2026): deleting the originals no longer reads each copy and original again first (the
+**Version 1.4.2** (December 2026): frames from Las Cumbres Observatory (LCO) come in as its archive delivers them
+(`.fits.fz`), each telescope's runs in a folder of their own under the star (`HD219134\LCO\Texas sq31\19Dec26`) with
+their own bias, darks and flats, dawn and dusk flats apart; runs you filed by hand are in the Catalog too (issue #15). The
+Quality check says when the field drifts across the chip, and does not trust header pointing that wanders while the stars
+hold still (issue #12); it leaves cloud-hit frames out of star size and shape (issue #14). Darks and bias from another
+camera never count as a match, whatever the capture program calls it (issue #13). **Version 1.4.1** (December 2026): deleting the originals no longer reads each copy and original again first (the
 copy step's own check, SHA-256 of the read-back, is the only one; the reads cost about two and a half minutes a night),
 so it takes seconds; data.log's copy line counts copies of originals when a flat set went to two targets (issue #8).
 The Quality check page says *Reading the library…* while the library is read, and *No nights with lights in the

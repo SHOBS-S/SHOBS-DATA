@@ -352,6 +352,37 @@ def s3m7_as_flats():
           not plan2.type_fixes[0].on and any("58.3 ms" in s for s in sets) and any("0.75 s" in s for s in sets))
 
 
+def s3n_lco():
+    """1.4.2 (#15): two LCO telescopes' runs of one star on one night, each with its own calibration, packed as delivered."""
+    import fitsinfo
+    import ingest
+    from tests import lco_sample
+    src, lib = os.path.join(TMP, "lco"), os.path.join(TMP, "W_lco")
+    os.makedirs(src)
+    os.makedirs(os.path.join(lib, "Variables", "TOI-1469"))
+    kinds = (("EXPOSE", "2026-12-20T02:20:27", "e", 210), ("BIAS", "2026-12-20T00:01:00", "b", 1),
+             ("SKYFLAT", "2026-12-20T13:26:48", "f", 734), ("SKYFLAT", "2026-12-21T00:15:00", "f", 58))
+    for scope, cam in (("0m4-14", "sq31"), ("0m4-15", "sq41")):
+        for kind, when, c, num in kinds:
+            lco_sample.write(os.path.join(src, f"elp-{cam}-20261219-{num:04d}-{c}00.fits.fz"), OBSTYPE=kind, TELESCOP=scope,
+                             INSTRUME=cam, **{"DATE-OBS": when})
+    plan = ingest.scan(src, lib, ask_vsx=lambda _n: None)
+    rows = {os.path.relpath(g.folder, lib).replace(os.sep, "/"): g for g in plan.groups}
+    check("two telescopes, two rows, each in its own folder",
+          sorted(rows) == ["Variables/TOI-1469/LCO/Texas sq31/19Dec26", "Variables/TOI-1469/LCO/Texas sq41/19Dec26"],
+          ", ".join(rows))
+    check("each with its own bias, and its dusk flats apart from its dawn flats", all(
+        g.count("bias") == 1 and sorted(ingest._sub(g, f) for f in g.flats) == ["Flats", "Flats dusk"] and
+        {f.lco for f in g.frames + g.flats} == {g.lco} for g in plan.groups))
+    res = ingest.run(plan)
+    made = os.path.join(lib, "Variables", "TOI-1469", "LCO", "Texas sq31", "19Dec26", "Lights")
+    names = os.listdir(made) if os.path.isdir(made) else []
+    same = names and open(os.path.join(made, names[0]), "rb").read() == open(os.path.join(src, names[0]), "rb").read()
+    check("copied packed (.fits.fz), byte for byte, and proven", not res.failed and len(res.verified_sources) == 8 and bool(same))
+    check("read back from the packed copy", bool(names) and fitsinfo.frame_kind(fitsinfo.read_header(
+        os.path.join(made, names[0]))) == "light")
+
+
 def s4_window():
     if os.name != "nt" and not os.environ.get("DISPLAY"):
         say("  (no display here: skipped)")
@@ -483,6 +514,7 @@ def main() -> None:
     section("3e M5: the quality check", s3m5_quality)
     section("3f 1.3.0: the Sky map", s3m6_sky)
     section("3g 1.4.0: lights saved as flats", s3m7_as_flats)
+    section("3h 1.4.2: Las Cumbres Observatory frames", s3n_lco)
     section("4  The window", s4_window)
     section("5  Your settings and library (read only)", s5_yours)
     section("6  The shared files", s6_shared)

@@ -69,7 +69,8 @@ LIMITS = {
     "qc_gap_min": (10, 1, 1440, True, "gap"),
     "qc_grow_pct": (30, 5, 500, True, "star growth"),
     "qc_elong": (1.5, 1.05, 10.0, False, "stretched stars"),
-    "qc_drift_px": (50, 5, 5000, True, "field drift"),            # 1.4.2 (#12)
+    "qc_drift_px": (250, 10, 5000, True, "field drift"),          # 1.4.2 (#12): #12 suggested 50; John's ordinary nights
+                                                                  # (2 and 21 Dec 2026) creep 175 px and reduce well
 }
 LINEAR_FROM = ("flux", "typed")        # qc_linear: the SHOBS-FLUX camera profile, or the number typed (qc_linear_adu)
 SKY_MIN_EXPTIME = 5.0                  # s: shorter frames show the bias level, not the sky
@@ -967,6 +968,7 @@ def _compare(frames, table, seg, info, why) -> list:
 
 # ---- 1.4.2 (#12): does the field hold still? -----------------------------------------------------------------------
 DRIFT_STARS = 30
+DRIFT_SAID_PX = 50.0                   # a drift this long is said on its line; past the Settings limit it counts
 
 
 def _shift(a: list, b: list, half_turn: bool = False):
@@ -1001,7 +1003,7 @@ def _stars_xy(fr: dict) -> list:
         [(s["x"], s["y"]) for s in fr["stars"]]
 
 
-def field_moves(frames: list, limit_px: float = 50.0) -> dict:
+def field_moves(frames: list, limit_px: float = DRIFT_SAID_PX) -> dict:
     """Where the field sits on the chip through the night, from the stars alone (no plate solution, no comp list).
     {"at": [(dx, dy) or None per frame, from its own run's first frame], "run": [run number per frame],
     "drifts": [{"run", "px", "arcmin", "from", "to", "rate"}], "jumps": [{"i", "px", "kind": "flip" | "recenter"}],
@@ -1338,7 +1340,7 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
     elong = [f["elong"] if ok else None for f, ok in zip(frames, clear)]
     seen = [f for f, ok in zip(frames, clear) if ok] or frames
     donut = sum(f["donut"] for f in seen) > 0.5 * len(seen)
-    moves = field_moves(frames, lim["qc_drift_px"])   # 1.4.2 (#12)
+    moves = field_moves(frames, min(DRIFT_SAID_PX, lim["qc_drift_px"]))   # 1.4.2 (#12)
     for i, f in enumerate(frames):
         try:
             size = os.path.getsize(f["path"])
@@ -1517,7 +1519,7 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
     elif pos is not None and nj:
         chk.append(["Target brightness", "Not judged: the target was not found as a star (too faint, or clouded)"])
     # 1.4.2 (#12): the field's place on the chip
-    drifts, scale = moves["drifts"], moves["scale"]
+    drifts, scale, drifted = moves["drifts"], moves["scale"], False
     if moves["judged"] < 3:
         chk.append(["Field position", "Not judged: too few stars matched from frame to frame"])
     elif drifts:
@@ -1527,9 +1529,12 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
             rate = f", about {d['rate']:.2g} px a minute" if d["rate"] and d["rate"] < 10 else \
                 f", about {d['rate']:.0f} px a minute" if d["rate"] else ""
             words.append(f"{_px_words(d['px'], scale)} from {t0} to {t1}{rate}")
-        chk.append(["Field position", "Drifted " + "; ".join(words)])
         worst = max(drifts, key=lambda d: d["px"])
-        notes.append(f"The field drifted {'; '.join(words)}: stars within {worst['px']:,.0f} px of the edge it moved toward "
+        drifted = worst["px"] > lim["qc_drift_px"]
+        chk.append(["Field position", "Drifted " + "; ".join(words) + ("" if drifted else
+                                                                      f": under the limit ({lim['qc_drift_px']} px)")])
+        if drifted:
+            notes.append(f"The field drifted {'; '.join(words)}: stars within {worst['px']:,.0f} px of the edge it moved toward "
                      f"may leave the frame. Check that the comp and check stars stay on it, or leave out the frames after "
                      f"{local_hm(times[worst['from']])}.")
     else:
@@ -1542,6 +1547,7 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
         chk[-1][1] += " on each side of the meridian flip"
     res["field"] = {"drifts": [{"px": round(d["px"], 1), "arcmin": None if d["arcmin"] is None else round(d["arcmin"], 2),
                                 "from": local_hm(times[d["from"]]), "to": local_hm(times[d["to"]]), "from_index": d["from"],
+                                "over": d["px"] > lim["qc_drift_px"],
                                 "to_index": d["to"]} for d in drifts], "most_px": round(moves["most"], 1)}
     # star size and shape
     hv = [v for v in hfr if v is not None]
@@ -1616,7 +1622,7 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
         verdict = BAD
     elif (not clouds_judged or judged_share < 0.8 or pct > lim["qc_marginal_pct"]
           or 100.0 * noff / n > lim["qc_marginal_pct"] or 100.0 * nover / n > lim["qc_marginal_pct"]
-          or drifts or res.get("target_may_be_off")):  # 1.4.2 (#12)
+          or drifted or res.get("target_may_be_off")):  # 1.4.2 (#12)
         verdict = MARGINAL
     else:
         verdict = OK
@@ -1662,7 +1668,7 @@ def summary(res: dict, runs, times) -> str:
         if nc and res["cloud_pct"] > lim["qc_marginal_pct"]:
             return (f"Cloud came and went: {nc} of {n} frames lost {lost}" + (f" (mostly {span})" if span else "") +
                     ". Worth reducing; expect larger error bars than on a clear night.")
-        drifts = (res.get("field") or {}).get("drifts") or []
+        drifts = [d for d in (res.get("field") or {}).get("drifts") or [] if d["over"]]
         cared = 100.0 * max(res["n_off"], res["n_over"]) / n > lim["qc_marginal_pct"]
         if not cared and (drifts or res.get("target_may_be_off")):     # 1.4.2 (#12)
             head = f"Mostly clear ({nc} of {n} frames lost {lost})" if nc else "Clear all run"

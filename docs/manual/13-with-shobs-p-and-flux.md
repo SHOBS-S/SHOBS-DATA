@@ -25,7 +25,7 @@ matches names, chapter 4) for the night the block was planned on, and in it the 
 folder is preferred to a MicroObservatory one of the same night (`4Dec26` before `4Dec26 MOBS`). Every night-folder
 style is understood, the ones named by hand too (chapter 3). With no library, or no such night, SHOBS-SCHED asks as it
 always did. It looks right under the target's folder only: for a night in a camera folder (*MC* or *MM*, chapter 10) it
-asks too.
+asks too. A Las Cumbres Observatory run of that night (the *LCO* folder) is never filled in: it is not your own telescope's.
 
 ## A night's quality check
 
@@ -47,7 +47,8 @@ judges the night itself, in its clear (photometric) stretches; no frame is left 
 
 A frame counts as checked only when its folder, name and size all match the frame the check looked at, so a frame
 copied in later with a repeated name, or a frame in another folder of the night with the same name, is never taken
-for a checked one. The night's lights may sit in a folder named Lights, Light or Science (or one such as **Lights
+for a checked one. From 1.4.2 this works for a Las Cumbres Observatory run too (`.fits.fz` frames in **Lights**, or in the `raw`
+folder of a run you filed by hand), once SHOBS-P and SHOBS-FLUX carry link version 1.3.0. The night's lights may sit in a folder named Lights, Light or Science (or one such as **Lights
 post-flip**), or one or two folders inside it.
 
 A results file that can't be used is named as such and never acted on: a damaged file, one written by a newer
@@ -63,7 +64,7 @@ The verdict's words are the same in all three programs (1.1.0): *worth reducing*
 The reading is done by one small file, `shobs_data_link.py`, which every SHOBS program carries. All the files the four
 programs share (this one, the camera-profile file, the new-version check and the setup and start files) now come from
 one master, and each program's `shared_manifest.json` lists the exact copy it was built with; the self-test's last
-section checks them (chapter 2). SHOBS-DATA 1.2.0 carries link version 1.2.1 (build kit 1.0.5): plain verdict words, and more
+section checks them (chapter 2). SHOBS-DATA 1.4.2 carries link version 1.3.0 (Las Cumbres Observatory runs; build kit 1.0.5 for the rest). Version 1.2.1 gave: plain verdict words, and more
 night-folder and target names understood (1.2.1: fixes for MicroObservatory folder names with underscores, planet
 names followed by punctuation, and survey transient names such as ASASSN). A program built with an older copy (SHOBS-FLUX 1.2.0 carries 1.0.0)
 works the same with SHOBS-DATA 1.2.0: it calls only what its own copy has, and the results file is unchanged

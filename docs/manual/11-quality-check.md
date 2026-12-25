@@ -4,8 +4,8 @@ The **Quality check** page looks at every light frame of the nights you pick, **
 you whether each night is worth the time:
 
 - **Worth reducing**: clear enough, nothing else wrong.
-- **Marginal**: usable, but cloud came and went (or the target was off the frame or too bright on some frames).
-  Expect larger error bars than on a clear night.
+- **Marginal**: usable, but cloud came and went (or the target was off the frame or too bright on some frames, or the field
+  drifted across the chip). Expect larger error bars than on a clear night.
 - **Not worth reducing**: cloud most of the run, too few usable frames, or no stars on any frame.
 
 The verdict is a plain word in its own color (green, orange, red), the same words SHOBS-P and SHOBS-FLUX show
@@ -107,11 +107,13 @@ The right side shows the selected night:
   | *Of M frames, the target is off the frame on N (and at or over the linear limit on N). Worth reducing with care.* | Marginal |
   | *Clouds judged on only N of M frames (see the notes). Look at the frames before reducing.* | Marginal |
   | *Clouds could not be judged (too few stars matched from frame to frame). Look at the frames before reducing.* | Marginal |
+  | *Clear all run, but the field drifted 1,232 px (5.5′) from 21:09. Check that the comp and check stars stay on the frame.* (1.4.2) | Marginal |
+  | *Clear all run, but the target may be off the frames. Look at one frame before reducing.* (1.4.2) | Marginal |
   | *Cloud most of the run: N of M frames lost 0.5 mag or more of starlight (mostly …). Not worth reducing.* | Not worth reducing |
   | *Only N of M frames are usable (the minimum is 3): N cloud-hit, N with the target off the frame, … Not worth reducing.* | Not worth reducing |
   | *A short run: N frames, fewer than the N usable frames set as the minimum (Settings). Not worth reducing.* (only when you raised the minimum) | Not worth reducing |
   | *No stars on any frame: overcast, or the frames are not of the sky. Not worth reducing.* | Not worth reducing |
-- **Four plots on one time axis**:
+- **Five plots on one time axis**:
   - **Starlight lost**, in magnitudes against the night's clearest frames, with the cloud-hit line dashed.
   - **Sky level**, in ADU. On exposures under 5 s the strip says *Not judged*: such short frames show only the bias
     level, not the sky.
@@ -120,6 +122,8 @@ The right side shows the selected night:
     to the largest star size of the night, unit and all, as the table's *(all …)* does. SHOBS-FLUX and SHOBS-P give
     star size as **FWHM** (full width at half maximum), which is about **2 × HFR** for the same stars; a line under
     the plots says so (it wraps to the width of the page).
+  - **Field position** (1.4.2), how far the field is from where it began, in pixels, with the drift limit dashed and a drift
+    shaded. It starts again from zero after a meridian flip or a recenter.
   - **Target peak**, the target's brightest raw pixel (a lone hot pixel left out), with the linear limit dashed.
 
   Cloud-hit frames are shaded orange in every strip; gray spans are gaps with no frames. A frame with too few stars
@@ -128,8 +132,8 @@ The right side shows the selected night:
   is narrow; on a night when the clock changed (the end of daylight saving) it names both zones (*UTC−4 to UTC−5*)
   and the hour ticks follow the clock (00:00, 01:00, 01:00, 02:00). On a long span the ticks are every few hours or
   days. The graph is drawn with the clock of the computer you view it on.
-- **The checks table**: one line per check (Clouds, Sky level, Target on the frame, Target brightness, Star size, Star
-  shape, Gaps, Frames). Hover over a line to read all of it. Every time in it (the Frames span, the worst cloud-hit
+- **The checks table**: one line per check (Clouds, Sky level, Target on the frame, Target brightness, Field
+  position, Star size, Star shape, Gaps, Frames). Hover over a line to read all of it. Every time in it (the Frames span, the worst cloud-hit
   frame, gaps, the target leaving the frame) is your computer's local time: the Frames line says so
   (*210 lights, 0.75 s, 18:49–20:44 local time (UTC−5)*; *(UTC−4 to UTC−5)* on a night the clock changed), and so
   does the line under the Notes (*Times are local
@@ -180,6 +184,9 @@ a pointing of their own (before or after a recenter), too few there to judge: �
 both); with filters taking turns it names the filter (*… in a filter with too few
 frames at that pointing to judge …*).
 
+Las Cumbres Observatory's raw frames (`.fits.fz`) are checked like any other (1.4.2), without the strip at their edges that holds no
+sky. They carry no plate solution.
+
 When at least half the frames carry a plate solution the night is matched on the sky, and a frame without one is left
 out of the cloud check (a plain note says how many). Otherwise the whole night is matched by the frames' shift on the
 chip, and a meridian flip is found by the stars matching only when turned half a turn. The night's reference is the
@@ -214,9 +221,24 @@ checks say *Not judged* and why. That is never a fault of the night.
 
 ![A MicroObservatory night with no plate solution (WASP-43)](images/11-quality-mobs.png)
 
+**Pointing that wanders** (1.4.2). Some mounts write a position that moves while the telescope holds still: on 19Dec26 the headers
+moved 25′ over a run in which the stars moved 0.6′. When the headers' pointing moves over 3′ more than twice what the stars do, it is not used:
+*The headers' pointing can't be relied on: it moves 25′ over the run while the stars move 0.6′. Whether the target is on the
+frames can't be told from it: look at one before reducing.* When the pointing can be believed and is farther from the target
+than the frame reaches, the night is Marginal and the headline says the target may be off the frames.
+
+**Field position** (1.4.2). The same stars are followed from frame to frame, so it needs no plate solution and no list of comp
+stars. *Held within 39 px (11″)* is a steady night. A drift over 50 px is given with its size, when it began and ended, and its speed:
+*Drifted 1,232 px (5.5′) from 21:09 to 22:11, about 20 px a minute* (20Dec26, when the mount's link failed; every star stayed round,
+so nothing else showed it). Past the Settings limit (250 px) the night is Marginal and a note says from when to leave frames out,
+since stars near the edge may be gone. A slower creep is ordinary (175 px over 2Dec26) and is only said on this line. A meridian
+flip is not drift, nor is one jump between two steady stretches (*a recenter, or a guiding jump*), which gets a plain note.
+
 **Star size and shape.** The half-flux radius of the brightest unsaturated stars, and their elongation (long ÷ short
 axis). Frames whose stars grow past the Settings share are noted (focus drift, dew or seeing). Stretched stars are
-noted too (tracking or wind). When the stars are **defocused on purpose** (donuts, as on the HD 219134 campaign), the
+noted too (tracking or wind). From 1.4.2 cloud-hit frames are left out of both, as is a shape measured on fewer than three stars or
+past 10 × round: under thick cloud it was noise that was measured, not stars. With fewer than three clear frames the line says
+*Not judged*. When the stars are **defocused on purpose** (donuts, as on the HD 219134 campaign), the
 shape is not judged.
 
 **Gaps.** Any wait longer than the Settings gap from the end of one exposure to the start of the next is listed (so
@@ -229,7 +251,8 @@ named **the meridian flip**.
   target on it, and is under the linear limit. A short clear run (3 frames for an AAVSO point, 12 long exposures) is
   worth reducing: until 1.1.0 the minimum was 20, which turned every short run away.
 - **Marginal** when the cloud-hit share is over the *Marginal* share (20%), the target is off the frame or over the
-  linear limit on more than that share, fewer than 80% of the frames could be judged for clouds, or the clouds could
+  linear limit on more than that share, the field drifted past the Settings limit (250 px), the headers point farther from the
+  target than the frame reaches, fewer than 80% of the frames could be judged for clouds, or the clouds could
   not be judged at all (too few stars matched from frame to frame).
 - **Worth reducing** otherwise.
 
