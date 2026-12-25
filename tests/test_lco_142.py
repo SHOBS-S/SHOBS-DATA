@@ -331,3 +331,37 @@ def test_a_run_already_filed_can_be_ticked_by_hand(app, world):                 
     for i in pg.tree.get_children():
         pg.set_tick(i, True)
     assert len(pg.plan.ticked()) == 12
+
+
+# ---- Fable's review of 1.4.2 --------------------------------------------------------------------------------------------
+def test_d142_1_a_new_run_sharing_bias_with_a_filed_one_stays_ticked(app, world):    # noqa: F811
+    import data_app
+    src, lib = world
+    by_hand(lib)
+    a_run(src)
+    put(src / "raw", SQ31, "20261220", 300, when="2026-12-21T02:20:27")
+    put(src / "bias", SQ31, "20261219", 9, "BIAS", "2026-12-20T14:55:00")                    # serves both nights
+    pg = next(p for p in app.pages if isinstance(p, data_app.IngestPage))
+    pg.scanned_done(scan(src, lib), None)
+    assert [(g.night.day, g.on) for g in pg.plan.groups] == [(19, False), (20, True)]
+    pg.set_tick(next(i for i in pg.rows if pg.rows[i][0].night.day == 20 and pg.rows[i][1] is None), False)
+    pg.set_tick(next(i for i in pg.rows if pg.rows[i][0].night.day == 19 and pg.rows[i][1] is None), True)
+    assert not any(("p", f.path) in pg.unticked for f in pg.plan.groups[0].frames if f.kind == "light")
+
+
+@pytest.mark.parametrize("name", ["19Dec26", "19Dec26 TOI-1469", "2026-12-19"])
+def test_d142_2_a_run_filed_by_hand_under_its_date_is_seen(world, name):
+    src, lib = world
+    d = by_hand(lib, name)
+    a_run(src)
+    g, = scan(src, lib).groups
+    assert not g.on and g.filed == str(d / "raw")
+
+
+def test_d142_7_your_site_never_dates_an_lco_frame(world):
+    from datetime import datetime
+    src, lib = world
+    synth.frame(str(src / "L.fit"), "light", datetime(2026, 12, 20, 1), "HD219134", 348.32, 57.17)
+    put(src, dict(SQ31, LONGITUD="N/A"), "20261225", 5, when="2026-12-20T02:20:27", **{"DAY-OBS": "20261218"})
+    g = next(g for g in scan(src, lib).groups if g.lco)
+    assert g.night == date(2026, 12, 18)

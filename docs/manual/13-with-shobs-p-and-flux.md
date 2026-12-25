@@ -64,7 +64,7 @@ The verdict's words are the same in all three programs (1.1.0): *worth reducing*
 The reading is done by one small file, `shobs_data_link.py`, which every SHOBS program carries. All the files the four
 programs share (this one, the camera-profile file, the new-version check and the setup and start files) now come from
 one master, and each program's `shared_manifest.json` lists the exact copy it was built with; the self-test's last
-section checks them (chapter 2). SHOBS-DATA 1.4.2 carries link version 1.3.0 (Las Cumbres Observatory runs; build kit 1.0.5 for the rest). Version 1.2.1 gave: plain verdict words, and more
+section checks them (chapter 2). SHOBS-DATA 1.4.2 carries link version 1.3.0 (Las Cumbres Observatory runs; build kit 1.0.6). Version 1.2.1 gave: plain verdict words, and more
 night-folder and target names understood (1.2.1: fixes for MicroObservatory folder names with underscores, planet
 names followed by punctuation, and survey transient names such as ASASSN). A program built with an older copy (SHOBS-FLUX 1.2.0 carries 1.0.0)
 works the same with SHOBS-DATA 1.2.0: it calls only what its own copy has, and the results file is unchanged

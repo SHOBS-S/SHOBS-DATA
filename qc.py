@@ -1014,7 +1014,8 @@ def field_moves(frames: list, limit_px: float = DRIFT_SAID_PX) -> dict:
     at: list = [None] * n
     run = [0] * n
     jumps = []
-    anchor = None                                     # (frame, its place): the frame the next ones are measured from
+    anchor = None                                     # the frame the next ones are measured from
+    proved, misses = False, 0                         # another frame agreed with it; frames in a row that did not
     r = 0
     for i, f in enumerate(frames):
         run[i] = r
@@ -1032,13 +1033,19 @@ def field_moves(frames: list, limit_px: float = DRIFT_SAID_PX) -> dict:
             r += 1
             run[i] = r
             jumps.append({"i": i, "px": None, "kind": "flip"})
-            at[i], anchor = (0.0, 0.0), i
+            at[i], anchor, proved, misses = (0.0, 0.0), i, False, 0
             continue
-        if s is None:
-            continue                                  # too few stars in common (cloud): the next frame tries again
+        if s is None:                                 # too few stars in common (cloud): the next frame tries again
+            misses += 1
+            if misses >= 3 and not proved:            # Fable D142-5: a bad first frame (trailed, still settling) that
+                at[anchor] = None                     # nothing agrees with never holds up the night
+                at[i], anchor, misses = (0.0, 0.0), i, 0
+            continue
+        proved, misses = True, 0
         at[i] = (at[anchor][0] + s[0], at[anchor][1] + s[1])
         if math.hypot(*s) > 0.1 * min(f["shape"]) or i - anchor >= 20:
             anchor = i                                # far enough that stars are leaving: measure from here on
+    whole, side = list(at), list(run)                 # before the recenters: the field's place on each side of a flip
     # one jump between two steady stretches is a recenter
     got = [i for i in range(n) if at[i] is not None]
     for k in range(1, len(got)):
@@ -1062,25 +1069,41 @@ def field_moves(frames: list, limit_px: float = DRIFT_SAID_PX) -> dict:
                         at[q] = (at[q][0] - base[0], at[q][1] - base[1])
     scale = next((f["scale"] for f in frames if f.get("scale")), None)
     drifts, most = [], 0.0
-    for q in dict.fromkeys(run):
-        idx = [i for i in got if run[i] == q]
-        if len(idx) < 3:
-            continue
-        first = np.median([at[i] for i in idx[:min(5, max(1, len(idx) // 5))]], axis=0)
-        d = [math.hypot(at[i][0] - first[0], at[i][1] - first[1]) for i in idx]
+
+    def farthest(idx, place, q):
+        """(the farthest the field gets from where it began, a drift entry when that is past the limit)."""
+        first = np.median([place[i] for i in idx[:min(5, max(1, len(idx) // 5))]], axis=0)
+        d = [math.hypot(place[i][0] - first[0], place[i][1] - first[1]) for i in idx]
         smooth = [float(np.median(d[max(0, k - 1):k + 2])) for k in range(len(d))]    # one bad match is no drift
         top = max(smooth)
-        most = max(most, top)
         if top <= limit_px:
-            continue
+            return top, None
         k1 = smooth.index(top)
         quiet = max(8.0, 0.02 * top)
         k0 = max([k for k in range(k1) if smooth[k] <= quiet], default=0)
         a, b = idx[k0], idx[k1]
         ta, tb = frames[a]["time"], frames[b]["time"]
         mins = (tb - ta).total_seconds() / 60 if ta and tb else None
-        drifts.append({"run": q, "px": top, "arcmin": top * scale / 60 if scale else None, "from": a, "to": b,
-                       "rate": top / mins if mins else None})
+        return top, {"run": q, "px": top, "arcmin": top * scale / 60 if scale else None, "from": a, "to": b,
+                     "rate": top / mins if mins else None, "steps": 0}
+    for q in dict.fromkeys(run):
+        idx = [i for i in got if run[i] == q]
+        if len(idx) >= 3:
+            top, d = farthest(idx, at, q)
+            most = max(most, top)
+            if d:
+                drifts.append(d)
+    for q in dict.fromkeys(side):                     # Fable D142-4: a field walking away in steps is a drift too (three
+        idx = [i for i in got if side[i] == q]        # jumps or more; one or two are recenters, dithering comes back)
+        steps = [j for j in jumps if j["kind"] == "recenter" and side[j["i"]] == q]
+        if len(steps) < 3 or len(idx) < 3:
+            continue
+        top, d = farthest(idx, whole, q)
+        if d and top > 2 * max(j["px"] for j in steps):
+            runs = {run[i] for i in idx}
+            drifts = [x for x in drifts if x["run"] not in runs] + [dict(d, steps=len(steps))]
+            for j in steps:
+                j["kind"] = "step"
     jumps.sort(key=lambda x: x["i"])
     return {"at": at, "run": run, "drifts": drifts, "jumps": jumps, "most": most, "judged": len(got), "scale": scale}
 
@@ -1528,7 +1551,8 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
             t0, t1 = local_hm(times[d["from"]]), local_hm(times[d["to"]])
             rate = f", about {d['rate']:.2g} px a minute" if d["rate"] and d["rate"] < 10 else \
                 f", about {d['rate']:.0f} px a minute" if d["rate"] else ""
-            words.append(f"{_px_words(d['px'], scale)} from {t0} to {t1}{rate}")
+            words.append(f"{_px_words(d['px'], scale)} from {t0} to {t1}"
+                         + (f", in {d['steps']} steps" if d["steps"] else rate))
         worst = max(drifts, key=lambda d: d["px"])
         drifted = worst["px"] > lim["qc_drift_px"]
         chk.append(["Field position", "Drifted " + "; ".join(words) + ("" if drifted else
@@ -1539,8 +1563,15 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
                      f"{local_hm(times[worst['from']])}.")
     else:
         chk.append(["Field position", f"Held within {_px_words(max(moves['most'], 1.0), scale)}"])
-    for j in moves["jumps"]:
-        if j["kind"] == "recenter":
+    again = [j for j in moves["jumps"] if j["kind"] == "recenter"]
+    if again and not drifts and moves["judged"] >= 3:
+        chk[-1][1] += f", apart from {_nof(len(again), 'jump')}: see Notes"
+    if len(again) >= 3:                               # Fable D142-4: dithering is one note, not one per jump
+        notes.append(f"The field moved at once {len(again)} times, by up to {_px_words(max(j['px'] for j in again), scale)} "
+                     f"({local_hm(times[again[0]['i']])}–{local_hm(times[again[-1]['i']])}: dithering, recenters or guiding "
+                     "jumps): not counted as drift.")
+    else:
+        for j in again:
             notes.append(f"The field moved {_px_words(j['px'], scale)} at once at {local_hm(times[j['i']])} (a recenter, or a "
                          "guiding jump): not counted as drift.")
     if any(j["kind"] == "flip" for j in moves["jumps"]) and not drifts and chk[-1][0] == "Field position":
@@ -1573,7 +1604,9 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
             g = _span_words(_runs(grown), times, n_min=2)
             notes.append(f"Stars grew on {_nof(ng, 'frame')}{' (' + g + ')' if g else ''}: focus drift, dew or "
                          "seeing.")
-        if not donut:
+        if not donut and not any(v is not None for v in elong):     # Fable D142-6
+            chk.append(["Star shape", f"Not judged: fewer than {SHAPE_STARS} stars on a frame to measure it on"])
+        elif not donut:
             ev = [v for v in elong if v is not None]
             if ev:
                 ne = sum(v > lim["qc_elong"] for v in ev)
@@ -1659,34 +1692,41 @@ def summary(res: dict, runs, times) -> str:
         return (f"Only {nu} of {n} frames are usable (the minimum is {lim['qc_min_usable']})"
                 + (": " + ", ".join(why) if why else "") + ". Not worth reducing.")
     if res["verdict"] == MARGINAL:
+        drifts = [d for d in (res.get("field") or {}).get("drifts") or [] if d["over"]]
+        may_be_off = bool(res.get("target_may_be_off"))
+        said = []                                     # 1.4.2 (#12): said whatever else is wrong with the night (Fable
+        if drifts:                                    # D142-3), so the headline never contradicts a note
+            d = max(drifts, key=lambda x: x["px"])
+            said.append(f"the field drifted {d['px']:,.0f} px" + (f" ({d['arcmin']:.1f}′)" if d["arcmin"] and
+                                                                  d["arcmin"] >= 0.5 else "") + f" from {d['from']}")
+        if may_be_off:
+            said.append("the target may be off the frames")
+        also_ = " and ".join(said)
+        look = "Look at one frame before reducing." if may_be_off else \
+            "Check that the comp and check stars stay on the frame."
         if not res["clouds_judged"]:
-            return "Clouds could not be judged (too few stars matched from frame to frame). Look at the frames before " \
-                   "reducing."
+            return "Clouds could not be judged (too few stars matched from frame to frame)" + \
+                (f", and {also_}" if said else "") + ". Look at the frames before reducing."
         if res.get("n_cloud_judged", n) < 0.8 * n and not (nc and res["cloud_pct"] > lim["qc_marginal_pct"]):
-            return (f"Clouds judged on only {res['n_cloud_judged']} of {n} frames (see the notes). Look at the "
-                    "frames before reducing.")
+            return (f"Clouds judged on only {res['n_cloud_judged']} of {n} frames (see the notes)"
+                    + (f", and {also_}" if said else "") + ". Look at the frames before reducing.")
         if nc and res["cloud_pct"] > lim["qc_marginal_pct"]:
+            if said:
+                return (f"Cloud came and went: {nc} of {n} frames lost {lost}" + (f" (mostly {span})" if span else "")
+                        + f", and {also_}. {look}")
             return (f"Cloud came and went: {nc} of {n} frames lost {lost}" + (f" (mostly {span})" if span else "") +
                     ". Worth reducing; expect larger error bars than on a clear night.")
-        drifts = [d for d in (res.get("field") or {}).get("drifts") or [] if d["over"]]
         cared = 100.0 * max(res["n_off"], res["n_over"]) / n > lim["qc_marginal_pct"]
-        if not cared and (drifts or res.get("target_may_be_off")):     # 1.4.2 (#12)
+        if said and not cared:
             head = f"Mostly clear ({nc} of {n} frames lost {lost})" if nc else "Clear all run"
-            said = []
-            if drifts:
-                d = max(drifts, key=lambda x: x["px"])
-                said.append(f"the field drifted {d['px']:,.0f} px" + (f" ({d['arcmin']:.1f}′)" if d["arcmin"] and
-                                                                      d["arcmin"] >= 0.5 else "") + f" from {d['from']}")
-            if res.get("target_may_be_off"):
-                said.append("the target may be off the frames")
-            tail_ = "Look at one frame before reducing." if res.get("target_may_be_off") else \
-                "Check that the comp and check stars stay on the frame."
-            return f"{head}, but {' and '.join(said)}. {tail_}"
+            return f"{head}, but {also_}. {look}"
         parts = []
         if res["n_off"]:
             parts.append(f"the target is off the frame on {res['n_off']}")
         if res["n_over"]:
             parts.append(f"at or over the linear limit on {res['n_over']}")
+        if said:
+            return f"Of {n} frames, " + " and ".join(parts) + f"; {also_}. {look}"
         return f"Of {n} frames, " + " and ".join(parts) + ". Worth reducing with care."
     if nc:
         return f"Mostly clear: {nc} of {n} frames lost {lost}."

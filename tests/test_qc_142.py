@@ -158,3 +158,52 @@ def test_a_1m_raw_frame_in_pieces_is_not_checked(tmp_path):
     p = lco_sample.write(str(tmp_path / "lsc1m005-fa15-e00.fits.fz"), pieces=4)
     with pytest.raises(qc.NotChecked):
         qc.check([p], "T", {}, ask=no_simbad)
+
+
+# ---- Fable's review of 1.4.2 --------------------------------------------------------------------------------------------
+def moves(track, limit=50.0, bad=()):
+    """field_moves on bare star lists: the field at track(i)."""
+    fr = []
+    for i in range(100):
+        dx, dy = track(i)
+        xy = np.random.default_rng(1000 + i).uniform(0, 4000, (40, 2)) if i in bad else XY[:40] * 5 + (dx, dy)
+        fr.append({"stars": [{"x": x, "y": y, "sat": False} for x, y in xy], "shape": (4000, 6000), "scale": 0.27,
+                   "time": T0 + timedelta(minutes=i)})
+    return qc.field_moves(fr, limit)
+
+
+def test_d142_4_a_field_walking_away_in_steps_is_a_drift():
+    m = moves(lambda i: (40.0 * (i // 6), 0.0))
+    d, = m["drifts"]
+    assert d["steps"] >= 10 and d["px"] > 550 and not [j for j in m["jumps"] if j["kind"] == "recenter"]
+    assert not moves(lambda i: ((40.0, 0.0) if i // 5 % 2 else (0.0, 0.0)))["drifts"]        # dithering comes back
+    one = moves(lambda i: (600.0, 0.0) if i >= 50 else (0.0, 0.0))
+    assert not one["drifts"] and [j["kind"] for j in one["jumps"]] == ["recenter"]
+
+
+def test_d142_4_dithering_is_one_note(tmp_path):
+    r = qc.check(night(tmp_path, move=lambda i: (40, 0) if i // 5 % 2 else (0, 0)), "T", {}, ask=no_simbad)
+    assert sum("moved at once" in n for n in r["notes"]) == 1 and r["verdict"] == qc.OK
+    assert "apart from 7 jumps" in words(r, "Field position")
+
+
+def test_d142_5_a_bad_first_frame_does_not_hold_up_the_night():
+    m = moves(lambda i: (0.0, 0.0), bad=(0,))
+    assert m["judged"] >= 96 and not m["drifts"] and not m["jumps"]
+
+
+@pytest.mark.parametrize("more, want", [
+    (dict(n_cloud=30, cloud_pct=30.0), "Cloud came and went"), (dict(n_over=30), "linear limit on 30"),
+    (dict(clouds_judged=False), "could not be judged"), (dict(n_cloud_judged=40), "only 40 of 100")])
+def test_d142_3_the_headline_always_says_the_target_may_be_off(more, want):
+    res = dict(n_frames=100, n_cloud=0, n_usable=70, cloud_pct=0.0, n_off=0, n_over=0, clouds_judged=True, starless=False,
+               n_cloud_judged=100, verdict=qc.MARGINAL, limits=qc.limits({}), target_may_be_off=True, field={"drifts": []})
+    res.update(more)
+    s = qc.summary(res, [], [])
+    assert want in s and "the target may be off the frames" in s and "Worth reducing" not in s
+
+
+def test_d142_6_a_shape_that_cannot_be_told_says_so(tmp_path, monkeypatch):
+    monkeypatch.setattr(qc, "SHAPE_STARS", 1000)
+    r = qc.check(night(tmp_path, n=6), "T", {}, ask=no_simbad)
+    assert words(r, "Star shape").startswith("Not judged")

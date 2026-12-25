@@ -109,6 +109,7 @@ The right side shows the selected night:
   | *Clouds could not be judged (too few stars matched from frame to frame). Look at the frames before reducing.* | Marginal |
   | *Clear all run, but the field drifted 1,232 px (5.5′) from 21:09. Check that the comp and check stars stay on the frame.* (1.4.2) | Marginal |
   | *Clear all run, but the target may be off the frames. Look at one frame before reducing.* (1.4.2) | Marginal |
+  | *Cloud came and went: … (mostly …), and the field drifted … from …* (or *and the target may be off the frames*; any other Marginal sentence says it the same way) (1.4.2) | Marginal |
   | *Cloud most of the run: N of M frames lost 0.5 mag or more of starlight (mostly …). Not worth reducing.* | Not worth reducing |
   | *Only N of M frames are usable (the minimum is 3): N cloud-hit, N with the target off the frame, … Not worth reducing.* | Not worth reducing |
   | *A short run: N frames, fewer than the N usable frames set as the minimum (Settings). Not worth reducing.* (only when you raised the minimum) | Not worth reducing |
@@ -232,7 +233,8 @@ stars. *Held within 39 px (11″)* is a steady night. A drift over 50 px is give
 *Drifted 1,232 px (5.5′) from 21:09 to 22:11, about 20 px a minute* (20Dec26, when the mount's link failed; every star stayed round,
 so nothing else showed it). Past the Settings limit (250 px) the night is Marginal and a note says from when to leave frames out,
 since stars near the edge may be gone. A slower creep is ordinary (175 px over 2Dec26) and is only said on this line. A meridian
-flip is not drift, nor is one jump between two steady stretches (*a recenter, or a guiding jump*), which gets a plain note.
+flip is not drift, nor is one jump between two steady stretches (*a recenter, or a guiding jump*), which gets a plain note. Three jumps
+or more share one note (dithering). When they add up to the field walking away, it is a drift: *Drifted 960 px (4.3′) from …, in 16 steps*.
 
 **Star size and shape.** The half-flux radius of the brightest unsaturated stars, and their elongation (long ÷ short
 axis). Frames whose stars grow past the Settings share are noted (focus drift, dew or seeing). Stretched stars are

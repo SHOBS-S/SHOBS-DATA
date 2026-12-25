@@ -117,11 +117,12 @@ def scope_folder(target_dir: str, scope) -> str:
 
 
 def already_filed(folder: str, names: set, but: str) -> str:
-    """A folder under the telescope's own that already holds one of these lights, other than the one they would go to (a
-    run filed by hand before SHOBS-DATA took LCO frames); '' when none does."""
-    skip = os.path.normcase(os.path.normpath(but))
+    """A folder under the telescope's own that already holds one of these lights, other than the Lights folder they would go to
+    (a run filed by hand before SHOBS-DATA took LCO frames); '' when none does."""
+    own = {os.path.normcase(os.path.normpath(os.path.join(but, d)))
+           for d in ("Lights", "Flats", "Bias", "Darks", DUSK_DIR, REDUCED_DIR)}     # what an earlier ingest put there
     for root, dirs, files in os.walk(folder):
-        if os.path.normcase(os.path.normpath(root)).startswith(skip):
+        if os.path.normcase(os.path.normpath(root)) in own:
             dirs[:] = []
             continue
         dirs.sort()

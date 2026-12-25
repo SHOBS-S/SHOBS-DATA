@@ -1537,10 +1537,10 @@ class IngestPage:
                 plan.set_work(g, w)
             # and so do the ticks: a row is unticked when any of its own frames was (lights moved between rows by
             # a name fix never slip into a ticked row); a flat set by its target, night and focus
-            if any(("p", f.path) in self.unticked for f in g.frames):
+            if any(("p", f.path) in self.unticked for f in self.own_frames(g, g.frames)):
                 g.on = False
             if g.filed:                                  # 1.4.2 (#15): in the library already: starts unticked
-                self.unticked |= {("p", f.path) for f in g.frames} | {self.row_key(g, st) for st in
+                self.unticked |= {("p", f.path) for f in self.own_frames(g, g.frames)} | {self.row_key(g, st) for st in
                                                                       ingest.flat_sets(g.flats)}
             if g.kind == "target":
                 g.flats_off = {st.key for st in ingest.flat_sets(g.flats) if self.row_key(g, st) in self.unticked}
@@ -1580,6 +1580,12 @@ class IngestPage:
 
     # -- the Copy tick-boxes (John, 1 Dec 2026)
     @staticmethod
+    def own_frames(g, frames) -> list:
+        """The frames that say which row was unticked: an LCO run's lights only, since the same bias and darks may go with
+        another run too (Fable D142-1)."""
+        return [f for f in frames if f.kind == "light"] if g.lco else list(frames)
+
+    @staticmethod
     def row_key(g, st) -> tuple:
         return ("set", g.label, g.night) + tuple(st.key)
 
@@ -1595,7 +1601,7 @@ class IngestPage:
         else:
             g.flats_off.add(st.key)
         if st is None:
-            keys = {("p", f.path) for f in g.view()[0]}
+            keys = {("p", f.path) for f in self.own_frames(g, g.view()[0])}
             self.unticked = (self.unticked | keys) if not on else (self.unticked - keys)
         else:
             k = self.row_key(g, st)

@@ -891,7 +891,7 @@ def scan(source: str, library: str, style: str = "start", step=None, ask_vsx=Non
         site = max(set(lons), key=lons.count)
         plan.site = site
         for f in frames:
-            if f.sitelong is None and not f.date_only:
+            if f.sitelong is None and not f.date_only and not f.lco:
                 f.night = night_of(f.when, site)
     frames = lco_ingest.drop_same(frames, plan.skipped)   # 1.4.2 (#15)
     try:
