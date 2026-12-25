@@ -481,3 +481,12 @@ def test_d142_19_reduced_frames_beside_a_hand_filed_raw_run_say_so(world):
     reduced(src)
     plan = scan(src, lib)
     assert not plan.groups[0].on and any(n.startswith("The raw frames of the Texas sq31 run") for n in plan.notes)
+
+
+def test_d142_23_the_copy_itself_refuses_a_blocked_run(world):
+    src, lib = world
+    reduced(src.parent / "first")
+    ingest.run(scan(src.parent / "first", lib))
+    a_run(src)
+    r = ingest.run(scan(src, lib))                                                 # without the window's ticks
+    assert r.copied == 0 and not r.verified_sources and all("-e91" in n for n in light_names(lib))

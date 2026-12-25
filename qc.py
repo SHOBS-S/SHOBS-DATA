@@ -1056,7 +1056,10 @@ def field_moves(frames: list, limit_px: float = DRIFT_SAID_PX) -> dict:
             back = compare(before[0], i)              # is the field before it back (a cloud passed)?
             if back is not None:
                 s = back
-                forget(before[3], before[2])
+                if trying:
+                    forget(before[3], before[2])
+                else:                                 # a real field in between: the telescope came back
+                    jumps.append({"i": i, "px": None, "kind": "moved"})
                 anchor, proved, r = before[:3]
                 before, agree, run[i] = None, 3, r
             elif trying:
@@ -1074,9 +1077,18 @@ def field_moves(frames: list, limit_px: float = DRIFT_SAID_PX) -> dict:
                 at[i], anchor, proved, misses, agree = (0.0, 0.0), i, False, 0, 0
             continue
         misses = 0
-        agree += 1
-        if before is not None and agree == 3:         # three frames agree with the newer field: it is real
-            if before[1]:
+        # marks that stay on the chip under cloud are far fewer than a field's stars: they never prove a new field, and
+        # give way to one without a word (Fable D142-17)
+        here, was = len(_stars_xy(f)), len(_stars_xy(frames[before[0]])) if before is not None else 0
+        if not (trying and before is not None and before[1] and here < 0.5 * was):
+            agree += 1
+        if before is not None and agree == 3 and trying:   # three frames agree with the newer field: it is real
+            if before[1] and was < 0.5 * here:
+                for q in range(before[3]):
+                    if run[q] == before[2]:
+                        at[q] = None
+                before = None
+            elif before[1]:
                 jumps.append({"i": before[3], "px": None, "kind": "moved"})
             else:
                 at[before[0]] = None                  # nothing ever agreed with the first one
@@ -1105,12 +1117,13 @@ def field_moves(frames: list, limit_px: float = DRIFT_SAID_PX) -> dict:
             continue
         near = [q for q in range(max(1, k - 4), min(len(got), k + 5)) if q != k and run[got[q]] == run[got[q - 1]]]
         others = [math.hypot(at[got[q]][0] - at[got[q - 1]][0], at[got[q]][1] - at[got[q - 1]][1]) for q in near]
-        # what the field's own slow drift adds up to over the frames missing in between (cloud, a gap) is no jump
+        # what the field's own slow drift adds up to over the frames cloud took in between is no jump
         # (from the calm steps only: the next dither is not drift, Fable D142-15)
         calm = [q for q, o in zip(near, others) if o <= max(20.0, 0.5 * limit_px)]
         span = sum(_wait(frames, got[q - 1], got[q]) for q in calm) or 1.0
         drift = math.hypot(sum(at[got[q]][0] - at[got[q - 1]][0] for q in calm),
                            sum(at[got[q]][1] - at[got[q - 1]][1] for q in calm)) / span * _wait(frames, i, j)
+        drift = drift if j - i > 1 else 0.0           # a pause in shooting is where a recenter happens
         if len(others) >= 2 and max(float(np.median(others)), drift) < 0.2 * step:
             jumps.append({"i": j, "px": step, "kind": "recenter"})
             base = at[j]

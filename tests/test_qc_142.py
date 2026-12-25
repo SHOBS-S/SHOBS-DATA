@@ -271,3 +271,35 @@ def test_d142_18_noise_is_no_field():
         judged += m["judged"] >= 10
         assert not m["drifts"] and not [j for j in m["jumps"] if j["kind"] == "moved"]
     assert judged == 0
+
+
+def fields(which, turn=None):
+    """field_moves on frames each showing one of several star fields: which(i) -> stars."""
+    fr = [{"stars": [{"x": x, "y": y, "sat": False} for x, y in which(i)], "shape": (4000, 6000), "scale": 0.27,
+           "time": T0 + timedelta(minutes=i), **({"rotation": turn(i)} if turn else {})} for i in range(100)]
+    return qc.field_moves(fr, 50.0)
+
+
+A = np.random.default_rng(1).uniform(0, 4000, (40, 2))
+B = np.random.default_rng(2).uniform(0, 4000, (40, 2))
+MARKS = np.random.default_rng(3).uniform(0, 4000, (12, 2))
+
+
+@pytest.mark.parametrize("a, b", [(30, 30), (30, 12), (30, 60)])
+def test_d142_21_there_and_back_is_said_and_both_fields_are_measured(a, b):
+    m = fields(lambda i: B if a <= i < a + b else A)
+    assert m["judged"] >= 100 - 6 and [j["kind"] for j in m["jumps"]] == ["moved", "moved"] and not m["drifts"]
+
+
+@pytest.mark.parametrize("a, b", [(0, 20), (70, 100), (40, 60)])
+def test_d142_22_marks_on_the_chip_are_never_a_field(a, b):
+    m = fields(lambda i: MARKS if a <= i < b else A)
+    assert not m["jumps"] and not m["drifts"] and 0 <= 100 - (b - a) - m["judged"] <= 6   # a new field is tried after six frames
+
+
+def test_a_pause_in_shooting_is_no_drift(tmp_path):
+    """21 Dec 2026: the field crept, the run paused nine minutes, and the telescope was recentered."""
+    paths = night(tmp_path, move=lambda i: (3.0 * min(i, 10), 0) if i < 20 else (120, 0), hdr=lambda i: {
+        "DATE-OBS": (T0 + timedelta(minutes=i + (9 if i >= 20 else 0))).strftime("%Y-%m-%dT%H:%M:%S")})
+    r = qc.check(paths, "T", {"qc_drift_px": 100}, ask=no_simbad)
+    assert r["verdict"] == qc.OK and any("moved 90 px" in n for n in r["notes"])

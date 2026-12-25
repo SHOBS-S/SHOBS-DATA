@@ -4056,6 +4056,9 @@ def run(plan: Plan, step=None, cancel=None, replace: set | None = None, group_do
         if g.kind in ("darks", "bias") and g.old_set and g.label not in replace:
             g.state = "Skipped (old set kept)"
             continue
+        if g.blocked:                                 # 1.4.2: raw and reduced LCO frames never mix, whoever asks
+            g.state = "Left on the source"
+            continue
         for f in g.frames + g.flats:
             todo.append((g, f))
     n = len(todo)
