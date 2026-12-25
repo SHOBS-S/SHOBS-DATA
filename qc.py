@@ -1102,10 +1102,10 @@ def pointing_wander(frames: list, moves: dict) -> tuple[float | None, float | No
             pts.append((ra, dec))
     if len(pts) < 3 or not moves.get("scale") or moves["judged"] < 3:
         return None, None
-    if moves["jumps"]:                                # a flip or a recenter: the pointing may rightly move
+    if any(j["px"] is None for j in moves["jumps"]):  # a flip: how far the field moved there is not known
         return None, None
     far = max(_sep_deg(*pts[0], *p) for p in pts) * 60
-    return far, moves["most"] * moves["scale"] / 60
+    return far, (moves["most"] + sum(j["px"] for j in moves["jumps"])) * moves["scale"] / 60
 
 
 def find_target(fr: dict, place) -> tuple[bool | None, float | None]:
@@ -1536,8 +1536,8 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
         chk.append(["Field position", f"Held within {_px_words(max(moves['most'], 1.0), scale)}"])
     for j in moves["jumps"]:
         if j["kind"] == "recenter":
-            notes.append(f"The field moved {_px_words(j['px'], scale)} at once at {local_hm(times[j['i']])} (a recenter): not "
-                         "counted as drift.")
+            notes.append(f"The field moved {_px_words(j['px'], scale)} at once at {local_hm(times[j['i']])} (a recenter, or a "
+                         "guiding jump): not counted as drift.")
     if any(j["kind"] == "flip" for j in moves["jumps"]) and not drifts and chk[-1][0] == "Field position":
         chk[-1][1] += " on each side of the meridian flip"
     res["field"] = {"drifts": [{"px": round(d["px"], 1), "arcmin": None if d["arcmin"] is None else round(d["arcmin"], 2),

@@ -106,6 +106,13 @@ def test_pointing_that_wanders_while_the_stars_hold_is_not_believed(tmp_path):
     assert "can't be relied on" in words(r, "Target on the frame") and r["verdict"] == qc.OK
 
 
+def test_small_guiding_jumps_do_not_hide_wandering_pointing(tmp_path):
+    """The real 19 Dec night also jumped twice, by 32 and 63 px."""
+    r = qc.check(night(tmp_path, hdr=lambda i: {"RA": 348.7 + 0.013 * i, "DEC": 57.29 - 0.0076 * i},
+                       move=lambda i: (40, 0) if i >= 25 else (0, 0)), "HD 219134", {}, ask=known)
+    assert any("can't be relied on" in n for n in r["notes"]) and any("guiding jump" in n for n in r["notes"])
+
+
 def test_the_headline_never_contradicts_the_note(tmp_path):
     r = qc.check(night(tmp_path, hdr=lambda i: {"RA": 350.0, "DEC": 57.17}), "HD 219134", {}, ask=known)
     assert r["target_may_be_off"] and r["verdict"] == qc.MARGINAL
