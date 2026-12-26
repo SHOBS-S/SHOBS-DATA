@@ -107,7 +107,7 @@ only to tell you off afterwards.
 | *No light frames in … or its Lights folder.* (Add a folder…) | Pick the night's folder or its Lights folder (a folder of only flats, darks or bias has none). |
 | *The library is inside this source: its folders were left out.* | Information only. |
 | *…: Its flats are from the night of 14Nov26 (no lights that night).* | Dawn or daytime flats joined the night next to them (chapter 4). |
-| ⚠ *N frames with no DATE-OBS go to an Undated night folder.* | The capture program did not write the time. |
+| ⚠ *N frames with no DATE-OBS go to an Undated night folder.* | The capture program did not write the time. Only the frames in ticked rows are counted (1.4.2). |
 | ⚠ *Its flats are at another camera angle than its lights.* | The night's only flats do not match its lights' ROTATOR. Check before using them. |
 | ⚠ *This set mixes gains / temperatures / binnings.* | A dark or bias set that is not one setup (chapter 5). |
 | *N lights named for one target but pointing at another are filed by where they point (Fixes… to see or undo).* | Chapter 4, *The checks*. Look at **Fixes…** if you want to file any of them by their name. |

@@ -35,7 +35,8 @@ The Catalog shows nothing about quality. Verdicts are seen only on this page.
    that failed says so (*The library could not be read: …*; the status strip says why, chapter 8). **Show** narrows it to *Not checked* or *Checked* nights.
    **Group by** (1.1.0) puts the nights under a heading, as on the Catalog: **Night** (the default: a heading per
    night, newest first, each target shot that night under it, *2Dec26 · 2 targets*) or **Target** (a heading per
-   target, A to Z, each of its nights under it, *HD219134 · 5 nights*). Folders you added sit under *Added folders
+   target, A to Z, each of its nights under it, *HD219134 · 5 nights*, or *1 night, 3 runs* when several telescopes shot it). A Las Cumbres Observatory run names its telescope (*HD219134 · LCO Tenerife
+   sq32*, 1.4.2). Folders you added sit under *Added folders
    (not in the library)* at the end. A heading's **Quality** column says how many of its nights are checked
    (*1 of 2 checked*; *Reading…* until their results are read). The choice is remembered. **Show** still applies under each heading.
    A night's **Lights** (or *Science*) folder holds lights by where it is, so every frame in it is checked. A night
@@ -116,8 +117,8 @@ The right side shows the selected night:
   | *No stars on any frame: overcast, or the frames are not of the sky. Not worth reducing.* | Not worth reducing |
 - **Five plots on one time axis**:
   - **Starlight lost**, in magnitudes against the night's clearest frames, with the cloud-hit line dashed.
-  - **Sky level**, in ADU. On exposures under 5 s the strip says *Not judged*: such short frames show only the bias
-    level, not the sky.
+  - **Sky level**, in ADU. On exposures under 5 s the strip says *Not judged*: such short frames show little
+    of the sky.
   - **Star size (HFR)**, the half-flux radius, in arcseconds when every frame's pixel scale is known (from its plate
     solution, or from XPIXSZ and FOCALLEN), else in pixels. The strip's range (*2.2 to 4.8″*) runs from the smallest
     to the largest star size of the night, unit and all, as the table's *(all …)* does. SHOBS-FLUX and SHOBS-P give
@@ -243,8 +244,10 @@ leaves under 80% of the frames to measure, the line says so (*judged on 60 of 10
 axis). Frames whose stars grow past the Settings share are noted (focus drift, dew or seeing). Stretched stars are
 noted too (tracking or wind). From 1.4.2 cloud-hit frames are left out of both, as is a shape measured on fewer than three stars or
 past 10 × round: under thick cloud it was noise that was measured, not stars. With fewer than three clear frames the Star size line says
-*Not judged*; with fewer than three stars on every frame the Star shape line does. When the stars are **defocused on purpose** (donuts, as on the HD 219134 campaign), the
-shape is not judged.
+*Not judged*; with fewer than three stars on every frame the Star shape line does. When the stars are **donuts** (defocused, with a
+dark middle, as on the HD 219134 campaign), the Star size line says *Defocused stars (donuts)* and there is no Star
+shape line. When the seeing has filled in the middle, it says *Defocused stars (disks with no dark middle)* (1.4.2), and the shape is
+still judged.
 
 **Gaps.** Any wait longer than the Settings gap from the end of one exposure to the start of the next is listed (so
 back-to-back 15-minute exposures are not gaps). A gap where the field turns about 180° is

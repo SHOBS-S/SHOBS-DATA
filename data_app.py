@@ -1330,6 +1330,8 @@ class IngestPage:
         sb.pack(side=tk.LEFT, fill=tk.Y)
         self.hsb = keep_columns(self.tree, tf, sb)
         style.fit_headings(self.tree)
+        self._gave, self._extra_night = {}, 0           # the room the Night column took from the wide ones (fit_night)
+        self._checks_min = int(self.tree.column("checks", "minwidth"))
         style.HeadingTips(self.tree, {
             "work": "Exoplanet, Variables or Discovery: the folder a new target goes under. Click a target's Work "
                     "to change it.",
@@ -1554,9 +1556,9 @@ class IngestPage:
         src = volume_label(plan.source)
         if plan.groups:
             self.show_count_line()
-            warns = sum(1 for g in plan.groups for c in g.all_checks() if c[1].startswith("⚠")) + \
-                sum(1 for g in plan.groups if g.note.startswith("⚠")) + \
-                sum(1 for n_ in plan.notes if n_.startswith("⚠"))
+            warns = sum(1 for g in plan.groups if g.on for c in g.all_checks() if c[1].startswith("⚠")) + \
+                sum(1 for g in plan.groups if g.on and g.note.startswith("⚠")) + \
+                sum(1 for n_ in plan.notes if n_.startswith("⚠") and n_ != plan.undated_note) + bool(self.undated_line())
             fixed = sum(len(x.paths) for x in plan.fixes if x.on) + sum(x.n for x in plan.type_fixes if x.on)
             extra = (f" ⚠ {warns} to look at (notes below)." if warns else "") + \
                 (f" Fixes: {ingest.nof(fixed, 'frame')}." if fixed else "")
@@ -1703,6 +1705,7 @@ class IngestPage:
                 sid = f"g{i}s{k}"
                 self.rows[sid] = (g, st)
                 self.tree.insert("", tk.END, iid=sid, values=[v[c] for c in COLS])
+        self.fit_night()
 
     def shared_with(self, g, st) -> bool:
         """Another target's ticked flat set holds frames of st (N3: an unticked one does not count)."""
@@ -1751,11 +1754,50 @@ class IngestPage:
         warn = g.note.startswith("⚠") or any(c[1].startswith("⚠") for c in g.all_checks())
         return "Ready (see the note below)" if warn else "Ready"
 
+    def fit_night(self):
+        """The Night column wide enough for its longest row ('16Oct26 (file date)' was cut off: John 26 Dec), and back to
+        its own width when no row needs more. The room comes from Goes to, Target and then Checks, so no sideways bar
+        comes up."""
+        tv = self.tree
+        try:
+            font = tkfont.Font(font=ttk.Style(tv).lookup("Treeview", "font") or "TkDefaultFont")
+            need = max((font.measure(tv.set(i, "night")) for i in tv.get_children()), default=0) + px(tv, 18)
+            more = need - px(tv, 84)
+            wide = ("dest", "target", "checks")
+            if self._gave:                              # first give back what an earlier scan's dates took
+                for c, w in self._gave.items():
+                    tv.column(c, width=int(tv.column(c, "width")) + w)
+                tv.column("night", width=int(tv.column("night", "width")) - sum(self._gave.values()) - self._extra_night)
+                self._gave, self._extra_night = {}, 0
+            tv.column("checks", minwidth=self._checks_min)
+            if more <= 0:
+                return
+            tv.column("night", width=int(tv.column("night", "width")) + more)
+            tv.column("checks", minwidth=px(tv, 165))       # the last to give, and only while a date needs the room
+            for c in wide:
+                w = int(tv.column(c, "width"))
+                give = min(more, max(0, w - int(tv.column(c, "minwidth"))))
+                tv.column(c, width=w - give)
+                self._gave[c] = give
+                more -= give
+            self._extra_night = more                    # a window too small for them all: the sideways bar shows
+        except tk.TclError:
+            pass
+
+    def undated_line(self) -> str:
+        """The warning on undated frames, for the ticked ones only (John 26 Dec: the others go nowhere)."""
+        p = self.plan
+        n = sum(1 for f in p.ticked_unique().values() if f.night is None
+                and (f.precal or f.kind in ("light", "flat", "darkflat"))) if p and p.undated_note else 0
+        return ingest.undated_words(n) if n else ""
+
     def show_notes(self):
         p = self.plan
         lines = []
         if p:
-            lines += p.notes
+            lines += [x for x in p.notes if x != p.undated_note]
+            if self.undated_line():
+                lines.append(self.undated_line())
             new_said = set()
             for g in p.groups:
                 if not g.on:                             # (a blocked LCO run has its own note above)
@@ -3805,10 +3847,10 @@ class QualityPage:
             rows.append(dict(folder=n.folder, label=f"{n.night_label} · {n.target}"
                              + (f" · {n.source_words()}" if n.lco else ""), lights=n.lights_dirs,
                              target=n.obj or n.target, library=True, when=n.night, target_name=n.target,
-                             night_name=n.night_label))
+                             night_name=n.night_label, scope=f" · {n.source_words()}" if n.lco else ""))   # 26 Dec
         for p in self.outside():                         # its Lights folder (when it has one) is found by the worker
             rows.append(dict(folder=p, label=f"{os.path.basename(p) or p} (not in the library)", lights=[p],
-                             target="", library=False, when=None, target_name="", night_name=""))
+                             target="", library=False, when=None, target_name="", night_name="", scope=""))
         rows.sort(key=lambda r: (r["when"] is None, -(r["when"].toordinal() if r["when"] else 0), r["label"].lower()))
         if load:
             self.load_results(rows)               # fresh answers from disk, away from the window
@@ -3863,7 +3905,7 @@ class QualityPage:
             self.group_all[gid] = everyone.get(key, [])
             kids = []
             for r, words, tag in ms:
-                first = (r["night_name"] if by_target else r["target_name"]) if r["library"] else r["label"]
+                first = (r["night_name"] if by_target else r["target_name"]) + r["scope"] if r["library"] else r["label"]
                 iid = self.tree.insert(gid, tk.END, values=(TICK_ON if r["folder"] in self.ticked else TICK_OFF,
                                                             first, words), tags=(tag,))
                 self.items[iid] = r
@@ -3900,7 +3942,9 @@ class QualityPage:
         if not r0["library"]:
             name = "Added folders (not in the library)"
         elif self.group.get() == "target":
-            name = f"{r0['target_name']} · {ingest.nof(len(rs), 'night')}"
+            nights = len({r["when"] for r in rs})         # 26 Dec: one night on three telescopes is one night
+            name = f"{r0['target_name']} · {ingest.nof(nights, 'night')}" + (
+                f", {len(rs)} runs" if len(rs) > nights else "")
         else:
             name = (f"{ingest.night_name(r0['when'])}" if r0["when"] else "Undated") + \
                 f" · {ingest.nof(len({catalogue.alnum(r['target_name']) for r in rs}), 'target')}"
@@ -4598,8 +4642,8 @@ class QualityPage:
                         a = X(times[i])
                         c.create_line(a, top + 2, a, top + 9, fill=style.WARN_FG, width=2)
             if name == "Sky level" and not res.get("sky_judged", True):
-                c.create_text((x0 + x1) / 2, (top + bot) / 2, text="Not judged: these exposures show only the bias "
-                                                                    "level", fill=style.HINT, font=style.font(9))
+                c.create_text((x0 + x1) / 2, (top + bot) / 2, text="Not judged: these exposures are too short to "
+                                                                    "show the sky", fill=style.HINT, font=style.font(9))
                 y = bot + gapy
                 continue
             if not v:

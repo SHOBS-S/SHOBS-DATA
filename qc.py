@@ -558,18 +558,20 @@ def measure_frame(path: str, header: dict | None = None, data: np.ndarray | None
                               "sat": rpeak >= sat_raw, "npix": int(m.sum())})
     good = [s for s in stars if not s["sat"]][:60]
     hfr = None
-    donut = False
+    donut = flat = False
     if good:
-        rads, centres = [], 0
+        rads, centres, flats = [], 0, 0
         for q, s in enumerate(good[:25]):
             r = _hfr(sub, s["x"], s["y"], max(6.0, 3 * math.sqrt(s["npix"] / math.pi)))
             if r:
                 rads.append(r)
-            if q < 8 and _hollow(sub, s["x"], s["y"], r):      # the brightest few: faint ones are too noisy
-                centres += 1
+            mid = _middle(sub, s["x"], s["y"], r) if q < 8 else None      # the brightest few: faint ones are too noisy
+            centres += mid is not None and mid < DONUT_MIDDLE
+            flats += mid is not None and mid < FLAT_MIDDLE
         hfr = float(np.median(rads)) if rads else None
         top = min(len(good), 8)
         donut = top >= 3 and centres >= 0.5 * top
+        flat = not donut and top >= 3 and flats >= 0.75 * top
     rap = min(max(3.0 * (hfr or 2.0), 3.0), 60.0)
     for s in stars:
         s["flux"] = _aperture(sub, s["x"], s["y"], rap)
@@ -585,7 +587,7 @@ def measure_frame(path: str, header: dict | None = None, data: np.ndarray | None
         "hfr_px": (hfr * k) if hfr else None, "scale": scale,
         "hfr_arcsec": (hfr * k * scale) if (hfr and scale) else None,
         "elong": _shape(good),
-        "donut": donut, "n_stars": len(stars),
+        "donut": donut, "flat": flat, "n_stars": len(stars),
         "stars": [{"x": (s["x"] + 0.5) * k - 0.5, "y": (s["y"] + 0.5) * k - 0.5, "flux": s["flux"],
                    "rpeak": s["rpeak"], "sat": s["sat"]} for s in stars],
         "wcs": w, "rotation": _rotation(w) if w is not None else None, "shape": raw.shape, "centre": centre,
@@ -652,16 +654,20 @@ def _hfr(sub, x, y, r) -> float | None:
     return float(dd[o][min(i, len(o) - 1)]) or 0.5
 
 
-def _hollow(sub, x, y, hfr) -> bool:
-    """A defocused donut: the middle is clearly darker than the ring."""
+def _middle(sub, x, y, hfr) -> float | None:
+    """How bright a star's middle is against the ring around it: about 1.3 or more in focus, 1.0 for a flat top, under 1
+    when a trace of a defocused star's hole is left, under 0.6 for a donut. None: too small a star to tell."""
     if not hfr or hfr < 2.5:
-        return False
+        return None
     c, d = _cutout(sub, x, y, 2 * hfr)
     mid = c[d <= max(1.0, 0.3 * hfr)]
     ring = c[(d > 0.6 * hfr) & (d <= 1.4 * hfr)]
-    if not len(mid) or not len(ring):
-        return False
-    return float(np.mean(mid)) < 0.6 * float(np.percentile(ring, 90))
+    top = float(np.percentile(ring, 90)) if len(ring) else 0.0
+    return float(np.mean(mid)) / top if len(mid) and top > 0 else None
+
+
+DONUT_MIDDLE = 0.6                       # a donut's middle is under this share of its ring
+FLAT_MIDDLE = 0.95                       # 1.4.2: a defocused disk whose hole the seeing filled in is under this
 
 
 # ---- the night ------------------------------------------------------------------------------------------------------
@@ -1435,6 +1441,10 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
     elong = [f["elong"] if ok else None for f, ok in zip(frames, clear)]
     seen = [f for f, ok in zip(frames, clear) if ok] or frames
     donut = sum(f["donut"] for f in seen) > 0.5 * len(seen)
+    flat = not donut and sum(f["donut"] or f.get("flat", False) for f in seen) > 0.5 * len(seen)
+    ev = [v for v in elong if v is not None]
+    if ev and np.median(ev) > lim["qc_elong"]:            # doubled or trailed stars, not a disk
+        flat = False
     moves = field_moves(frames, min(DRIFT_SAID_PX, lim["qc_drift_px"]))   # 1.4.2 (#12)
     for i, f in enumerate(frames):
         try:
@@ -1532,7 +1542,7 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
         chk.append(["Sky level", "Not judged: no background could be measured"])
         res["sky_judged"] = False
     elif not exps or exps[-1] < SKY_MIN_EXPTIME:
-        chk.append(["Sky level", f"Not judged: {exp_words} frames show only the bias level ({np.median(sky):,.0f} ADU)"])
+        chk.append(["Sky level", f"Not judged: {exp_words} frames are too short to show the sky ({np.median(sky):,.0f} ADU)"])
         res["sky_judged"] = False
     else:
         chk.append(["Sky level", f"{min(sky):,.0f}–{max(sky):,.0f} ADU"])
@@ -1676,7 +1686,9 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
             words += f" (all {lo:.1f}–{hi:.1f}{unit})"
         words += ", steady" if not ng else f"; {_nof(ng, 'frame')} {lim['qc_grow_pct']}% or more above typical"
         if donut:
-            words += ". Stars defocused on purpose, so shape is not judged"
+            words += ". Defocused stars (donuts), so shape is not judged"
+        elif flat:                                    # John 26 Dec: LCO's Texas telescope, as defocused as Tenerife
+            words += ". Defocused stars (disks with no dark middle)"
         chk.append(["Star size", words])
         if ng:
             g = _span_words(_runs(grown), times, n_min=2)
@@ -1740,7 +1752,8 @@ def check(paths: list, target: str, prefs: dict, step=None, cancel=None, ask=Non
     res.update(verdict=verdict, n_frames=n, n_cloud=nc, n_usable=nu, cloud_pct=round(pct, 1),
                n_off=noff, n_over=nover, clouds_judged=clouds_judged, starless=starless,
                n_cloud_judged=measured + nfew,
-               linear_limit_adu=lin_adu, linear_limit_from=lin_words, donut=donut)
+               linear_limit_adu=lin_adu, linear_limit_from=lin_words, donut=donut,
+               defocused=donut or flat)
     res["summary"] = summary(res, runs, times)
     return res
 

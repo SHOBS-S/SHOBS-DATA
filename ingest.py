@@ -73,6 +73,11 @@ OUTPUT_DIR = "Output"                                 # each target night folder
 MON = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
+def undated_words(n: int) -> str:
+    return (f"⚠ {nof(n, 'frame')} with no DATE-OBS (or one that can't be read) {'goes' if n == 1 else 'go'} to an Undated "
+            "night folder.")
+
+
 def nof(n: int, one: str, many: str | None = None) -> str:
     """'1 frame' / '3 frames'."""
     return f"{n} {one if n == 1 else (many or one + 's')}"
@@ -460,6 +465,7 @@ class Plan:
     style: str
     groups: list = field(default_factory=list)
     notes: list = field(default_factory=list)            # plain lines; "⚠ …" for something to look at
+    undated_note: str = ""                                # … the one on undated frames (the page counts the ticked ones)
     skipped: list = field(default_factory=list)          # (path, why)
     targets: list = field(default_factory=list)
     levels: dict = field(default_factory=dict)           # 1.4.1: dark/bias frame path → its picture's (level, step) or None
@@ -2247,10 +2253,10 @@ def _group(plan: Plan, frames: list[Frame], ask_vsx, step, cancel=None, keep: se
     flats = [f for f in frames if f.kind in ("flat", "darkflat")]
     darks = [f for f in frames if f.kind == "dark"]
     bias = [f for f in frames if f.kind == "bias"]
-    undated = [f for f in lights + flats if f.night is None]
+    undated = [f for f in lights + flats + precal if f.night is None]
     if undated:
-        plan.notes.append(f"⚠ {nof(len(undated), 'frame')} with no DATE-OBS (or one that can't be read) {'goes' if len(undated) == 1 else 'go'} "
-                          "to an Undated night folder.")
+        plan.undated_note = undated_words(len(undated))
+        plan.notes.append(plan.undated_note)
     # lights: one row per (night, target); a target is its OBJECT name, else its pointing
     rows: dict[tuple, Group] = {}
     for f in lights:
