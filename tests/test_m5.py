@@ -1500,3 +1500,21 @@ def test_r1_2_saving_a_night_style_names_nights_by_it_at_once(app, tmp_path):
     app.update()
     sp.save()
     assert ingest.SITE["night_style"] == "iso" and app.prefs["night_style"] == "iso"
+
+
+@needs_display
+def test_only_a_drift_past_the_limit_is_shaded(app):
+    """John, 26 Dec ("what does the highlighted band on the QC plot mean?"): a drift under the limit was shaded too, and
+    the legend did not name the shading."""
+    import data_app
+    app.show_page(data_app.QUALITY_PAGE)
+    q = app.quality_page
+    frames = [{"time": f"2026-12-26T01:{i:02d}:00Z", "field_px": [i * 5.0, 0.0], "sky": 500.0} for i in range(40)]
+    for over in (False, True):
+        q.result = {"frames": frames, "limits": qc.limits({}), "gaps": [],
+                    "field": {"drifts": [{"px": 120.0, "from_index": 14, "to_index": 39, "over": over}]}}
+        q.draw()
+        c = q.canvas
+        shaded = [i for i in c.find_all() if c.type(i) == "rectangle" and c.itemcget(i, "fill") == data_app.DRIFT_BG]
+        named = [i for i in c.find_all() if c.type(i) == "text" and "drifting past the limit" in c.itemcget(i, "text")]
+        assert (len(shaded), len(named)) == ((2, 1) if over else (0, 0))      # the band and its legend box

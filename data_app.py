@@ -3586,6 +3586,7 @@ class LogPage:
 
 
 # ---- Quality check (M5) ----------------------------------------------------------------------------------------------
+DRIFT_BG = "#e3daf4"             # Field position strip: past the drift limit (never like the cloud-hit orange)
 HFR_FWHM_WORDS = ("Star size is the half-flux radius (HFR). SHOBS-FLUX and SHOBS-P give FWHM, the full width at half "
                   "maximum: about 2 × HFR for the same stars.")
 
@@ -4553,6 +4554,8 @@ class QualityPage:
         x0, x1 = lab, W - px(c, 8)
         X = lambda t: x0 + (t - t0).total_seconds() / span * (x1 - x0)
         lim = res.get("limits", {})
+        fld = res.get("field") if isinstance(res.get("field"), dict) else {}
+        over = [d for d in fld.get("drifts") or [] if isinstance(d, dict) and d.get("over")]
         strips = [
             ("Starlight lost", "mag", [num(f.get("starlight_lost_mag")) for f in fr], 0.0, None,
              num(lim.get("qc_cloud_mag")), style.WARN_FG),
@@ -4573,11 +4576,11 @@ class QualityPage:
                 if f.get("cloud") and times[i] is not None:
                     a = X(times[i])
                     c.create_rectangle(a - 1.5, top + 1, a + 1.5, bot - 1, outline="", fill="#f6dfb8")
-            if name == "Field position":               # 1.4.2 (#12): shaded where it moves away
-                for d in (res.get("field") or {}).get("drifts") or [] if isinstance(res.get("field"), dict) else []:
+            if name == "Field position":               # 1.4.2 (#12): shaded where it drifts past the limit; a drift
+                for d in over:                         # under it is the line alone (John 26 Dec: "what does it mean?")
                     i, k = d.get("from_index"), d.get("to_index")
                     if isinstance(i, int) and isinstance(k, int) and 0 <= i < k < len(fr) and times[i] and times[k]:
-                        c.create_rectangle(X(times[i]), top + 1, X(times[k]), bot - 1, outline="", fill="#fbe9e0")
+                        c.create_rectangle(X(times[i]), top + 1, X(times[k]), bot - 1, outline="", fill=DRIFT_BG)
             for g in res.get("gaps", []):              # gaps
                 i = g.get("before_index")
                 if not isinstance(i, int) or not 0 < i < len(fr):
@@ -4662,6 +4665,8 @@ class QualityPage:
         c.create_text(x1, y - gapy + px(c, 2), anchor="ne", text=ends(t1), fill=style.HINT, font=style.font(8))
         ly = y - gapy + px(c, 18)
         items = [("#f6dfb8", "cloud-hit frames"), (style.FRAME_BG, "no frames (a gap)")]
+        if over:
+            items.append((DRIFT_BG, "field drifting past the limit"))
         if any(f.get("not_measured") == "few stars" and f.get("cloud") for f in fr):
             items.append((style.WARN_FG, "too few stars to measure"))
         # Fable D120-4: the legend, the zone label and the HFR line wrap to the canvas width (a 1024-wide window

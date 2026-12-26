@@ -298,4 +298,4 @@ New:
 
 - 04-lco.png: the Ingest page after scanning a folder with two or more LCO runs (a copy outside the library), the dawn and dusk
   flat rows and the note on the frames that stay on the source showing
-- 11-quality-drift.png: 20Dec26 · HD219134 in MC, Marginal, the drift shaded in the Field position strip
+- 11-quality-drift.png: 20Dec26 · HD219134 in MC, Marginal, the drift shaded violet in the Field position strip, with its legend entry

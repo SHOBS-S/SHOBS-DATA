@@ -123,8 +123,9 @@ The right side shows the selected night:
     to the largest star size of the night, unit and all, as the table's *(all …)* does. SHOBS-FLUX and SHOBS-P give
     star size as **FWHM** (full width at half maximum), which is about **2 × HFR** for the same stars; a line under
     the plots says so (it wraps to the width of the page).
-  - **Field position** (1.4.2), how far the field is from where it began, in pixels, with the drift limit dashed and a drift
-    shaded. It starts again from zero after a meridian flip or a recenter.
+  - **Field position** (1.4.2), how far the field is from where it began, in pixels, with the drift limit dashed. A drift
+    past the limit is shaded violet and named in the legend; one under it shows as the rising line alone. The line
+    starts again from zero after a meridian flip or a recenter.
   - **Target peak**, the target's brightest raw pixel (a lone hot pixel left out), with the linear limit dashed.
 
   Cloud-hit frames are shaded orange in every strip; gray spans are gaps with no frames. A frame with too few stars
