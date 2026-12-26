@@ -1518,3 +1518,14 @@ def test_only_a_drift_past_the_limit_is_shaded(app):
         shaded = [i for i in c.find_all() if c.type(i) == "rectangle" and c.itemcget(i, "fill") == data_app.DRIFT_BG]
         named = [i for i in c.find_all() if c.type(i) == "text" and "drifting past the limit" in c.itemcget(i, "text")]
         assert (len(shaded), len(named)) == ((2, 1) if over else (0, 0))      # the band and its legend box
+    frames[20]["cloud"] = True                                  # a cloud mark is drawn over the band, never under it
+    q.draw()
+    ids = {f: [i for i in c.find_all() if c.type(i) == "rectangle" and c.itemcget(i, "fill") == f]
+           for f in (data_app.DRIFT_BG, "#f6dfb8")}
+    band = ids[data_app.DRIFT_BG][0]
+    inside = [i for i in ids["#f6dfb8"] if c.coords(band)[1] <= c.coords(i)[1] and c.coords(i)[3] <= c.coords(band)[3]
+              and c.coords(band)[0] < c.coords(i)[0] < c.coords(band)[2]]
+    assert inside and min(inside) > band
+    q.result["field"]["drifts"][0]["to_index"] = 400            # no such frame: no band, and no legend entry for one
+    q.draw()
+    assert not [i for i in c.find_all() if c.type(i) == "rectangle" and c.itemcget(i, "fill") == data_app.DRIFT_BG]
