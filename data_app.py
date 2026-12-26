@@ -4556,6 +4556,7 @@ class QualityPage:
         lim = res.get("limits", {})
         fld = res.get("field") if isinstance(res.get("field"), dict) else {}
         over = [d for d in fld.get("drifts") or [] if isinstance(d, dict) and d.get("over")]
+        banded = False
         strips = [
             ("Starlight lost", "mag", [num(f.get("starlight_lost_mag")) for f in fr], 0.0, None,
              num(lim.get("qc_cloud_mag")), style.WARN_FG),
@@ -4572,15 +4573,16 @@ class QualityPage:
         for name, unit, vals, lo, hi, line, line_col in strips:
             top, bot = y, y + sh
             c.create_rectangle(x0, top, x1, bot, outline=style.LINE, fill=style.CARD)
-            for i, f in enumerate(fr):                 # cloud-hit frames
-                if f.get("cloud") and times[i] is not None:
-                    a = X(times[i])
-                    c.create_rectangle(a - 1.5, top + 1, a + 1.5, bot - 1, outline="", fill="#f6dfb8")
             if name == "Field position":               # 1.4.2 (#12): shaded where it drifts past the limit; a drift
                 for d in over:                         # under it is the line alone (John 26 Dec: "what does it mean?")
                     i, k = d.get("from_index"), d.get("to_index")
                     if isinstance(i, int) and isinstance(k, int) and 0 <= i < k < len(fr) and times[i] and times[k]:
                         c.create_rectangle(X(times[i]), top + 1, X(times[k]), bot - 1, outline="", fill=DRIFT_BG)
+                        banded = True
+            for i, f in enumerate(fr):                 # cloud-hit frames
+                if f.get("cloud") and times[i] is not None:
+                    a = X(times[i])
+                    c.create_rectangle(a - 1.5, top + 1, a + 1.5, bot - 1, outline="", fill="#f6dfb8")
             for g in res.get("gaps", []):              # gaps
                 i = g.get("before_index")
                 if not isinstance(i, int) or not 0 < i < len(fr):
@@ -4665,7 +4667,7 @@ class QualityPage:
         c.create_text(x1, y - gapy + px(c, 2), anchor="ne", text=ends(t1), fill=style.HINT, font=style.font(8))
         ly = y - gapy + px(c, 18)
         items = [("#f6dfb8", "cloud-hit frames"), (style.FRAME_BG, "no frames (a gap)")]
-        if over:
+        if banded:
             items.append((DRIFT_BG, "field drifting past the limit"))
         if any(f.get("not_measured") == "few stars" and f.get("cloud") for f in fr):
             items.append((style.WARN_FG, "too few stars to measure"))
