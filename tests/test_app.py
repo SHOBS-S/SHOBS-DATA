@@ -436,9 +436,9 @@ def test_shots_long_status_line_wraps_and_from_column_fits_a_camera(app):
 
 
 def test_shots_catalogue_series_column_gets_the_room(app):
-    """1.0.0 shots: the bold group row's 'X.cvseries (35 of 37) +4 more' was cut off; Sent had room to spare."""
+    """1.0.0 shots: the bold group row's 'X.cvseries (35 of 37) +4 more' was cut off."""
     tree = app.catalogue_page.tree
-    assert int(tree.column("series", "width")) > int(tree.column("sent", "width"))
+    assert int(tree.column("series", "width")) > int(tree.column("source", "width"))
 
 
 def test_shots_sidebar_keeps_its_width_on_credits(app):

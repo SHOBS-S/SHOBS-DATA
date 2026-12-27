@@ -316,7 +316,7 @@ class HeadingTips:
     after a short pause while the pointer is on a heading, gone when it leaves. With cells=True a cell whose text is
     cut off by its column shows the whole text the same way."""
 
-    BOLD_TAGS = {"group", "pending"}                 # rows drawn in bold (Catalogue headings, pending ledger rows)
+    BOLD_TAGS = {"group"}                            # rows drawn in bold (Catalogue headings)
 
     def __init__(self, tree: ttk.Treeview, tips: dict, cells: bool = False):
         self.tree, self.tips, self.cells = tree, dict(tips), cells

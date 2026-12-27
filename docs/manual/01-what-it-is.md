@@ -45,13 +45,8 @@ New in 0.3.0 (M3, the catalog; chapter 10):
 - **Find a star** by name or any part of a folder name; a **note** for each night, kept in its folder.
 - **Every file and folder name is a link** that shows you where it is (never opening the file itself).
 
-New in 0.4.0 (M4, the ledger; chapter 10, *The ledger*):
+New in 0.4.0 (M4, a ledger of where results were sent; taken out in 1.4.2, chapter 10):
 
-- **Where each night's results went**: every AAVSO report, ExoFOP package, ExoClock file and times-of-extremum file in
-  a night's Output gets a ledger row, **Pending** until you mark it **Sent** (where, when, a reference) or **Not
-  planned**; add a row for anything sent another way. Kept with the night (`night_ledger.json`).
-- The Catalog's **Sent** column, a **Pending (not sent yet)** choice in its Results filter, and **Mark pending as
-  sent…** for results sent before the ledger existed.
 - The sidebar has four pages: **Ingest · Quality check · Catalog · Settings** (1.3.0 adds **Sky map** as page 4). The Ingest log page became
   **Ingest history…** on the Ingest page.
 
@@ -160,6 +155,8 @@ New in 1.4.2 (Las Cumbres Observatory, and a sharper quality check):
 - **The Quality check watches the field**: how far it drifts across the chip, and from when (chapter 11). It no longer
   measures star size and shape through cloud, and does not trust header pointing that wanders while the stars hold still.
 - **The dark check tells cameras apart**: darks or bias from another camera never count as a match (chapter 4).
+- **The ledger is gone**: no more *Sent* column or *pending* results. The files it wrote stay in the night folders,
+  untouched (chapter 10).
 
 ## How it was built
 
@@ -167,7 +164,7 @@ New in 1.4.2 (Las Cumbres Observatory, and a sharper quality check):
 |---|---|
 | M2 (0.2.0, done) | Fixing what the capture got wrong: lights under the wrong OBJECT name (caught by sky position), flats matched by focus and camera angle, dark-library checks for each night |
 | M3 (0.3.0, done) | A catalog: every night in the library, searchable |
-| M4 (0.4.0, done) | A ledger: where each night's results were reported (AAVSO, ExoClock, ExoFOP…) and what is still pending |
+| M4 (0.4.0) | A ledger of where each night's results were reported (taken out in 1.4.2) |
 | M5 (0.5.0, done) | The **Quality check** page: checking a night's frames (yours and others') **before** anyone spends time reducing it |
 | M6 (1.0.0, done) | SHOBS-P and SHOBS-FLUX open their folder pickers in your library and read each night's quality check |
 | 1.1.0 | The four-app review's fixes; SHOBS-SCHED finds a night's lights in your library; Group by on the Quality check page |
@@ -175,7 +172,7 @@ New in 1.4.2 (Las Cumbres Observatory, and a sharper quality check):
 | 1.3.0 | The Sky map: every night's field on a chart of the whole sky (phase 1 of the sky atlas) |
 | 1.4.0 | Lights the camera saved as flats found and filed as lights; flat sets split by exposure; **Fixes…** |
 | 1.4.1 | Deleting the originals in seconds (the copy's check is the only one); the Quality check says when the library is still being read; nights in an *MC* or *MM* camera folder keep their star's name and series; the Catalog says when a night has several exposures |
-| 1.4.2 | Las Cumbres Observatory (LCO) frames taken in, each telescope's runs with their own calibration; the Quality check watches for a drifting field and no longer judges stars through cloud; darks and bias from another camera never count as a match |
+| 1.4.2 | Las Cumbres Observatory (LCO) frames taken in, each telescope's runs with their own calibration; the Quality check watches for a drifting field and no longer judges stars through cloud; darks and bias from another camera never count as a match; the ledger taken out |
 
 ## With the other SHOBS programs
 

@@ -17,7 +17,7 @@
 > and a site clock; the shared setup and start files), SHOBS-SCHED finding a night's lights in your library, and a
 > glossary. 1.0.1 gave the citation SHOBS-DATA's Zenodo DOI (chapter 14). 1.0.0 was the first release. Six milestones:
 > M6 (SHOBS-P and SHOBS-FLUX read your library and the quality check), M5 (the quality check of a night's frames
-> before you reduce them), M4 (the ledger of where each night's results went), M3 (the catalog of every night in your
+> before you reduce them), M4 (a ledger, taken out in 1.4.2), M3 (the catalog of every night in your
 > library), M2 (fixing what the capture got wrong) and M1 (verified ingest). Written for SHOBS-DATA 1.4.2 and checked
 > against the program. Each chapter is its own file in this folder; this page is the table of contents.
 
@@ -51,8 +51,7 @@
 ## Part 4: Your library
 
 10. **[The Catalog](10-catalogue.md)**: every night in your library, grouped by night or by target, finding a star,
-    a night's own page, night notes, the series that hold each night, links that show where each file is, and the
-    **ledger**: where each night's results went and what is still pending.
+    a night's own page, night notes, the series that hold each night, and links that show where each file is.
 11. **[The quality check](11-quality-check.md)**: checking a night's frames before you reduce them: clouds, the sky,
     star size and shape, the target and gaps; the verdicts; what each check does; checking a folder outside the
     library.

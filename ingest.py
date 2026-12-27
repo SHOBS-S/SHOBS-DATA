@@ -149,7 +149,7 @@ def _at_this_site(sitelong) -> bool:
 
 
 def day_name(d: date) -> str:
-    """A date that is not a night (a ledger's sent date, today): 2026-12-01 for the ISO style, else 1Dec26."""
+    """A date that is not a night (today's, say): 2026-12-01 for the ISO style, else 1Dec26."""
     return d.isoformat() if SITE["night_style"] == "iso" else night_name(d, "start")
 
 
@@ -175,7 +175,7 @@ def night_of(when: datetime | None, sitelong: float | None) -> date | None:
 
 def night_name(d: date, style: str | None = None) -> str:
     """29Nov26 (start: the date the night starts, the default), 29-30Nov26 (both), 2026-11-29 (iso). With no style,
-    the one chosen in Settings (1.1.0, Fable review DATA-11: the Catalogue, the Quality list, the ledger and the
+    the one chosen in Settings (1.1.0, Fable review DATA-11: the Catalogue, the Quality list and the
     status lines named a night 29Nov26 though the folder on disk said 2026-11-29)."""
     style = style or SITE["night_style"]
     if style == "iso":

@@ -240,55 +240,6 @@ def s3m3_catalogue():
     check("a link shows a file's place (its folder, the file selected), never opens the file", ok)
 
 
-def s3m4_ledger():
-    from datetime import date
-    import catalogue
-    import ledger
-    lib = os.path.join(TMP, "W4")                       # the 3c library: HD219134 30Nov26 has an AAVSO report
-    cat = catalogue.read(lib)
-    n = next(n for n in cat.nights if n.night_label == "30Nov26")
-    rs = catalogue.ledger_rows(n)
-    check("a night's AAVSO report gets a ledger row, pending, going to AAVSO WebObs (Variables)",
-          [(r.result, r.status, r.to) for r in rs] == [("AAVSO report", ledger.PENDING, "AAVSO WebObs")])
-    check("the Pending filter finds it", n.night_label in [x.night_label for x in catalogue.select(
-        cat, results="Pending (not sent yet)")])
-    ledger.change(n.folder, catalogue.result_kinds(n), n.work, [rs[0].key], ledger.SENT, day=date(2026, 12, 2),
-                  ref="WebObs test")
-    n = next(x for x in catalogue.read(lib).nights if x.night_label == "30Nov26")
-    check("Mark sent is kept in the night folder (night_ledger.json) and read back",
-          os.path.isfile(os.path.join(n.folder, ledger.LEDGER_FILE)) and not catalogue.is_pending(n)
-          and catalogue.sent_words(n) == "AAVSO ✔")
-    kinds = catalogue.result_kinds(n)
-    rs = ledger.add(n.folder, kinds, n.work, "Times of maximum", to="AAVSO campaign team", status=ledger.SENT)
-    ledger.change(n.folder, kinds, n.work, [rs[0].key], ledger.NOT_PLANNED)
-    rs = ledger.rows(n.folder, kinds, ledger.read(n.folder), n.work)
-    check("a row added by hand is kept; Not planned keeps a result out of Pending",
-          [(r.result, r.status) for r in rs] == [("AAVSO report", ledger.NOT_PLANNED),
-                                                 ("Times of maximum", ledger.SENT)]
-          and catalogue.sent_words(next(x for x in catalogue.read(lib).nights if x.night_label == "30Nov26"))
-          == "campaign ✔")
-    newer = '{"format": 2, "rows": []}'
-    with open(os.path.join(n.folder, ledger.LEDGER_FILE), "w", encoding="utf-8") as fh:
-        fh.write(newer)
-    try:
-        ledger.add(n.folder, kinds, n.work, "x")
-        kept = False
-    except ledger.Unreadable:
-        kept = open(os.path.join(n.folder, ledger.LEDGER_FILE)).read() == newer
-    check("a ledger written by a newer SHOBS-DATA is left alone", kept)
-    with open(os.path.join(n.folder, ledger.LEDGER_FILE), "w", encoding="utf-8") as fh:
-        fh.write("{damaged")
-    n = next(x for x in catalogue.read(lib).nights if x.night_label == "30Nov26")
-    try:
-        ledger.change(n.folder, catalogue.result_kinds(n), n.work, [rs[0].key], ledger.PENDING)
-        wrote = True
-    except ledger.Unreadable:
-        wrote = False
-    check("a damaged ledger file is said so and never written over",
-          bool(n.ledger_problem) and not wrote
-          and open(os.path.join(n.folder, ledger.LEDGER_FILE)).read() == "{damaged")
-
-
 def s3m6_sky():
     """1.3.0: the Sky map's sums and bundled chart (no window, no internet)."""
     from datetime import datetime, timezone
@@ -510,7 +461,6 @@ def main() -> None:
     section("3  A whole ingest (synthetic SSD and library)", s3_ingest)
     section("3b M2: fixing what the capture got wrong", s3m2_fix)
     section("3c M3: the catalog", s3m3_catalogue)
-    section("3d M4: the ledger", s3m4_ledger)
     section("3e M5: the quality check", s3m5_quality)
     section("3f 1.3.0: the Sky map", s3m6_sky)
     section("3g 1.4.0: lights saved as flats", s3m7_as_flats)

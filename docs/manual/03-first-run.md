@@ -70,7 +70,7 @@ but no time (and no readable TIME-OBS or UT either) files under that date.
 If a folder for that night is already there, in any style (`29-30Nov26`, `17-18Oct 26`, `2026-11-29`), or named by
 hand with a four-digit year, as `yyyymmdd` or with words after an underscore (`29Nov2026`, `29 Nov 2026`, `20261129`,
 `29Nov26_run2`), SHOBS-DATA uses it. The style you choose is also how every page names a night (the Catalog, the
-Quality check, the ledger); with ISO, dates such as a ledger's sent date are ISO too. A folder holding someone else's data, such as `15Nov26 MOBS (Joanna)`, is left alone.
+Quality check); with ISO, other dates are ISO too. A folder holding someone else's data, such as `15Nov26 MOBS (Joanna)`, is left alone.
 
 You can change the library and the style later on the **Settings** page (chapter 7).
 

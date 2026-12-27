@@ -230,11 +230,9 @@ def test_data10c_zero_longitude_with_zero_latitude_is_not_set():
 def test_data11_iso_names_everywhere(monkeypatch, tmp_path):
     from datetime import date
     import catalogue
-    import ledger
     monkeypatch.setitem(ingest.SITE, "night_style", "iso")
     assert ingest.night_name(date(2026, 11, 29)) == "2026-11-29"
     assert ingest.night_name(date(2026, 11, 29), "start") == "29Nov26"         # an explicit style still wins
-    assert ledger.date_words("2026-12-01") == "2026-12-01"
     assert catalogue.parse_day(ingest.day_name(date(2026, 12, 1))) == date(2026, 12, 1)
     monkeypatch.setitem(ingest.SITE, "night_style", "both")
     assert ingest.day_name(date(2026, 12, 1)) == "1Dec26"                      # a date, not a night: one day

@@ -299,3 +299,8 @@ New:
 - 04-lco.png: the Ingest page after scanning a folder with two or more LCO runs (a copy outside the library), the dawn and dusk
   flat rows and the note on the frames that stay on the source showing
 - 11-quality-drift.png: 20Dec26 · HD219134 in MC, Marginal, the drift shaded violet in the Field position strip, with its legend entry
+
+## 27 Dec 2026: the ledger taken out (1.4.2)
+
+RESHOOT before 1.4.2 is published: 10-catalogue-night, 10-catalogue-target (no Sent column, no Mark pending as sent…),
+10-night (no Ledger box). GONE: 10-ledger (no longer in chapter 10; the image file can go at the release).

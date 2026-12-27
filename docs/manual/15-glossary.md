@@ -49,9 +49,6 @@ stars.
 **J2000** — The standard frame for star positions (the equator and equinox of 1 Jan 2000). The ASIAIR writes the
 mount's position for the date instead; the Sky map brings it back to J2000 (chapter 12).
 
-**Ledger** — The record of where each night's results went and what is still pending, kept in the night folder as
-`night_ledger.json` (chapter 10).
-
 **LCO run** — One night's frames of a target from one telescope of Las Cumbres Observatory (LCO), kept with its own bias,
 darks and flats in the target's **LCO** folder (chapter 4; 1.4.2).
 
@@ -80,8 +77,6 @@ IMAGETYP (frame type) exactly as shot. The original on the source never gets the
 
 **Original** — A frame on the source (the SSD, the camera's storage, a capture folder). Never changed; deleted only
 when you say so, after its copy is proven twice (chapter 6).
-
-**Pending** — A result in a night's Output that is not marked sent (or not planned) in its ledger.
 
 **Plate solve** — Matching a frame's stars to a catalog to find exactly where it points; the answer (the WCS) is
 written into the frame's header. The Sky map places a solved frame by it, drawn solid (chapter 12).

@@ -84,7 +84,6 @@ none of your data and changes none of it. Its sections are:
 | 3 A whole ingest | Sorting into existing folders by sky position, flats with their targets, a dark set replacing an old one with its SHOBS-P masters, a damaged frame caught and kept out, a second run finding everything already there, deleting the originals. |
 | 3b Fixing what the capture got wrong | Lights filed by where they point (OBJECT fixed in the library copy, the original unchanged), the dark check, flats matched by focus, pre-calibrated and cut-short frames kept apart. |
 | 3c The catalog | Every night found and dated by its lights (noon to noon), a results folder spelled 'Ouput' flagged, a night's note, links that show where a file is; reading the library changes nothing in it. |
-| 3d The ledger | A report's pending row, the Pending filter, Mark sent kept in the night folder, a row added by hand; a newer or damaged ledger file left alone. |
 | 3e The quality check | On synthetic star fields: clouded frames found in magnitudes, a meridian flip named and not taken for cloud, the verdict, the results file, frames never changed, the shared instrument-profile file. |
 | 4 The window | The window opens on the first-run page; every page shows. |
 | 5 Your settings and library | Read only: your library folder and what is in it. Never a failure. |

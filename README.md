@@ -14,7 +14,8 @@ Part of the SHOBS family with [SHOBS-P](https://github.com/SHOBS-S/SHOBS-P) (pho
 their own bias, darks and flats, dawn and dusk flats apart; runs you filed by hand are in the Catalog too (issue #15). The
 Quality check says when the field drifts across the chip, and does not trust header pointing that wanders while the stars
 hold still (issue #12); it leaves cloud-hit frames out of star size and shape (issue #14). Darks and bias from another
-camera never count as a match, whatever the capture program calls it (issue #13). **Version 1.4.1** (December 2026): deleting the originals no longer reads each copy and original again first (the
+camera never count as a match, whatever the capture program calls it (issue #13). The ledger of where results were sent
+(the *Sent* column and *pending* counts) is gone; the files it wrote are left in the night folders. **Version 1.4.1** (December 2026): deleting the originals no longer reads each copy and original again first (the
 copy step's own check, SHA-256 of the read-back, is the only one; the reads cost about two and a half minutes a night),
 so it takes seconds; data.log's copy line counts copies of originals when a flat set went to two targets (issue #8).
 The Quality check page says *Reading the library…* while the library is read, and *No nights with lights in the
@@ -49,8 +50,8 @@ SHOBS-DATA's Zenodo DOI. **Version 1.0.0** (December 2026),
 the first release, built in six milestones: **M1** verified ingest; **M2** fixing capture mistakes (lights filed by
 where they point with OBJECT fixed in the library copy, flats matched by focus and camera angle, a dark check for every
 night, cut-short and already-calibrated frames kept apart); **M3** the catalog (every night in the library, grouped by
-night or by target, every file a link that shows where it is); **M4** the ledger (where each night's results went and
-what is still pending); **M5** the quality check (clouds, sky, star size and shape, the target and gaps, judged before
+night or by target, every file a link that shows where it is); **M4** a ledger of where results were sent
+(taken out in 1.4.2); **M5** the quality check (clouds, sky, star size and shape, the target and gaps, judged before
 you reduce a night, never touching a frame); **M6** SHOBS-P and SHOBS-FLUX read the library folder and a night's quality
 check (`shobs_data_link.py`, a read-only file both carry); SHOBS-SCHED 1.5.0 finds a night's lights in the library
 through it.
