@@ -158,7 +158,7 @@ median over its stars. Frames in another filter, gain or binning are compared on
 filters take turns; a filter with only one to three frames at a pointing is not judged (a plain note says so). Each
 frame's light is first put back to airmass 1 with a typical extinction for its filter, in magnitudes per airmass: U
 0.50, B 0.30, V 0.20, R and Rc 0.13, I and Ic 0.08, Sloan g′ 0.18, r′ 0.10, i′ 0.06, and 0.20 for TG, CV, L and any
-other filter (names such as *Rc*, *Red*, *r'* or *Sloan r* are understood). So a target sinking in the west is not
+other filter (names such as *Rc*, *Red*, *r'*, *Sloan r*, *Johnson B* or *Bessell R* are understood). So a target sinking in the west is not
 taken for cloud. The airmass comes from the header (AIRMASS) or is worked out from the site (SITELAT, SITELONG), the
 frame's center and its time; with neither, the frame is compared as it is.
 

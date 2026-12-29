@@ -13,7 +13,7 @@ Part of the SHOBS family with [SHOBS-P](https://github.com/SHOBS-S/SHOBS-P) (pho
 (`.fits.fz`), each telescope's runs in a folder of their own under the star (`HD219134\LCO\Texas sq31\19Dec26`) with
 their own bias, darks and flats, dawn and dusk flats apart; runs you filed by hand are in the Catalog too (issue #15). The
 Quality check says when the field drifts across the chip, and does not trust header pointing that wanders while the stars
-hold still (issue #12); it leaves cloud-hit frames out of star size and shape (issue #14). Darks and bias from another
+hold still (issue #12); it leaves cloud-hit frames out of star size and shape (issue #14), and knows a filter by its system's name (*Bessell B*). Darks and bias from another
 camera never count as a match, whatever the capture program calls it (issue #13). The ledger of where results were sent
 (the *Sent* column and *pending* counts) is gone; the files it wrote are left in the night folders. **Version 1.4.1** (December 2026): deleting the originals no longer reads each copy and original again first (the
 copy step's own check, SHA-256 of the read-back, is the only one; the reads cost about two and a half minutes a night),

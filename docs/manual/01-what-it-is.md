@@ -154,6 +154,7 @@ New in 1.4.2 (Las Cumbres Observatory, and a sharper quality check):
   are in the Catalog too (chapter 10).
 - **The Quality check watches the field**: how far it drifts across the chip, and from when (chapter 11). It no longer
   measures star size and shape through cloud, and does not trust header pointing that wanders while the stars hold still.
+- **The Quality check knows Bessell, Johnson and Cousins filters by name**: *Bessell B* or *Johnson R* gets its own typical extinction, not V's (chapter 11).
 - **The dark check tells cameras apart**: darks or bias from another camera never count as a match (chapter 4).
 - **The ledger is gone**: no more *Sent* column or *pending* results. The files it wrote stay in the night folders,
   untouched (chapter 10).

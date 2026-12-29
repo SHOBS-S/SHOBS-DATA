@@ -757,14 +757,17 @@ def segments(frames: list, use_wcs: bool = True) -> list:
 
 
 def _band(name: str) -> str:
-    """A filter name as the extinction table knows it: Rc, R', Red, Sloan r, SDSS r' … → RC, SR, R …"""
+    """A filter name as the extinction table knows it: Rc, R', Red, Sloan r, SDSS r', Johnson B, R (Bessell) … → RC, SR, R …"""
     n = re.sub(r"[^A-Za-z']", "", str(name or "")).upper()
     if n.startswith(("SLOAN", "SDSS")):
         n = "S" + n[5:].replace("'", "") if n.startswith("SLOAN") else "S" + n[4:].replace("'", "")
     elif n.endswith("'") or n.endswith("P") and len(n) == 2:
         n = "S" + n[0]
-    n = {"RED": "R", "GREEN": "V", "BLUE": "B", "JOHNSONV": "V", "JOHNSONB": "B", "COUSINSR": "RC",
-         "COUSINSI": "IC"}.get(n, n)
+    # the system's name before or after the letter, Bessell with one l or two (29 Dec 2026: "Bessell B" got V's 0.20)
+    m = re.fullmatch(r"(?:JOHNSON|KRON|COUSINS|BESSELL?)+([UBVRI]C?)|([UBVRI]C?)(?:JOHNSON|KRON|COUSINS|BESSELL?)+", n)
+    if m:
+        return m.group(1) or m.group(2)
+    n = {"RED": "R", "GREEN": "V", "BLUE": "B"}.get(n, n)
     return n
 
 
